@@ -6,6 +6,33 @@ type Value={id:number;value:string};
 type Entry={id:number;complex_id:number;values:{value:string;dictionary_value_id?:number}[]};
 export default function OzonProductCardImport(){
   const [categories,setCategories]=useState<Cat[]>([]),[selected,setSelected]=useState(""),[attrs,setAttrs]=useState<Attr[]>([]),[entries,setEntries]=useState<Record<number,Entry>>({}),[choices,setChoices]=useState<Record<number,Value[]>>({}),[queries,setQueries]=useState<Record<number,string>>({}),[images,setImages]=useState(""),[vat,setVat]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[result,setResult]=useState<unknown>(null),[task,setTask]=useState<number|null>(null),[marking,setMarking]=useState("");
+  const [photoFiles,setPhotoFiles]=useState<File[]>([]),[photoInputKey,setPhotoInputKey]=useState(0);
+  const photoCount=images.split(/\r?\n/).filter(line=>line.trim()).length;
+  function uploadPhotos(){
+    void run(async()=>{
+      if(!photoFiles.length||photoCount+photoFiles.length>15)throw Error("На карточку можно добавить до 15 фотографий.");
+      for(const file of photoFiles){
+        if(!["image/jpeg","image/png"].includes(file.type)||file.size===0||file.size>5*1024*1024)
+          throw Error(`«${file.name}»: нужен JPEG или PNG размером до 5 МБ.`);
+      }
+      const bucket=supabase.storage.from("product-images");
+      let uploaded=0;
+      try{
+        for(const file of photoFiles){
+          const extension=file.type==="image/png"?"png":"jpg";
+          const path=`ozon/${crypto.randomUUID()}.${extension}`;
+          const {error:uploadError}=await bucket.upload(path,file,{contentType:file.type,cacheControl:"3600",upsert:false});
+          if(uploadError)throw Error(uploadError.message);
+          const {data:{publicUrl}}=bucket.getPublicUrl(path);
+          setImages(previous=>[previous.trim(),publicUrl].filter(Boolean).join("\n"));
+          uploaded++;
+        }
+      }finally{
+        setPhotoFiles(photoFiles.slice(uploaded));
+        if(uploaded===photoFiles.length)setPhotoInputKey(previous=>previous+1);
+      }
+    });
+  }
   const category=categories.find(c=>c.description_category_id+":"+c.type_id===selected);
   async function call(body:Record<string,unknown>){const {data,error:e}=await supabase.functions.invoke("ozon-product-card-import",{body});if(e){let message=e.message;try{const detail=await (e as {context?:Response}).context?.json();if(detail?.error)message=detail.error+(detail.missing?.length?": "+detail.missing.join(", "):"");}catch{}throw Error(message);}if(data?.error)throw Error(String(data.error));return data;}
   async function run(fn:()=>Promise<void>){setBusy(true);setError("");try{await fn();}catch(e){setError(e instanceof Error?e.message:"Ошибка Ozon");}finally{setBusy(false);}}
@@ -40,6 +67,12 @@ export default function OzonProductCardImport(){
     <button disabled={busy} onClick={load}>Получить категории Ozon</button>
     {categories.length>0&&<select disabled={busy} value={selected} onChange={e=>loadAttrs(e.target.value)}><option value="">Выберите подходящий тип</option>{categories.map(c=><option key={c.description_category_id+":"+c.type_id} value={c.description_category_id+":"+c.type_id}>{c.label}</option>)}</select>}
     {attrs.length>0&&<><strong>Обязательные характеристики и описание</strong>{attrs.filter(a=>a.is_required||/бренд|материал|состав|цвет|количество|размер|длин|ширин|сло|аннотац|описан|комплектац/i.test(a.name)).map(a=><div key={a.id} style={{display:"grid",gap:4}}><label>{a.name}{a.is_required?" *":""}</label>{a.id===23536?<select disabled={busy} value={entries[a.id]?.values[0]?.value||""} onChange={e=>save(a,e.target.value)}><option value="">Выбрать</option><option value="false">Нет</option><option value="true">Да</option></select>:a.dictionary_id>0?<><input aria-label={"Поиск: "+a.name} placeholder="Поиск по всему справочнику" disabled={busy} value={queryFor(a)} onChange={e=>setQueries(old=>({...old,[a.id]:e.target.value}))} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();loadValues(a,true);}}}/><button disabled={busy||queryFor(a).trim().length<2} onClick={()=>loadValues(a,true)}>Найти в Ozon</button><button disabled={busy} onClick={()=>loadValues(a)}>Первые 100 значений</button>{choices[a.id]&&choices[a.id].length===0&&<small>Ничего не найдено. Измени поисковый запрос.</small>}<select disabled={busy} value={entries[a.id]?.values[0]?.dictionary_value_id||""} onChange={e=>{const v=choices[a.id]?.find(x=>x.id===Number(e.target.value));if(v)save(a,v.value,v.id);else if(!e.target.value)save(a,"");}}><option value="">Выбрать</option>{entries[a.id]?.values[0]?.dictionary_value_id&&!choices[a.id]?.some(v=>v.id===entries[a.id]?.values[0]?.dictionary_value_id)&&<option value={entries[a.id].values[0].dictionary_value_id}>{entries[a.id].values[0].value}</option>}{(choices[a.id]||[]).map(v=><option key={v.id} value={v.id}>{v.value}</option>)}</select></>:<input disabled={busy} value={entries[a.id]?.values[0]?.value||""} onChange={e=>save(a,e.target.value)} />}</div>)}
+    <fieldset style={{display:"grid",gap:6,border:"1px solid #cbd5e1",borderRadius:8}}>
+      <legend>Фотографии с телефона или компьютера</legend>
+      <label>Файлы JPEG или PNG, до 5 МБ каждый<input key={photoInputKey} type="file" accept="image/jpeg,image/png" multiple disabled={busy} onChange={e=>setPhotoFiles(Array.from(e.target.files||[]))}/></label>
+      <small>После загрузки фото доступны по ссылке. На Ozon они пока не отправляются.</small>
+      <button type="button" disabled={busy||!photoFiles.length} onClick={uploadPhotos}>Загрузить фото{photoFiles.length>0?` (${photoFiles.length})`:""}</button>
+    </fieldset>
     <label>Прямые HTTPS-ссылки на фотографии, по одной на строку<textarea disabled={busy} rows={4} value={images} onChange={e=>setImages(e.target.value)}/></label>
     <label>Подтверждённая ставка НДС<select disabled={busy} value={vat} onChange={e=>setVat(e.target.value)}><option value="">Выберите</option>{["0","0.05","0.07","0.1","0.2","0.22"].map(v=><option key={v} value={v}>{Number(v)*100}% / {v}</option>)}</select></label>
     <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button disabled={busy} onClick={()=>submit("preview")}>Проверить запрос</button><button disabled={busy} onClick={()=>submit("create")}>Создать одну карточку</button></div></>}
