@@ -1,0 +1,60 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { draft, positive, categories, requiredMissing, buildItem } from "./logic.mjs";
+const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Content-Type":"application/json"};
+const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
+Deno.serve(async(req:Request)=>{
+  if(req.method==="OPTIONS")return new Response(null,{headers});
+  if(req.method!=="POST")return reply({error:"Method not allowed"},405);
+  try{
+    const url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),clientId=Deno.env.get("OZON_CLIENT_ID"),key=Deno.env.get("OZON_API_KEY");
+    if(!url||!anon||!clientId||!key)return reply({error:"Не заданы серверные настройки Ozon"},503);
+    const db=createClient(url,anon,{global:{headers:{Authorization:req.headers.get("Authorization")||""}}});
+    const {data:auth,error:authError}=await db.auth.getUser();
+    if(authError||!auth.user)return reply({error:"Требуется вход в ERP"},401);
+    const {data:employee,error:employeeError}=await db.from("employees").select("app_role,role").eq("auth_user_id",auth.user.id).maybeSingle();
+    if(employeeError||(employee?.app_role||employee?.role)!=="admin")return reply({error:"Только администратор ERP"},403);
+    const body=await req.json();
+    const api=async(path:string,payload:unknown)=>{
+      const res=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":clientId,"Api-Key":key,"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
+      const data=await res.json();
+      if(!res.ok)throw Error("Ozon "+path+": HTTP "+res.status+" "+String(data?.message||"").slice(0,300));
+      return data;
+    };
+    const getCategories=async()=>categories((await api("/v1/description-category/tree",{language:"DEFAULT"})).result);
+    if(body.action==="categories"){
+      const rows=await getCategories();
+      return reply({draft,categories:rows.filter((r:any)=>/салфет|тряпк|ветош|уборк/i.test(r.label))});
+    }
+    if(body.action==="status"){
+      const status=await api("/v1/product/import/info",{task_id:positive(body.task_id)});
+      return reply({status});
+    }
+    if(!["attributes","values","preview","create"].includes(body.action))return reply({error:"Неизвестное действие"},400);
+    const category={description_category_id:positive(body.description_category_id),type_id:positive(body.type_id)};
+    const params={...category,language:"DEFAULT"};
+    const rows=await getCategories();
+    if(!rows.some((r:any)=>r.description_category_id===category.description_category_id&&r.type_id===category.type_id))return reply({error:"Категория недоступна"},400);
+    const attrs=(await api("/v1/description-category/attribute",params)).result;
+    if(!Array.isArray(attrs))throw Error("Неизвестный формат атрибутов");
+    if(body.action==="attributes")return reply({attributes:attrs,draft});
+    if(body.action==="values"){
+      const id=positive(body.attribute_id);
+      if(!attrs.some((a:any)=>a.id===id))return reply({error:"Атрибут не относится к категории"},400);
+      return reply(await api("/v1/description-category/attribute/values",{...params,attribute_id:id,limit:100,last_value_id:body.last_value_id||0}));
+    }
+    const attributes=body.attributes;
+    if(!Array.isArray(attributes)||attributes.some((a:any)=>!attrs.some((x:any)=>x.id===a.id)||!Array.isArray(a.values)||!a.values.length))return reply({error:"Некорректные атрибуты"},400);
+    if(new Set(attributes.map((a:any)=>a.id)).size!==attributes.length)return reply({error:"Дубли атрибутов"},400);
+    const missing=requiredMissing(attrs,attributes);
+    if(missing.length)return reply({error:"Не заполнены обязательные характеристики",missing},400);
+    const item=buildItem(draft,category,attributes,body.images,body.vat);
+    if(body.action==="preview")return reply({item,read_only:true});
+    if(body.confirm!==draft.offer_id)return reply({error:"Не подтверждено создание"},400);
+    const existing=await api("/v3/product/list",{filter:{offer_id:[draft.offer_id],visibility:"ALL"},last_id:"",limit:100});
+    if(!Array.isArray(existing?.result?.items))throw Error("Нельзя проверить уникальность артикула");
+    if(existing.result.items.length)return reply({error:"Артикул уже существует; повторное создание остановлено"},409);
+    const result=await api("/v3/product/import",{items:[item]});
+    return reply({task_id:result?.result?.task_id??null,result,stock_changed:false});
+  }catch(e){return reply({error:e instanceof Error?e.message:"Ошибка Ozon"},502);}
+});

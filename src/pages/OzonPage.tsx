@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import OzonFbsOrders from "./OzonFbsOrders";
 import OzonAudit from "./OzonAudit";
+import OzonProductCardImport from "./OzonProductCardImport";
 
-type Tab = "audit" | "overview" | "settlements" | "analytics" | "stocks" | "matching" | "promotions" | "fbo" | "fbs" | "transfer";
+type Tab = "audit" | "overview" | "settlements" | "analytics" | "stocks" | "matching" | "promotions" | "card-import" | "fbo" | "fbs" | "transfer";
 
 type Operation = {
   id: string;
@@ -1890,6 +1891,7 @@ export default function OzonPage() {
     { id: "settlements", label: "Выплаты Ozon", icon: "₽" },
     { id: "stocks", label: "Остатки", icon: "📦" },
     { id: "matching", label: "Сопоставление", icon: "🔗" },
+    { id: "card-import", label: "Создание карточки", icon: "＋" },
     { id: "promotions", label: "Акции", icon: "🏷️" },
     { id: "fbo", label: "Поставки FBO", icon: "🚚" },
     { id: "fbs", label: "Заказы FBS", icon: "📦" },
@@ -3604,7 +3606,7 @@ export default function OzonPage() {
         <nav aria-label="Разделы Ozon" style={{ display: "grid", gap: 10, marginTop: 18 }}>
           {([
             { title: "Финансы", ids: ["overview", "analytics", "audit", "settlements"] },
-            { title: "Товары", ids: ["stocks", "matching", "promotions"] },
+            { title: "Товары", ids: ["stocks", "matching", "promotions", "card-import"] },
             { title: "Логистика", ids: ["fbo", "fbs", "transfer"] },
           ] as const).map(group => (
             <div key={group.title} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
@@ -3633,6 +3635,7 @@ export default function OzonPage() {
       {activeTab === "stocks" && <Stocks />}
       {activeTab === "matching" && <Matching />}
       {activeTab === "promotions" && <Promotions />}
+      {activeTab === "card-import" && <OzonProductCardImport />}
       {activeTab === "fbo" && <FboSupply />}
       {activeTab === "fbs" && <OzonFbsOrders />}
       {activeTab === "transfer" && <TransferTest />}
