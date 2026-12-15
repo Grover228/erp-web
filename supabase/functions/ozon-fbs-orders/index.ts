@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.104.0";
+import { prepareFbsLabels } from "./labels.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -65,6 +66,23 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json().catch(() => ({}));
+    if (body?.action === "print_labels") {
+      try {
+        const ozon = async (path: string, payload: Record<string, unknown>) => {
+          const response = await fetch("https://api-seller.ozon.ru" + path, {
+            method: "POST",
+            headers: { "Client-Id": clientId, "Api-Key": apiKey, "Content-Type": "application/json" },
+            body: JSON.stringify(payload), signal: AbortSignal.timeout(12000),
+          });
+          const data = await response.json().catch(() => null);
+          if (!response.ok || !data) throw new Error("Ozon API: " + response.status + ". " + text(data?.message).slice(0,200));
+          return data;
+        };
+        return json(await prepareFbsLabels(userClient, ozon, body.postingNumbers));
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : "Не удалось подготовить комплект." }, 422);
+      }
+    }
     if (body?.action !== "list") return json({ error: "Неизвестное действие." }, 400);
 
     const from = dateParam(body?.from);
