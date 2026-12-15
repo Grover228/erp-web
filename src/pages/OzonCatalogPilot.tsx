@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import OzonProductCardImport from "./OzonProductCardImport";
 
@@ -43,6 +43,12 @@ export default function OzonCatalogPilot(){
  },[products,mappings,cards]);
  const visible=rows.filter(r=>(filter==="Все"||r.state===filter)&&[r.article,r.product?.name,r.mapping?.name,r.mapping?.ozon_product_id,r.product?.barcode].some(v=>text(v).toLowerCase().includes(search.trim().toLowerCase())));
  const active=rows.find(r=>r.key===selected);
+ const detailsRef=useRef<HTMLDialogElement>(null);
+ const activeKey=active?.key;
+ useEffect(()=>{
+  const dialog=detailsRef.current;
+  if(activeKey&&dialog&&!dialog.open)dialog.showModal();
+ },[activeKey]);
  return <section style={{display:"grid",gap:12,border:"1px solid #e2e8f0",borderRadius:12,padding:16}}>
   <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}><strong>Карточки товаров</strong><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button style={button} disabled={busy} onClick={()=>void load()}>Проверить локальные связи</button><button style={button} onClick={()=>setShowCreate(v=>!v)}>{showCreate?"Закрыть пробную форму":"Создать карточку (пилот)"}</button></div></div>
   <small style={{color:"#64748b"}}>Проверяются сохранённые в ERP данные, не live-ответ Ozon. Зелёный статус означает только совпадение связи по артикулу, а не полную синхронизацию. {checked&&"Проверка: "+checked}</small>
@@ -50,12 +56,12 @@ export default function OzonCatalogPilot(){
   {showCreate&&<OzonProductCardImport/>}
   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><input aria-label="Поиск товаров" placeholder="Название, артикул, штрихкод или ID" value={search} onChange={e=>setSearch(e.target.value)} style={{padding:8,border:"1px solid #cbd5e1",borderRadius:8,minWidth:220}}/><select aria-label="Статус связи" value={filter} onChange={e=>setFilter(e.target.value)}>{["Все",...Object.keys(colors)].map(s=><option key={s}>{s}</option>)}</select></div>
   <small>{busy?"Загрузка…":visible.length+" из "+rows.length+" позиций"}</small>
-  <div style={{overflowX:"auto"}}><table style={{borderCollapse:"collapse",width:"100%",fontSize:13}}><thead><tr>{["Артикул","Название","ID Ozon","Связь","Карточка"].map(s=><th key={s} style={cell}>{s}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.key}><td style={cell}>{r.article||"—"}</td><td style={cell}>{r.product?.name||r.mapping?.name||"—"}</td><td style={cell}>{r.mapping?.ozon_product_id||"—"}</td><td style={cell}><span style={{color:colors[r.state],fontWeight:600}}>{r.state}</span></td><td style={cell}><button style={button} onClick={()=>setSelected(r.key)}>Открыть</button></td></tr>)}</tbody></table></div>
-  {active&&<section style={{border:"1px solid #cbd5e1",borderRadius:10,padding:14,display:"grid",gap:8}}><div style={{display:"flex",justifyContent:"space-between"}}><strong>{active.product?.name||active.article}</strong><button style={button} onClick={()=>setSelected("")}>Закрыть</button></div>
+  <div style={{overflowX:"auto"}}><table style={{borderCollapse:"collapse",width:"100%",fontSize:13}}><thead><tr>{["Артикул","Название","ID Ozon","Связь","Карточка"].map(s=><th key={s} style={cell}>{s}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.key}><td style={cell}>{r.article||"—"}</td><td style={cell}>{r.product?.name||r.mapping?.name||"—"}</td><td style={cell}>{r.mapping?.ozon_product_id||"—"}</td><td style={cell}><span style={{color:colors[r.state],fontWeight:600}}>{r.state}</span></td><td style={cell}><button type="button" style={button} onClick={()=>setSelected(r.key)} aria-haspopup="dialog">Открыть</button></td></tr>)}</tbody></table></div>
+  {active&&<dialog ref={detailsRef} aria-labelledby="ozon-catalog-detail-title" onClose={()=>setSelected("")} style={{width:"min(760px, calc(100% - 24px))",maxHeight:"85dvh",boxSizing:"border-box",overflowY:"auto",border:"1px solid #cbd5e1",borderRadius:12,padding:16,background:"#fff",color:"#0f172a"}}><section style={{display:"grid",gap:8}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"start",gap:12}}><strong id="ozon-catalog-detail-title">{active.product?.name||active.mapping?.name||active.article}</strong><button type="button" style={button} onClick={()=>detailsRef.current?.close()}>Закрыть</button></div>
    <div style={{color:colors[active.state]}}>{active.state}</div><small>Последнее обновление сопоставления Ozon: {active.mapping?.updated_at||"нет данных"}</small>
    {active.product&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:8}}>{Object.entries({"Артикул":active.product.article,"Бренд":active.product.brand,"Штрихкод":active.product.barcode,"GTIN":active.product.gtin,"ТН ВЭД":active.product.tnved,"Цвет":active.product.color_name,"Размер":active.product.size_name,"Состав":active.product.composition,"Описание":active.product.description}).map(([k,v])=><div key={k}><small style={{color:"#64748b"}}>{k}</small><div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{v||"—"}</div></div>)}</div>}
    <div>Сохранённая карточка: {active.card?active.card.sync_status:"ещё не загружена"}</div>{active.card&&<details><summary>Данные, полученные из Ozon</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(active.card.remote_snapshot,null,2)}</pre></details>}
    <small>Редактирование общих полей — в справочнике изделий ERP. Полная сверка, импорт и публикация карточек будут подключены отдельно.</small>
-  </section>}
+  </section></dialog>}
  </section>;
 }
