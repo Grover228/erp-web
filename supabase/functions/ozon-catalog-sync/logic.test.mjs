@@ -1,0 +1,16 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { exactMatch, remoteMatch, categoryRows, safeImages, compareFields } from "./logic.mjs";
+const mapping={offer_id:"A",ozon_product_id:12,product_id:"p"};
+const p={id:"p",article:"A",is_active:true};
+const resale={id:"i",article:"A",is_active:true,item_type:"resale_product"};
+test("own production exact link",()=>assert.equal(exactMatch(mapping,[p],[]).kind,"product"));
+test("resale exact link",()=>assert.equal(exactMatch({...mapping,product_id:null},[],[resale]).kind,"resale"));
+test("duplicate or case-only match rejected",()=>{assert.throws(()=>exactMatch(mapping,[p],[resale]));assert.throws(()=>exactMatch(mapping,[{...p,article:"a"}],[]));});
+test("wrong product ID rejected",()=>assert.throws(()=>exactMatch({...mapping,product_id:"wrong"},[p],[])));
+test("wrong remote ID or duplicate rejected",()=>{assert.throws(()=>remoteMatch([{offer_id:"A",id:13}],mapping,"id"));assert.throws(()=>remoteMatch([{offer_id:"A",id:12},{offer_id:"A",id:12}],mapping,"id"));});
+test("matching remote ID and offer",()=>assert.equal(remoteMatch([{offer_id:"A",id:12}],mapping,"id").id,12));
+test("category path is derived from tree",()=>assert.deepEqual(categoryRows([{description_category_id:3,category_name:"Дом",children:[{type_id:4,type_name:"Салфетки"}]}])[0].category_path,"Дом / Салфетки"));
+test("photos only from allowed HTTPS domains, deduplicated",()=>assert.deepEqual(safeImages({images:["https://cdn1.ozone.ru/a.jpg","https://cdn1.ozone.ru/a.jpg","https://evil.example/a","https://ozon.ru.evil.example/a","https://ozon.ru@evil.example/a"]},{}),["https://cdn1.ozone.ru/a.jpg"]));
+test("missing description and conflicting barcode are distinct",()=>{const result=compareFields({description:null,barcode:"123"},{barcodes:["456"]},{},{description:"Текст"},[]);assert.equal(result.find(x=>x.field==="description").state,"empty");assert.equal(result.find(x=>x.field==="barcode").state,"different");});
+test("multiple different brands not guessed",()=>assert.equal(compareFields({brand:null},{},{attributes:[{id:1,values:[{value:"X"},{value:"Y"}]}]},null,[{id:1,name:"Бренд"}]).length,0));
