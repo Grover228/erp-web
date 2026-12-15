@@ -73,7 +73,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.15-117";
+const APP_BUILD = "2026.12.15-118";
 
 function isScreen(value: string | null): value is Screen {
   return value === "dashboard" ||
@@ -194,7 +194,6 @@ function App() {
     canViewOzon && { key: "ozon" as Screen, label: "Ozon 🟦" },
     canViewChestnyZnak && { key: "chestny-znak" as Screen, label: "Честный ЗНАК 🟨" },
     { key: "employee-home" as Screen, label: "Моя смена 👤" },
-    { key: "notifications" as Screen, label: "Уведомления 🔔" },
     canManageDirectories && {
       key: "directories" as Screen,
       label: "Справочники 📚",
