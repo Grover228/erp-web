@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
+import { LinkedOzonCard } from "../pages/OzonCatalogSync";
 
 type ResaleProductItem = {
   id: string;
@@ -699,6 +700,8 @@ export default function ResaleProductsDirectory() {
                     value={viewItem.is_active ? "Активен" : "Неактивен"}
                   />
                 </div>
+
+                <LinkedOzonCard key={viewItem.id} id={viewItem.id} article={viewItem.article} kind="resale" />
 
                 <div style={infoBannerStyle}>
                   <div style={{ fontWeight: 800, marginBottom: 6 }}>

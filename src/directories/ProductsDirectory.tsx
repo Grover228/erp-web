@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
+import { LinkedOzonCard } from "../pages/OzonCatalogSync";
 import ProductTechCardModal from "./ProductTechCardModal";
 
 type ProductItem = {
@@ -1284,6 +1285,7 @@ export default function ProductsDirectory() {
 
                 <TextBlock label="Описание" value={viewProduct.description || "—"} />
                 <TextBlock label="Комментарий" value={viewProduct.comment || "—"} />
+                <LinkedOzonCard key={viewProduct.id} id={viewProduct.id} article={viewProduct.article} kind="product" />
 
                 <div
                   style={{
