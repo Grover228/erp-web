@@ -60,8 +60,13 @@ export default function OzonFbsOrders() {
   const [loadedAt, setLoadedAt] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [printing, setPrinting] = useState(false);
+  const [printMessage, setPrintMessage] = useState("");
 
   function reset() {
+    setSelected([]);
+    setPrintMessage("");
     setRows([]);
     setCursor("");
     setHasNext(false);
@@ -79,6 +84,8 @@ export default function OzonFbsOrders() {
       setLoading(true);
       setError("");
       if (firstPage) {
+        setSelected([]);
+        setPrintMessage("");
         setRows([]);
         setHasNext(false);
       }
@@ -120,6 +127,37 @@ export default function OzonFbsOrders() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const eligible = rows.filter(row => row.status === "awaiting_deliver");
+  async function previewLabels() {
+    if (printing || loading || !selected.length) return;
+    const numbers = eligible.filter(row => selected.includes(row.postingNumber)).map(row => row.postingNumber);
+    if (numbers.length !== selected.length || numbers.length > 10) return;
+    const popup = window.open("", "_blank", "width=900,height=700");
+    if (!popup) { setError("Разрешите открытие окна предпросмотра."); return; }
+    popup.document.body.textContent = "Подготовка этикеток…";
+    setPrinting(true); setError(""); setPrintMessage("");
+    try {
+      const {data,error:invokeError} = await supabase.functions.invoke("ozon-fbs-orders", {
+        body: {action:"print_labels",postingNumbers:numbers},
+      });
+      if (invokeError) {
+        const detail = await (invokeError as {context?:Response}).context?.json().catch(()=>null);
+        throw new Error(String(detail?.error || invokeError.message));
+      }
+      if (data?.error || typeof data?.pdfBase64 !== "string") throw new Error(String(data?.error || "Не получен PDF."));
+      const bytes = Uint8Array.from(atob(data.pdfBase64), ch=>ch.charCodeAt(0));
+      const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+      if (popup.closed) {URL.revokeObjectURL(url);throw new Error("Окно предпросмотра закрыто.");}
+      popup.location.replace(url);
+      // Keep the URL alive while the PDF viewer is open.
+      const cleanup=window.setInterval(()=>{if(popup.closed){window.clearInterval(cleanup);URL.revokeObjectURL(url);}},2000);
+      setPrintMessage("Подготовлено: товарных этикеток "+data.productCount+", отправлений "+data.shipmentCount+". Печатайте PDF в масштабе 100%. Физическая печать не подтверждена.");
+    } catch (cause) {
+      if (!popup.closed) popup.close();
+      setError(cause instanceof Error ? cause.message : "Ошибка подготовки этикеток.");
+    } finally {setPrinting(false);}
+  }
+
   const units = rows.reduce(
     (sum, posting) => sum + posting.products.reduce((subtotal, item) => subtotal + Number(item.quantity || 0), 0),
     0,
@@ -131,7 +169,7 @@ export default function OzonFbsOrders() {
         <div>
           <h2 style={{ margin: 0, fontSize: 20, color: "#0f172a" }}>Заказы Ozon FBS</h2>
           <div style={{ fontSize: 13, color: "#64748b", marginTop: 5 }}>
-            Первый этап — безопасный просмотр заказов Ozon. Сборка, статусы на Ozon и остатки ERP не изменяются.
+            Просмотр и печать FBS. Сборка, статусы на Ozon и остатки ERP не изменяются.
           </div>
         </div>
         <div style={{ display: "flex", gap: 12, alignItems: "end", flexWrap: "wrap" }}>
@@ -165,6 +203,13 @@ export default function OzonFbsOrders() {
           {loadedAt && <span>Обновлено: {displayDate(loadedAt)}</span>}
           {hasNext && <span>Есть следующая страница</span>}
         </div>
+        <div style={{display:"flex",flexWrap:"wrap",gap:8,alignItems:"center"}}>
+          <button type="button" disabled={loading||printing||!eligible.length} style={fieldStyle} onClick={()=>setSelected(eligible.slice(0,10).map(row=>row.postingNumber))}>Выбрать до 10 на отгрузку</button>
+          <button type="button" disabled={printing||!selected.length} style={fieldStyle} onClick={()=>setSelected([])}>Снять выбор</button>
+          <button type="button" disabled={loading||printing||!selected.length} style={fieldStyle} onClick={()=>void previewLabels()}>{printing?"Готовлю PDF…":"Печать комплекта 58×40 · "+selected.length}</button>
+        </div>
+        <small>Пилот: сначала все товарные EAN-13, затем оригинальные этикетки Ozon в том же порядке. Только товары на перепродажу; при несовпадении кода печать блокируется.</small>
+        {printMessage && <div role="status">{printMessage}</div>}
         {error && <div role="alert" style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 10, padding: 12, color: "#9a3412" }}>{error}</div>}
       </section>
 
@@ -172,6 +217,11 @@ export default function OzonFbsOrders() {
         <section key={row.postingNumber} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 16, padding: 16, display: "grid", gap: 12 }}>
           <div style={{ display: "flex", gap: 12, alignItems: "start", justifyContent: "space-between", flexWrap: "wrap" }}>
             <div>
+              {row.status==="awaiting_deliver" && <label style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
+                <input type="checkbox" checked={selected.includes(row.postingNumber)} disabled={printing||loading||(!selected.includes(row.postingNumber)&&selected.length>=10)}
+                  onChange={e=>setSelected(current=>e.target.checked?[...current,row.postingNumber]:current.filter(n=>n!==row.postingNumber))}/>
+                В комплект печати
+              </label>}
               <div style={{ fontSize: 17, fontWeight: 900, color: "#0f172a" }}>{row.postingNumber}</div>
               <div style={{ color: "#64748b", fontSize: 12, marginTop: 4 }}>{row.warehouse || row.deliveryMethod || "Склад не указан"}</div>
             </div>
