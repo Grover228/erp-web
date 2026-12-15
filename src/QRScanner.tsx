@@ -581,87 +581,49 @@ export default function QRScanner({
     };
   }, []);
 
+  const basketScanActive = basketStep === "scan" && !!scannedBatchData;
+  const scanInstruction = basketScanActive
+    ? scannedBatchData.operation?.operation_name === "Стачивание"
+      ? "Сканируй свободную корзину для стачанных деталей"
+      : "Сканируй корзину для заготовок"
+    : "Сканируй QR-код пачки";
+
   return (
-    <div
+    <section
+      aria-label="Сканер QR"
       style={{
         background: "#ffffff",
         borderRadius: 16,
-        padding: 20,
+        padding: 8,
         border: "1px solid #e5e7eb",
       }}
     >
-      <h2
-        style={{
-          marginTop: 0,
-          marginBottom: 8,
-          fontSize: 28,
-          color: "#111827",
-        }}
-      >
-        Сканер QR
-      </h2>
-
-      <p
-        style={{
-          marginTop: 0,
-          marginBottom: 16,
-          color: "#6b7280",
-          lineHeight: 1.5,
-        }}
-      >
-        {basketStep === "scan" && scannedBatchData
-          ? "Пачка считана. Теперь отсканируй QR-код корзины."
-          : "Наведи камеру на QR-код пачки. Камера запускается автоматически."}
-      </p>
-
-      {basketStep === "scan" && scannedBatchData && (
+      <div style={{ width: "100%", maxWidth: 520, marginBottom: 12 }}>
         <div
+          role="status"
           style={{
-            padding: 16,
-            borderRadius: 16,
-            background: "#eff6ff",
-            border: "2px solid #93c5fd",
+            margin: "0 0 8px",
+            padding: "6px 8px",
+            fontSize: 14,
+            lineHeight: 1.35,
             color: "#0f172a",
-            marginBottom: 14,
-            boxShadow: "0 6px 18px rgba(37, 99, 235, 0.10)",
+            background: "#eff6ff",
+            borderRadius: 10,
           }}
         >
-          <div
-            style={{
-              color: "#2563eb",
-              fontSize: 13,
-              fontWeight: 900,
-              marginBottom: 6,
-              textTransform: "uppercase",
-              letterSpacing: "0.03em",
-            }}
-          >
-            Следующий шаг
-          </div>
-          <div style={{ fontSize: 20, fontWeight: 900, lineHeight: 1.2 }}>
-            {scannedBatchData.operation?.operation_name === "Стачивание"
-              ? "Отсканируй свободную корзину для стачанных деталей"
-              : "Отсканируй корзину для заготовок"}
-          </div>
-          <div style={{ marginTop: 8, color: "#475569", lineHeight: 1.4 }}>
-            Пачка {scannedBatchData.batch.batch_number} уже выбрана. Сейчас наведи камеру на QR-код корзины.
-          </div>
+          <strong>{scanInstruction}</strong>
+          {basketScanActive && (
+            <span style={{ display: "block", color: "#475569" }}>
+              Пачка {scannedBatchData.batch.batch_number}
+            </span>
+          )}
         </div>
-      )}
-
-      <div
-        style={{
-          width: "100%",
-          maxWidth: 520,
-          marginBottom: 16,
-        }}
-      >
         <div
           id={scannerRegionId}
           style={{
             width: "100%",
-            minHeight: 360,
-            borderRadius: 18,
+            minHeight: "min(360px, calc(100vw - 36px))",
+            borderRadius: 14,
             border: "2px solid #cbd5e1",
             background: "#0f172a",
             overflow: "hidden",
@@ -669,22 +631,11 @@ export default function QRScanner({
           }}
         />
 
-        <div
-          style={{
-            marginTop: 10,
-            color: isScanning ? "#166534" : "#64748b",
-            fontSize: 14,
-            fontWeight: 700,
-          }}
-        >
-          {isStarting
-            ? "Запускаю камеру..."
-            : isScanning
-            ? basketStep === "scan"
-              ? "Камера активна. Сканируй QR-код корзины."
-              : "Камера активна. Наведи на QR-код пачки."
-            : "Камера временно остановлена."}
-        </div>
+        {!isScanning && (
+          <div role="status" style={{ marginTop: 8, color: "#475569", fontSize: 14 }}>
+            {isStarting ? "Запускаю камеру…" : "Камера остановлена."}
+          </div>
+        )}
       </div>
 
       {loadingBatch && (
@@ -1162,7 +1113,7 @@ export default function QRScanner({
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
