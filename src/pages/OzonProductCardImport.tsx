@@ -11,7 +11,20 @@ export default function OzonProductCardImport(){
   async function run(fn:()=>Promise<void>){setBusy(true);setError("");try{await fn();}catch(e){setError(e instanceof Error?e.message:"Ошибка Ozon");}finally{setBusy(false);}}
   function save(a:Attr,v:string,dictionaryId?:number){setEntries(old=>{const next={...old};if(!v)delete next[a.id];else next[a.id]={id:a.id,complex_id:a.attribute_complex_id||0,values:[{value:v,...(dictionaryId?{dictionary_value_id:dictionaryId}:{})}]};return next;});}
   function load(){void run(async()=>{const d=await call({action:"categories"});setCategories(d.categories||[]);setSelected("");setAttrs([]);setEntries({});setResult(d.draft);});}
-  function loadAttrs(key:string){setSelected(key);setAttrs([]);setEntries({});setChoices({});const c=categories.find(x=>x.description_category_id+":"+x.type_id===key);if(c)void run(async()=>{const d=await call({action:"attributes",...c});setAttrs(d.attributes||[]);});}
+  function suggested(a:Attr):string {
+    const n=a.name.toLowerCase().trim();
+    if(/^(аннотация|описание товара|описание)$/.test(n))return "Комплект из трёх многоразовых марлевых салфеток для кухни и бытовой уборки. Размер каждой — 20×20 см, четыре слоя хлопковой марли, края обработаны чёрным оверлоком. Для протирания столешниц, столов и других бытовых поверхностей. Не предназначены для медицинского применения.";
+    if(/^(бренд|торговая марка)$/.test(n))return "СТРИТСТРИМ";
+    if(/^(количество в упаковке|количество предметов в упаковке|количество в наборе)(, шт\.?)?$/.test(n))return "3";
+    if(/^(количество сло[её]в|число сло[её]в)$/.test(n))return "4";
+    if(/^(длина|ширина)( салфетки)?, см$/.test(n))return "20";
+    if(/^(длина|ширина)( салфетки)?, мм$/.test(n))return "200";
+    if(/^(размер салфетки|размер), см$/.test(n))return "20×20";
+    if(/^(материал|состав материала|состав)$/.test(n))return "Хлопок";
+    if(/^(комплектация)$/.test(n))return "Марлевые салфетки — 3 шт.";
+    return "";
+  }
+  function loadAttrs(key:string){setSelected(key);setAttrs([]);setEntries({});setChoices({});const c=categories.find(x=>x.description_category_id+":"+x.type_id===key);if(c)void run(async()=>{const d=await call({action:"attributes",...c});const list:Attr[]=d.attributes||[];setAttrs(list);setEntries(Object.fromEntries(list.filter(a=>!a.dictionary_id&&suggested(a)).map(a=>[a.id,{id:a.id,complex_id:a.attribute_complex_id||0,values:[{value:suggested(a)}]}])));});}
   function loadValues(a:Attr){if(category)void run(async()=>{const d=await call({action:"values",...category,attribute_id:a.id});setChoices(old=>({...old,[a.id]:d.result||[]}));});}
   function submit(action:"preview"|"create"){if(!category)return;if(action==="create"&&!window.confirm("Отправить одну новую карточку Ozon? Остатки не устанавливаются."))return;void run(async()=>{const d=await call({action,...category,attributes:Object.values(entries),images:images.split(/\n/).map(s=>s.trim()).filter(Boolean),vat,...(action==="create"?{confirm:"gauze-20x20-4l-3pcs"}:{})});setResult(d);if(d.task_id)setTask(d.task_id);});}
   return <section style={{display:"grid",gap:12,padding:16,border:"1px solid #cbd5e1",borderRadius:12}}>
