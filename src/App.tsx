@@ -1281,7 +1281,7 @@ function App() {
 
       <main
         style={{
-          padding: hasFullLayout ? 16 : 0,
+          padding: hasFullLayout ? (currentScreen === "scanner" ? 8 : 16) : 0,
         }}
       >
         <div
@@ -1290,7 +1290,7 @@ function App() {
             margin: "0 auto",
             display: "flex",
             flexDirection: "column",
-            gap: hasFullLayout ? 16 : 0,
+            gap: hasFullLayout ? (currentScreen === "scanner" ? 8 : 16) : 0,
           }}
         >
           {hasFullLayout && (
@@ -1298,26 +1298,27 @@ function App() {
               style={{
                 background: "#ffffff",
                 borderRadius: 22,
-                padding: 18,
+                padding: currentScreen === "scanner" ? "6px 8px" : 18,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                gap: 12,
+                gap: currentScreen === "scanner" ? 8 : 12,
                 border: "1px solid #dbe4f0",
                 boxShadow: "0 10px 24px rgba(15, 23, 42, 0.06)",
-                flexWrap: "wrap",
+                flexWrap: currentScreen === "scanner" ? "nowrap" : "wrap",
               }}
             >
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 12,
+                  gap: currentScreen === "scanner" ? 8 : 12,
                   minWidth: 0,
-                  flex: "1 1 380px",
+                  flex: currentScreen === "scanner" ? "1 1 0" : "1 1 380px",
                 }}
               >
                 <button
+                  aria-label="Открыть меню"
                   onClick={() => setMenuOpen(true)}
                   style={{
                     width: 48,
@@ -1393,7 +1394,7 @@ function App() {
                 <div style={{ minWidth: 0 }}>
                   <div
                     style={{
-                      fontSize: 28,
+                      fontSize: currentScreen === "scanner" ? 18 : 28,
                       fontWeight: 700,
                       color: "#0f172a",
                       lineHeight: 1.1,
@@ -1403,37 +1404,39 @@ function App() {
                     {pageTitle}
                   </div>
 
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
-                      flexWrap: "wrap",
-                      fontSize: 15,
-                      color: "#64748b",
-                      marginTop: 4,
-                      lineHeight: 1.4,
-                      wordBreak: "break-word",
-                    }}
-                  >
-                    <span>{pageSubtitle}</span>
-                    <span
+                  {currentScreen !== "scanner" && (
+                    <div
                       style={{
-                        display: "inline-flex",
+                        display: "flex",
                         alignItems: "center",
-                        borderRadius: 999,
-                        background: "#eff6ff",
-                        color: "#2563eb",
-                        border: "1px solid #bfdbfe",
-                        padding: "2px 7px",
-                        fontSize: 11,
-                        fontWeight: 800,
-                        whiteSpace: "nowrap",
+                        gap: 8,
+                        flexWrap: "wrap",
+                        fontSize: 15,
+                        color: "#64748b",
+                        marginTop: 4,
+                        lineHeight: 1.4,
+                        wordBreak: "break-word",
                       }}
                     >
-                      Сборка {APP_BUILD}
-                    </span>
-                  </div>
+                      <span>{pageSubtitle}</span>
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          borderRadius: 999,
+                          background: "#eff6ff",
+                          color: "#2563eb",
+                          border: "1px solid #bfdbfe",
+                          padding: "2px 7px",
+                          fontSize: 11,
+                          fontWeight: 800,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        Сборка {APP_BUILD}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1565,10 +1568,11 @@ function App() {
                 gap: 10,
                 border: "1px solid #dbeafe",
                 boxShadow: "0 8px 18px rgba(15, 23, 42, 0.06)",
-                margin: "10px 10px 0 10px",
+                margin: currentScreen === "scanner" ? "8px 8px 4px" : "10px 10px 0 10px",
               }}
             >
               <button
+                aria-label="Открыть меню"
                 onClick={() => setMenuOpen(true)}
                 style={{
                   width: 42,
@@ -1605,34 +1609,36 @@ function App() {
                 >
                   {pageTitle}
                 </div>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                    fontSize: 12,
-                    color: "#64748b",
-                    marginTop: 3,
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                  }}
-                >
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{pageSubtitle}</span>
-                  <span
+                {currentScreen !== "scanner" && (
+                  <div
                     style={{
-                      flexShrink: 0,
-                      borderRadius: 999,
-                      background: "#eff6ff",
-                      color: "#2563eb",
-                      border: "1px solid #bfdbfe",
-                      padding: "1px 5px",
-                      fontSize: 9,
-                      fontWeight: 800,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 6,
+                      fontSize: 12,
+                      color: "#64748b",
+                      marginTop: 3,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
                     }}
                   >
-                    {APP_BUILD}
-                  </span>
-                </div>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{pageSubtitle}</span>
+                    <span
+                      style={{
+                        flexShrink: 0,
+                        borderRadius: 999,
+                        background: "#eff6ff",
+                        color: "#2563eb",
+                        border: "1px solid #bfdbfe",
+                        padding: "1px 5px",
+                        fontSize: 9,
+                        fontWeight: 800,
+                      }}
+                    >
+                      {APP_BUILD}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <button
