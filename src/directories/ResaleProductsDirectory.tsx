@@ -23,7 +23,7 @@ type UnitItem = {
   short_name: string;
 };
 
-export default function ResaleProductsDirectory() {
+export default function ResaleProductsDirectory({ standaloneId, onStandaloneClose }: { standaloneId?: string; onStandaloneClose?: () => void } = {}) {
   const [items, setItems] = useState<ResaleProductItem[]>([]);
   const [units, setUnits] = useState<UnitItem[]>([]);
 
@@ -38,7 +38,7 @@ export default function ResaleProductsDirectory() {
   const [search, setSearch] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [viewItemId, setViewItemId] = useState<string | null>(null);
+  const [viewItemId, setViewItemId] = useState<string | null>(standaloneId ?? null);
   const [isEditMode, setIsEditMode] = useState(false);
 
   const [name, setName] = useState("");
@@ -74,11 +74,12 @@ export default function ResaleProductsDirectory() {
       setLoading(true);
       setError("");
 
-      const { data, error } = await supabase
+      const query = supabase
         .from("items")
         .select("*")
         .eq("item_type", "resale_product")
         .order("created_at", { ascending: false });
+      const { data, error } = await (standaloneId ? query.eq("id", standaloneId) : query);
 
       if (error) throw error;
 
@@ -165,6 +166,10 @@ export default function ResaleProductsDirectory() {
   }
 
   function closeItemCard() {
+    if (standaloneId && onStandaloneClose) {
+      onStandaloneClose();
+      return;
+    }
     setViewItemId(null);
     setIsEditMode(false);
   }
@@ -344,6 +349,7 @@ export default function ResaleProductsDirectory() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {!standaloneId && <>
       <div style={sectionStyle}>
         <div style={pageTitleStyle}>Товары на перепродажу</div>
 
@@ -655,6 +661,15 @@ export default function ResaleProductsDirectory() {
         </div>
       )}
 
+      </>}
+      {standaloneId && !viewItem && (
+        <div style={modalOverlayStyle} onClick={closeItemCard}>
+          <div style={modalStyle} onClick={event => event.stopPropagation()} role="dialog" aria-label="Карточка товара">
+            <div role={error ? "alert" : "status"}>{error || (loading ? "Загружаю карточку…" : "Карточка недоступна или не найдена.")}</div>
+            <button type="button" onClick={closeItemCard}>Закрыть</button>
+          </div>
+        </div>
+      )}
       {viewItem && (
         <div style={modalOverlayStyle} onClick={closeItemCard}>
           <div style={modalStyle} onClick={(e) => e.stopPropagation()}>

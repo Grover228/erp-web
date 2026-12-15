@@ -3,6 +3,8 @@ import { supabase } from "../../supabase";
 import * as XLSX from "xlsx";
 import BulkEditModal from "./BulkEditModal";
 import InventoryImportModal from "./InventoryImportModal";
+import ProductsDirectory from "../../directories/ProductsDirectory";
+import ResaleProductsDirectory from "../../directories/ResaleProductsDirectory";
 
 type StockItemType = "product" | "resale_product" | "material" | "consumable";
 type StockTab = "all" | StockItemType;
@@ -194,6 +196,15 @@ export default function StockPage() {
   const [activeTab, setActiveTab] = useState<StockTab>("all");
   const [search, setSearch] = useState("");
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
+  const [fullCard, setFullCard] = useState<{itemType: "product" | "resale_product"; itemId: string} | null>(null);
+
+  function openFullCard(row: StockRow) {
+    if (!row.itemId || (row.itemType !== "product" && row.itemType !== "resale_product")) {
+      setSelectedRowKey(row.key);
+      return;
+    }
+    setFullCard({itemType: row.itemType, itemId: row.itemId});
+  }
   const [adjustmentMode, setAdjustmentMode] = useState<AdjustmentMode | null>(null);
   const [adjustmentQuantity, setAdjustmentQuantity] = useState("");
   const [adjustmentReason, setAdjustmentReason] = useState("");
@@ -1166,12 +1177,18 @@ export default function StockPage() {
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
-                          setSelectedRowKey(row.key);
+                          openFullCard(row);
                         }}
                         style={rowNameButtonStyle}
                       >
                         {row.name}
                       </button>
+                      {row.itemId && (row.itemType === "product" || row.itemType === "resale_product") && (
+                        <div style={{display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4}}>
+                          <button type="button" aria-label={`Карточка: ${row.name}`} style={stockCardActionStyle} onClick={event => {event.stopPropagation(); openFullCard(row);}}>Карточка</button>
+                          <button type="button" aria-label={`Остатки: ${row.name}`} style={stockCardActionStyle} onClick={event => {event.stopPropagation(); setSelectedRowKey(row.key);}}>Остатки</button>
+                        </div>
+                      )}
                     </td>
                     <td style={tdStyle}>{row.article || "—"}</td>
                     <td style={tdStyle}>{renderColor(row)}</td>
@@ -1402,6 +1419,9 @@ export default function StockPage() {
         </div>
       )}
 
+      {fullCard?.itemType === "product" && <ProductsDirectory key={fullCard.itemId} standaloneId={fullCard.itemId} onStandaloneClose={() => setFullCard(null)} />}
+      {fullCard?.itemType === "resale_product" && <ResaleProductsDirectory key={fullCard.itemId} standaloneId={fullCard.itemId} onStandaloneClose={() => setFullCard(null)} />}
+
       <BulkEditModal
         open={bulkEditOpen}
         stockRows={stockRows}
@@ -1458,6 +1478,17 @@ function renderColor(row: StockRow) {
 }
 
 
+
+const stockCardActionStyle: React.CSSProperties = {
+  padding: "4px 8px",
+  border: "1px solid #dbe4f0",
+  borderRadius: 7,
+  background: "#fff",
+  color: "#1e3a8a",
+  cursor: "pointer",
+  fontSize: 12,
+  whiteSpace: "nowrap",
+};
 
 const modalActionRowStyle: React.CSSProperties = {
   display: "flex",
