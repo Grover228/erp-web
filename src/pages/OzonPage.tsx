@@ -3,6 +3,7 @@ import { supabase } from "../supabase";
 import OzonFbsOrders from "./OzonFbsOrders";
 import OzonAudit from "./OzonAudit";
 import OzonProductCardImport from "./OzonProductCardImport";
+import OzonAutoAddOptOut from "./OzonAutoAddOptOut";
 
 type Tab = "audit" | "overview" | "settlements" | "analytics" | "stocks" | "matching" | "promotions" | "card-import" | "fbo" | "fbs" | "transfer";
 
@@ -2540,6 +2541,7 @@ export default function OzonPage() {
 
     return (
       <section style={{ display: "grid", gap: 14 }}>
+        <OzonAutoAddOptOut />
         <section style={{ ...panelStyle, padding: 18 }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
             <div>
