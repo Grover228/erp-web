@@ -6,6 +6,7 @@ type Value={id:number;value:string};
 type Entry={id:number;complex_id:number;values:{value:string;dictionary_value_id?:number}[]};
 export default function OzonProductCardImport(){
   const [categories,setCategories]=useState<Cat[]>([]),[selected,setSelected]=useState(""),[attrs,setAttrs]=useState<Attr[]>([]),[entries,setEntries]=useState<Record<number,Entry>>({}),[choices,setChoices]=useState<Record<number,Value[]>>({}),[queries,setQueries]=useState<Record<number,string>>({}),[images,setImages]=useState(""),[vat,setVat]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[result,setResult]=useState<unknown>(null),[task,setTask]=useState<number|null>(null),[marking,setMarking]=useState("");
+  const [erpArticle,setErpArticle]=useState(""),[ozonOffer,setOzonOffer]=useState("");
   const [photoFiles,setPhotoFiles]=useState<File[]>([]),[photoInputKey,setPhotoInputKey]=useState(0);
   const photoCount=images.split(/\r?\n/).filter(line=>line.trim()).length;
   function uploadPhotos(){
@@ -62,6 +63,15 @@ export default function OzonProductCardImport(){
   });}
   function submit(action:"preview"|"create"){if(!category)return;if(action==="create"&&!window.confirm("Отправить одну новую карточку Ozon? Остатки не устанавливаются."))return;void run(async()=>{const d=await call({action,...category,attributes:Object.values(entries),images:images.split(/\n/).map(s=>s.trim()).filter(Boolean),vat,...(action==="create"?{confirm:"gauze-20x20-4l-3pcs"}:{})});setResult(d);if(d.task_id)setTask(d.task_id);});}
   return <section style={{display:"grid",gap:12,padding:16,border:"1px solid #cbd5e1",borderRadius:12}}>
+    <fieldset style={{display:"grid",gap:6,border:"1px solid #cbd5e1",borderRadius:8}}>
+      <legend>Сверить одну карточку, даже если артикулы разные</legend>
+      <label>Артикул ERP<input disabled={busy} value={erpArticle} onChange={e=>setErpArticle(e.target.value)}/></label>
+      <label>Артикул Ozon<input disabled={busy} value={ozonOffer} onChange={e=>setOzonOffer(e.target.value)}/></label>
+      <button type="button" disabled={busy||!erpArticle.trim()||!ozonOffer.trim()} onClick={()=>void run(async()=>{
+        const data=await call({action:"lookup_exact",erp_article:erpArticle,offer_id:ozonOffer});
+        setResult(data);
+      })}>Проверить пару без записи</button>
+    </fieldset>
     <strong>Пробная карточка Ozon: марлевые салфетки</strong>
     <div>20 × 20 см, 4 слоя, 3 штуки, 299 ₽. Упаковка 300 × 200 × 10 мм, 50 г. Без установки остатков.</div>
     <button disabled={busy} onClick={load}>Получить категории Ozon</button>
