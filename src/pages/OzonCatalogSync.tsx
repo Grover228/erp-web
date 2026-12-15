@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
 
 type Comparison={field:string;local:string;remote:string;state:string};
@@ -12,7 +12,18 @@ function validImage(v:unknown):v is string{return typeof v==="string"&&/^https:\
 function Comparisons({fields}:{fields:Comparison[]}){
  return <div style={{overflowX:"auto"}}><table style={{width:"100%",fontSize:13,borderCollapse:"collapse"}}><thead><tr><th>Поле</th><th>ERP</th><th>Ozon</th><th>Сверка</th></tr></thead><tbody>{fields.map(f=><tr key={f.field}>{[labels[f.field]||f.field,f.local||"—",f.remote,stateLabels[f.state]||f.state].map((v,i)=><td key={i} style={{padding:6,borderBottom:"1px solid #e2e8f0",overflowWrap:"anywhere",verticalAlign:"top"}}>{v}</td>)}</tr>)}</tbody></table></div>;
 }
-export function OzonSnapshot({snapshot}:{snapshot:Record<string,unknown>}){
+function descriptionText(raw:string){
+ const normalized=raw.replace(/\\n/g,"\n");
+ if(!/<[a-z][^>]*>|&(?:#\d+|#x[0-9a-f]+|[a-z]+);/i.test(normalized))return normalized;
+ // Parse in an inert template, never insert the HTML into the live document.
+ const template=document.createElement("template");
+ template.innerHTML=normalized;
+ template.content.querySelectorAll("script,style,noscript,iframe,object,embed,template").forEach(n=>n.remove());
+ template.content.querySelectorAll("br").forEach(n=>n.replaceWith(document.createTextNode("\n")));
+ template.content.querySelectorAll("p,div,li,h1,h2,h3,h4,tr").forEach(n=>n.append(document.createTextNode("\n")));
+ return (template.content.textContent||"").trim();
+}
+export function OzonSnapshot({snapshot,expanded=false}:{snapshot:Record<string,unknown>;expanded?:boolean}){
  const info=record(snapshot.info),attrs=record(snapshot.attributes),category=record(snapshot.category),description=record(snapshot.description),certs=record(snapshot.certificates);
  const definitions=Array.isArray(snapshot.attribute_definitions)?snapshot.attribute_definitions.map(record):[];
  const attributes=Array.isArray(attrs.attributes)?attrs.attributes.map(record):[];
@@ -20,15 +31,48 @@ export function OzonSnapshot({snapshot}:{snapshot:Record<string,unknown>}){
  const fields=Array.isArray(snapshot.comparisons)?snapshot.comparisons as Comparison[]:[];
  return <section style={{display:"grid",gap:12,borderTop:"1px solid #e2e8f0",paddingTop:12}}>
   <strong>Данные Ozon · {display(snapshot.fetched_at)}</strong>
-  {images.length>0&&<div style={{display:"flex",gap:8,overflowX:"auto"}}>{images.map(u=><a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="Фото товара Ozon" loading="lazy" referrerPolicy="no-referrer" style={{width:120,height:160,objectFit:"contain",background:"#f8fafc",borderRadius:8}}/></a>)}</div>}
+  {images.length>0&&<div style={{display:"flex",gap:8,overflowX:"auto"}}>{images.map(u=><a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="Фото товара Ozon" loading="lazy" referrerPolicy="no-referrer" style={{width:expanded?150:120,height:expanded?200:160,objectFit:"contain",background:"#f8fafc",borderRadius:8}}/></a>)}</div>}
   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8}}>{Object.entries({"Название":info.name,"Категория":category.category_path,"Цена Ozon":info.price,"Старая цена":info.old_price,"Вес":attrs.weight,"Единица веса":attrs.weight_unit,"Ширина":attrs.width,"Высота":attrs.height,"Глубина":attrs.depth,"Единица размера":attrs.dimension_unit,"Штрихкоды":info.barcodes||attrs.barcodes,"Архивный":info.is_archived,"Модерация":record(info.statuses).moderate_status,"Статус":record(info.statuses).status_name}).map(([k,v])=><div key={k}><small style={{color:"#64748b"}}>{k}</small><div style={{overflowWrap:"anywhere"}}>{display(v)}</div></div>)}</div>
-  {typeof description.description==="string"&&<details><summary>Описание товара</summary><div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{description.description}</div></details>}
+  {typeof description.description==="string"&&description.description.trim()?<details open={expanded||undefined}><summary>Описание товара Ozon</summary><div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",lineHeight:1.6,paddingTop:8}}>{descriptionText(description.description)}</div></details>:<small>Описание из Ozon не получено.</small>}
   <details><summary>Характеристики ({attributes.length})</summary>{attributes.map((a,i)=><div key={i} style={{padding:6,borderBottom:"1px solid #e2e8f0"}}><small>{display(definitions.find(d=>String(d.id)===String(a.id))?.name||("ID "+display(a.id)))}</small><div>{Array.isArray(a.values)?a.values.map(v=>display(record(v).value)).join(", "):display(a.values)}</div></div>)}</details>
   <details><summary>Документы качества</summary>{Array.isArray(certs.certificates)?certs.certificates.length?<pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(certs.certificates,null,2)}</pre>:"Ozon вернул пустой список":"Данные не получены"}</details>
   <details><summary>Статусы и ошибки модерации</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify({statuses:info.statuses,errors:info.errors,visibility_details:info.visibility_details},null,2)}</pre></details>
   {fields.length>0&&<><strong>Сверка ERP и Ozon</strong><Comparisons fields={fields}/></>}
   {Array.isArray(snapshot.warnings)&&snapshot.warnings.length>0&&<small style={{color:"#b45309"}}>{snapshot.warnings.map(display).join("; ")}</small>}
   <small>Фотографии отображаются по исходным ссылкам Ozon; файлы отдельно не копируются. Штрихкоды, GTIN и ТН ВЭД требуют ручной проверки.</small>
+ </section>;
+}
+type CardTarget={id:string;article:string|null;kind:"product"|"resale"};
+type LinkedState={key:string;loading:boolean;error?:string;snapshot?:Record<string,unknown>;importedAt?:string};
+export function LinkedOzonCard({id,article,kind}:CardTarget){
+ const key=JSON.stringify([kind,id,article]);
+ const [state,setState]=useState<LinkedState>({key:"",loading:true});
+ const [revision,setRevision]=useState(0);
+ useEffect(()=>{
+  let cancelled=false;
+  if(!article)return;
+  async function load(){
+   setState({key,loading:true});
+   try{
+    const {data,error}=await supabase.from("ozon_product_cards").select("offer_id,ozon_product_id,product_id,imported_at,remote_snapshot").eq("offer_id",article).maybeSingle();
+    if(error)throw Error(error.message);
+    if(cancelled)return;
+    if(!data||!data.imported_at){setState({key,loading:false});return;}
+    const snap=record(data.remote_snapshot),info=record(snap.info);
+    const expectedProduct=kind==="product"?id:null;
+    if(data.offer_id!==article||data.product_id!==expectedProduct||snap.local_kind!==kind||snap.local_id!==id||info.offer_id!==article||String(info.id)!==String(data.ozon_product_id)){
+     setState({key,loading:false,error:"Связь сохранённой карточки с текущим товаром не подтверждена. Выполните сверку в разделе Ozon."});return;
+    }
+    setState({key,loading:false,snapshot:snap,importedAt:data.imported_at});
+   }catch(e){if(!cancelled)setState({key,loading:false,error:e instanceof Error?e.message:"Ошибка загрузки карточки Ozon"});}
+  }
+  void load();
+  return ()=>{cancelled=true};
+ },[id,article,kind,key,revision]);
+ if(!article)return null;
+ const current=state.key===key?state:{key,loading:true};
+ return <section style={{marginTop:12,minWidth:0,display:"grid",gap:8}}>
+  {current.loading?<small role="status">Загрузка карточки Ozon…</small>:current.error?<div role="alert" style={{color:"#b45309"}}>Данные Ozon: {current.error} <button type="button" style={button} onClick={()=>setRevision(v=>v+1)}>Повторить</button></div>:current.snapshot?<><small style={{color:"#15803d"}}>Карточка Ozon импортирована · {new Date(current.importedAt!).toLocaleString("ru-RU")}</small><OzonSnapshot snapshot={current.snapshot} expanded/></>:<small style={{color:"#64748b"}}>Нет доступной импортированной карточки Ozon для этого артикула.</small>}
  </section>;
 }
 export default function OzonCatalogSync({offers,onImported}:{offers:string[];onImported:()=>Promise<void>}){
