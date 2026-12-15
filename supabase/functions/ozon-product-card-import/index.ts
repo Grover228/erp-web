@@ -22,6 +22,30 @@ Deno.serve(async(req:Request)=>{
       return data;
     };
     const getCategories=async()=>categories((await api("/v1/description-category/tree",{language:"DEFAULT"})).result);
+    if(body.action==="lookup_exact"){
+      const readArticle=(value:unknown)=>{
+        if(typeof value!=="string"||!value.trim()||value.trim().length>200||/[\r\n]/.test(value))
+          throw Error("Укажи точный артикул");
+        return value.trim();
+      };
+      const erpArticle=readArticle(body.erp_article), offer=readArticle(body.offer_id);
+      const [{data:products,error:productsError},{data:items,error:itemsError}, response]=await Promise.all([
+        db.from("products").select("id,article,name").eq("article",erpArticle).limit(2),
+        db.from("items").select("id,article,name,item_type,source_id").eq("article",erpArticle).limit(3),
+        api("/v3/product/list",{filter:{offer_id:[offer],visibility:"ALL"},last_id:"",limit:100})
+      ]);
+      if(productsError||itemsError)throw Error("Не удалось проверить артикул ERP");
+      const own=products||[], stock=items||[];
+      const unmatched=stock.filter(i=>!own.some(p=>p.id===i.source_id));
+      const local=[...own.map(p=>({id:p.id,article:p.article,name:p.name,kind:"product"})),...unmatched.filter(i=>i.item_type==="resale_product").map(i=>({id:i.id,article:i.article,name:i.name,kind:"resale"}))];
+      if(local.length!==1||stock.length>=3)return reply({error:local.length?"Артикул ERP неоднозначен":"Товар с таким артикулом не найден в ERP"},400);
+      const entries=response?.result?.items;
+      if(!Array.isArray(entries)||entries.some((item:any)=>item?.offer_id!==offer)||entries.length>1)
+        throw Error("Не удалось однозначно проверить карточку на Ozon");
+      const remote=entries[0];
+      if(remote&&!Number.isSafeInteger(remote.product_id))throw Error("Ozon не подтвердил идентификатор карточки");
+      return reply({local:local[0],ozon:remote?{offer_id:offer,product_id:remote.product_id,archived:remote.archived??null}:null,read_only:true});
+    }
     if(body.action==="categories"){
       const rows=await getCategories();
       return reply({draft,categories:rows.filter((r:any)=>/салфет|тряпк|ветош|уборк/i.test(r.label))});
