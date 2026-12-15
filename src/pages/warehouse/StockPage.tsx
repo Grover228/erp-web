@@ -3,6 +3,7 @@ import { supabase } from "../../supabase";
 import * as XLSX from "xlsx";
 import BulkEditModal from "./BulkEditModal";
 import InventoryImportModal from "./InventoryImportModal";
+import "./stock-actions.css";
 import ProductsDirectory from "../../directories/ProductsDirectory";
 import ResaleProductsDirectory from "../../directories/ResaleProductsDirectory";
 
@@ -1179,20 +1180,36 @@ export default function StockPage() {
                           event.stopPropagation();
                           openFullCard(row);
                         }}
-                        style={rowNameButtonStyle}
+                        className="stock-name-action"
+                        data-product-card={Boolean(row.itemId && (row.itemType === "product" || row.itemType === "resale_product"))}
+                        title={row.itemId && (row.itemType === "product" || row.itemType === "resale_product") ? "Открыть карточку товара" : "Открыть остатки и движения"}
                       >
-                        {row.name}
+                        <span>{row.name}</span>
+                        {row.itemId && (row.itemType === "product" || row.itemType === "resale_product") && (
+                          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none">
+                            <circle cx="8.5" cy="8.5" r="4.5" stroke="currentColor" strokeWidth="1.7" />
+                            <path d="m12 12 3.5 3.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                          </svg>
+                        )}
                       </button>
-                      {row.itemId && (row.itemType === "product" || row.itemType === "resale_product") && (
-                        <div style={{display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4}}>
-                          <button type="button" aria-label={`Карточка: ${row.name}`} style={stockCardActionStyle} onClick={event => {event.stopPropagation(); openFullCard(row);}}>Карточка</button>
-                          <button type="button" aria-label={`Остатки: ${row.name}`} style={stockCardActionStyle} onClick={event => {event.stopPropagation(); setSelectedRowKey(row.key);}}>Остатки</button>
-                        </div>
-                      )}
                     </td>
                     <td style={tdStyle}>{row.article || "—"}</td>
                     <td style={tdStyle}>{renderColor(row)}</td>
-                    <td style={tdStrongStyle}>{formatQuantity(row.quantityOnHand)}</td>
+                    <td style={tdStrongStyle}>
+                      <button
+                        type="button"
+                        className="stock-quantity-action"
+                        aria-label={`Остатки: ${row.name}, ${formatQuantity(row.quantityOnHand)}`}
+                        title="Открыть остатки и движения"
+                        onClick={event => { event.stopPropagation(); setSelectedRowKey(row.key); }}
+                      >
+                        {formatQuantity(row.quantityOnHand)}
+                        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none">
+                          <circle cx="8" cy="8" r="5.4" stroke="currentColor" strokeWidth="1.4" />
+                          <path d="M8 4.8v3.4l2.1 1.3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </button>
+                    </td>
                     <td style={tdStyle}>{formatQuantity(row.quantityReserved)}</td>
                     <td style={row.quantityInTransit > 0 ? tdStrongStyle : tdStyle}>
                       {formatQuantity(row.quantityInTransit)}
@@ -1200,8 +1217,8 @@ export default function StockPage() {
                     <td style={row.quantityAvailable < 0 ? tdDangerStyle : tdStrongStyle}>
                       {formatQuantity(row.quantityAvailable)}
                     </td>
-                    <td style={tdStyle}>{formatMoney(row.avgPrice)} ₽</td>
-                    <td style={tdStrongStyle}>{formatMoney(row.amount)} ₽</td>
+                    <td style={{...tdStyle, whiteSpace: "nowrap"}}>{formatMoney(row.avgPrice)} ₽</td>
+                    <td style={{...tdStrongStyle, whiteSpace: "nowrap"}}>{formatMoney(row.amount)} ₽</td>
                     <td style={tdStyle}>
                       <div style={{ display: "grid", gap: 3 }}>
                         <span>{row.lastMovementType || "—"}</span>
@@ -1479,17 +1496,6 @@ function renderColor(row: StockRow) {
 
 
 
-const stockCardActionStyle: React.CSSProperties = {
-  padding: "4px 8px",
-  border: "1px solid #dbe4f0",
-  borderRadius: 7,
-  background: "#fff",
-  color: "#1e3a8a",
-  cursor: "pointer",
-  fontSize: 12,
-  whiteSpace: "nowrap",
-};
-
 const modalActionRowStyle: React.CSSProperties = {
   display: "flex",
   gap: 10,
@@ -1611,17 +1617,6 @@ const saveWriteOffButtonStyle: React.CSSProperties = {
 
 const clickableRowStyle: React.CSSProperties = {
   cursor: "pointer",
-};
-
-const rowNameButtonStyle: React.CSSProperties = {
-  border: 0,
-  background: "transparent",
-  color: "#0f172a",
-  fontWeight: 900,
-  cursor: "pointer",
-  padding: 0,
-  font: "inherit",
-  textAlign: "left",
 };
 
 const modalOverlayStyle: React.CSSProperties = {

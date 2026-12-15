@@ -1,0 +1,47 @@
+.stock-name-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 4px;
+  padding: 4px 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.stock-name-action[data-product-card="true"] {
+  color: #1e40af;
+  text-decoration: underline;
+  text-decoration-color: #bfdbfe;
+  text-underline-offset: 3px;
+}
+.stock-name-action svg { flex: none; color: #5275aa; }
+.stock-name-action:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+}
+.stock-quantity-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 40px;
+  min-height: 32px;
+  padding: 4px 7px;
+  border: 1px solid #dbe6f4;
+  border-radius: 7px;
+  background: #f8fafc;
+  color: #1e3a5f;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.stock-quantity-action svg { flex: none; color: #64748b; }
+.stock-quantity-action:hover { background: #eff6ff; border-color: #bfdbfe; }
+.stock-quantity-action:focus-visible,
+.stock-name-action:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
