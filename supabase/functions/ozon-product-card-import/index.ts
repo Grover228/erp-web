@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { draft, positive, categories, requiredMissing, buildItem } from "./logic.mjs";
+import { draft, positive, categories, requiredMissing, buildItem, normalizeMarking, markingPatch } from "./logic.mjs";
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Content-Type":"application/json"};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
 Deno.serve(async(req:Request)=>{
@@ -30,6 +30,16 @@ Deno.serve(async(req:Request)=>{
       const status=await api("/v1/product/import/info",{task_id:positive(body.task_id)});
       return reply({status});
     }
+    if(body.action==="repair_marking"){
+      if(body.confirm!==draft.offer_id)return reply({error:"Не подтвержден артикул"},400);
+      if(!["true","false"].includes(body.value))return reply({error:"Выберите да или нет"},400);
+      const existing=await api("/v3/product/list",{filter:{offer_id:[draft.offer_id],visibility:"ALL"},last_id:"",limit:100});
+      const payload=markingPatch(draft.offer_id,existing?.result?.items,body.value);
+      const result=await api("/v1/product/attributes/update",payload);
+      const task_id=result?.task_id??result?.result?.task_id;
+      if(!task_id)throw Error("Ozon не вернул идентификатор задания обновления");
+      return reply({task_id,result,offer_id:draft.offer_id,updated_attribute:23536,stock_changed:false});
+    }
     if(!["attributes","values","search_values","preview","create"].includes(body.action))return reply({error:"Неизвестное действие"},400);
     const category={description_category_id:positive(body.description_category_id),type_id:positive(body.type_id)};
     const params={...category,language:"DEFAULT"};
@@ -55,7 +65,7 @@ Deno.serve(async(req:Request)=>{
     if(new Set(attributes.map((a:any)=>a.id)).size!==attributes.length)return reply({error:"Дубли атрибутов"},400);
     const missing=requiredMissing(attrs,attributes);
     if(missing.length)return reply({error:"Не заполнены обязательные характеристики",missing},400);
-    const item=buildItem(draft,category,attributes,body.images,body.vat);
+    const item=buildItem(draft,category,normalizeMarking(attributes),body.images,body.vat);
     if(body.action==="preview")return reply({item,read_only:true});
     if(body.confirm!==draft.offer_id)return reply({error:"Не подтверждено создание"},400);
     const existing=await api("/v3/product/list",{filter:{offer_id:[draft.offer_id],visibility:"ALL"},last_id:"",limit:100});
