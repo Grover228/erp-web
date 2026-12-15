@@ -1,30 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import OzonProductCardImport from "./OzonProductCardImport";
+import OzonCatalogSync, { OzonSnapshot } from "./OzonCatalogSync";
 
 type Product = {id:string;article:string|null;name:string;description:string|null;brand:string|null;barcode:string|null;gtin:string|null;tnved:string|null;color_name:string|null;size_name:string|null;composition:string|null};
+type Resale = {id:string;article:string|null;name:string;barcode:string|null;gtin:string|null;tnved:string|null};
 type Mapping = {ozon_product_id:number;offer_id:string;product_id:string|null;name:string|null;updated_at:string};
 type Card = {offer_id:string;product_id:string|null;ozon_product_id:number|null;sync_status:string;remote_snapshot:Record<string,unknown>;draft_payload:Record<string,unknown>;imported_at:string|null};
-type Row = {key:string;article:string;product?:Product;mapping?:Mapping;card?:Card;state:string};
+type Row = {key:string;article:string;product?:Product;resale?:Resale;mapping?:Mapping;card?:Card;state:string};
 const button={padding:"8px 12px",border:"1px solid #cbd5e1",borderRadius:8,background:"#fff",color:"#334155",fontWeight:600,cursor:"pointer"} as const;
 const cell={padding:"10px 12px",borderBottom:"1px solid #e2e8f0",textAlign:"left" as const};
 const colors:Record<string,string>={"Связь совпадает":"#15803d","Расхождение":"#b45309","Не связан":"#64748b","Только Ozon":"#64748b","Ошибка карточки":"#b91c1c"};
 function text(v:unknown){return typeof v==="string"?v:typeof v==="number"?String(v):"";}
 function norm(v:string|null|undefined){return (v||"").trim().toLowerCase();}
 export default function OzonCatalogPilot(){
+ const [resale,setResale]=useState<Resale[]>([]);
  const [products,setProducts]=useState<Product[]>([]),[mappings,setMappings]=useState<Mapping[]>([]),[cards,setCards]=useState<Card[]>([]);
  const [search,setSearch]=useState(""),[filter,setFilter]=useState("Все"),[selected,setSelected]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[checked,setChecked]=useState(""),[showCreate,setShowCreate]=useState(false);
  async function load(){
   setBusy(true);setError("");
   try{
-   const [p,m,c]=await Promise.all([
+   const [p,m,c,i]=await Promise.all([
     supabase.from("products").select("id,article,name,description,brand,barcode,gtin,tnved,color_name,size_name,composition").eq("is_active",true).order("name").limit(1000),
     supabase.from("ozon_products").select("ozon_product_id,offer_id,product_id,name,updated_at").order("offer_id").limit(1000),
-    supabase.from("ozon_product_cards").select("offer_id,product_id,ozon_product_id,sync_status,remote_snapshot,draft_payload,imported_at").limit(1000)
+    supabase.from("ozon_product_cards").select("offer_id,product_id,ozon_product_id,sync_status,remote_snapshot,draft_payload,imported_at").limit(1000),
+    supabase.from("items").select("id,article,name,barcode,gtin,tnved").eq("is_active",true).eq("item_type","resale_product").limit(1000)
    ]);
-   if(p.error||m.error||c.error)throw Error(p.error?.message||m.error?.message||c.error?.message);
-   if([p.data,m.data,c.data].some(x=>x?.length===1000))throw Error("Достигнут предел выборки; нужна постраничная загрузка.");
-   setProducts(p.data||[]);setMappings(m.data||[]);setCards((c.data||[]) as Card[]);setChecked(new Date().toLocaleString("ru-RU"));
+   if(p.error||m.error||c.error||i.error)throw Error(p.error?.message||m.error?.message||c.error?.message||i.error?.message);
+   if([p.data,m.data,c.data,i.data].some(x=>x?.length===1000))throw Error("Достигнут предел выборки; нужна постраничная загрузка.");
+   setResale(i.data||[]);setProducts(p.data||[]);setMappings(m.data||[]);setCards((c.data||[]) as Card[]);setChecked(new Date().toLocaleString("ru-RU"));
   }catch(e){setError(e instanceof Error?e.message:"Ошибка загрузки");}finally{setBusy(false);}
  }
  useEffect(()=>{void load();},[]);
@@ -37,11 +41,16 @@ export default function OzonCatalogPilot(){
    return {key:product.id,article:product.article||"",product,mapping,card,state};
   });
   for(const mapping of mappings){
-   if(!result.some(r=>r.mapping?.ozon_product_id===mapping.ozon_product_id))result.push({key:"ozon:"+mapping.ozon_product_id,article:mapping.offer_id,mapping,card:cards.find(c=>c.ozon_product_id===mapping.ozon_product_id),state:"Только Ozon"});
+   if(!result.some(r=>r.mapping?.ozon_product_id===mapping.ozon_product_id)){
+    const matches=resale.filter(i=>i.article===mapping.offer_id);
+    const productMatches=products.filter(p=>p.article===mapping.offer_id);
+    const valid=matches.length===1&&productMatches.length===0&&mapping.product_id===null&&mappings.filter(m=>m.offer_id===mapping.offer_id).length===1;
+    result.push({key:"ozon:"+mapping.ozon_product_id,article:mapping.offer_id,resale:valid?matches[0]:undefined,mapping,card:cards.find(c=>c.ozon_product_id===mapping.ozon_product_id),state:valid?"Связь совпадает":matches.length||productMatches.length||mapping.product_id?"Расхождение":"Только Ozon"});
+   }
   }
   return result;
- },[products,mappings,cards]);
- const visible=rows.filter(r=>(filter==="Все"||r.state===filter)&&[r.article,r.product?.name,r.mapping?.name,r.mapping?.ozon_product_id,r.product?.barcode].some(v=>text(v).toLowerCase().includes(search.trim().toLowerCase())));
+ },[products,mappings,cards,resale]);
+ const visible=rows.filter(r=>(filter==="Все"||r.state===filter)&&[r.article,r.product?.name,r.resale?.name,r.mapping?.name,r.mapping?.ozon_product_id,r.product?.barcode,r.resale?.barcode].some(v=>text(v).toLowerCase().includes(search.trim().toLowerCase())));
  const active=rows.find(r=>r.key===selected);
  const detailsRef=useRef<HTMLDialogElement>(null);
  const activeKey=active?.key;
@@ -54,14 +63,17 @@ export default function OzonCatalogPilot(){
   <small style={{color:"#64748b"}}>Проверяются сохранённые в ERP данные, не live-ответ Ozon. Зелёный статус означает только совпадение связи по артикулу, а не полную синхронизацию. {checked&&"Проверка: "+checked}</small>
   {error&&<div role="alert" style={{color:"#b91c1c"}}>{error}</div>}
   {showCreate&&<OzonProductCardImport/>}
+  <OzonCatalogSync offers={mappings.map(m=>m.offer_id)} onImported={load}/>
   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><input aria-label="Поиск товаров" placeholder="Название, артикул, штрихкод или ID" value={search} onChange={e=>setSearch(e.target.value)} style={{padding:8,border:"1px solid #cbd5e1",borderRadius:8,minWidth:220}}/><select aria-label="Статус связи" value={filter} onChange={e=>setFilter(e.target.value)}>{["Все",...Object.keys(colors)].map(s=><option key={s}>{s}</option>)}</select></div>
   <small>{busy?"Загрузка…":visible.length+" из "+rows.length+" позиций"}</small>
-  <div style={{overflowX:"auto"}}><table style={{borderCollapse:"collapse",width:"100%",fontSize:13}}><thead><tr>{["Артикул","Название","ID Ozon","Связь","Карточка"].map(s=><th key={s} style={cell}>{s}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.key}><td style={cell}>{r.article||"—"}</td><td style={cell}>{r.product?.name||r.mapping?.name||"—"}</td><td style={cell}>{r.mapping?.ozon_product_id||"—"}</td><td style={cell}><span style={{color:colors[r.state],fontWeight:600}}>{r.state}</span></td><td style={cell}><button type="button" style={button} onClick={()=>setSelected(r.key)} aria-haspopup="dialog">Открыть</button></td></tr>)}</tbody></table></div>
-  {active&&<dialog ref={detailsRef} aria-labelledby="ozon-catalog-detail-title" onClose={()=>setSelected("")} style={{width:"min(760px, calc(100% - 24px))",maxHeight:"85dvh",boxSizing:"border-box",overflowY:"auto",border:"1px solid #cbd5e1",borderRadius:12,padding:16,background:"#fff",color:"#0f172a"}}><section style={{display:"grid",gap:8}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"start",gap:12}}><strong id="ozon-catalog-detail-title">{active.product?.name||active.mapping?.name||active.article}</strong><button type="button" style={button} onClick={()=>detailsRef.current?.close()}>Закрыть</button></div>
+  <div style={{overflowX:"auto"}}><table style={{borderCollapse:"collapse",width:"100%",fontSize:13}}><thead><tr>{["Артикул","Название","ID Ozon","Связь","Карточка"].map(s=><th key={s} style={cell}>{s}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.key}><td style={cell}>{r.article||"—"}</td><td style={cell}>{r.product?.name||r.resale?.name||r.mapping?.name||"—"}</td><td style={cell}>{r.mapping?.ozon_product_id||"—"}</td><td style={cell}><span style={{color:colors[r.state],fontWeight:600}}>{r.state}</span></td><td style={cell}><button type="button" style={button} onClick={()=>setSelected(r.key)} aria-haspopup="dialog">Открыть</button> <small>{r.card?.imported_at?"Импортирована":""}</small></td></tr>)}</tbody></table></div>
+  {active&&<dialog ref={detailsRef} aria-labelledby="ozon-catalog-detail-title" onClose={()=>setSelected("")} style={{width:"min(760px, calc(100% - 24px))",maxHeight:"85dvh",boxSizing:"border-box",overflowY:"auto",border:"1px solid #cbd5e1",borderRadius:12,padding:16,background:"#fff",color:"#0f172a"}}><section style={{display:"grid",gap:8}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"start",gap:12}}><strong id="ozon-catalog-detail-title">{active.product?.name||active.resale?.name||active.mapping?.name||active.article}</strong><button type="button" style={button} onClick={()=>detailsRef.current?.close()}>Закрыть</button></div>
    <div style={{color:colors[active.state]}}>{active.state}</div><small>Последнее обновление сопоставления Ozon: {active.mapping?.updated_at||"нет данных"}</small>
    {active.product&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:8}}>{Object.entries({"Артикул":active.product.article,"Бренд":active.product.brand,"Штрихкод":active.product.barcode,"GTIN":active.product.gtin,"ТН ВЭД":active.product.tnved,"Цвет":active.product.color_name,"Размер":active.product.size_name,"Состав":active.product.composition,"Описание":active.product.description}).map(([k,v])=><div key={k}><small style={{color:"#64748b"}}>{k}</small><div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{v||"—"}</div></div>)}</div>}
+   {active.resale&&<div>Товар на перепродажу · {active.resale.article} · Штрихкод: {active.resale.barcode||"—"} · GTIN: {active.resale.gtin||"—"} · ТН ВЭД: {active.resale.tnved||"—"}</div>}
+   {active.card?.remote_snapshot?.info!=null&&<OzonSnapshot snapshot={active.card.remote_snapshot}/>}
    <div>Сохранённая карточка: {active.card?active.card.sync_status:"ещё не загружена"}</div>{active.card&&<details><summary>Данные, полученные из Ozon</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(active.card.remote_snapshot,null,2)}</pre></details>}
-   <small>Редактирование общих полей — в справочнике изделий ERP. Полная сверка, импорт и публикация карточек будут подключены отдельно.</small>
+   <small>Редактирование учётных полей — в справочниках ERP. Импорт сохраняет данные Ozon отдельно; публикация в Ozon не подключена.</small>
   </section></dialog>}
  </section>;
 }
