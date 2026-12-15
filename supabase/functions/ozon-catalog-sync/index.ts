@@ -79,7 +79,7 @@ Deno.serve(async(req:Request)=>{
     if(existing&&(String(existing.ozon_product_id)!==String(mapping.ozon_product_id)||existing.product_id!==linkedId))throw Error("Сохранённая карточка связана с другим товаром");
     if(existing&&(existing.description_category_id!==catId||existing.type_id!==typeId))throw Error("Категория сохранённой карточки изменилась; нужна ручная сверка");
     if(body.action==="import"){
-     // No schema changes and no updates to operational product fields, stock or draft payload.
+     // No schema changes and no updates to operational fields, stock or draft payload.
      checked(await db.from("ozon_catalog_categories").upsert(category,{onConflict:"description_category_id,type_id",ignoreDuplicates:true}));
      const now=new Date().toISOString();
      if(!existing){
@@ -90,6 +90,21 @@ Deno.serve(async(req:Request)=>{
       if(rows.length!==1)throw Error("Карточка изменилась во время импорта");
      }
      saved=true;
+     // Only an unambiguous, plain-text description may fill an empty local field.
+     // Identifiers and label/production fields stay untouched.
+     const missingDescription=fields.find((f:any)=>f.field==="description"&&f.state==="empty");
+     if(local.kind==="product"&&missingDescription){
+      const value=missingDescription.remote;
+      if(value.length<=20000&&!/[<>]/.test(value)){
+       try{
+        let update=db.from("products").update({description:value}).eq("id",local.row.id).eq("article",offer).eq("is_active",true);
+        update=local.row.description===null?update.is("description",null):update.eq("description",local.row.description);
+        const rows=checked(await update.select("id"));
+        if(rows.length===1)warnings.push("Пустое описание ERP заполнено; таблица сверки отражает состояние до импорта");
+        else warnings.push("Описание ERP изменилось; пропущено");
+       }catch(e){warnings.push("Описание ERP не заполнено: "+err(e));}
+      }else warnings.push("Описание с разметкой или большой длины оставлено в карточке Ozon");
+     }
     }
     return {offer,ok:true,saved,kind:local.kind,name:remote.name||attrs.name,images:images.length,fields,warnings,category:category.category_path};
    }catch(e){return {offer,ok:false,saved,error:err(e),warnings};}
