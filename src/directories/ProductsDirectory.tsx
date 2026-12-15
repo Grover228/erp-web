@@ -46,7 +46,7 @@ const emptyColumnFilters: ColumnFilters = {
   activity: [],
 };
 
-export default function ProductsDirectory() {
+export default function ProductsDirectory({ standaloneId, onStandaloneClose }: { standaloneId?: string; onStandaloneClose?: () => void } = {}) {
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [units, setUnits] = useState<UnitItem[]>([]);
 
@@ -71,7 +71,7 @@ export default function ProductsDirectory() {
   const [transferMode, setTransferMode] = useState<"resale" | "asset">("resale");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
-  const [viewProductId, setViewProductId] = useState<string | null>(null);
+  const [viewProductId, setViewProductId] = useState<string | null>(standaloneId ?? null);
   const [techCardProduct, setTechCardProduct] = useState<ProductItem | null>(null);
   const [isEditMode, setIsEditMode] = useState(false);
 
@@ -128,10 +128,11 @@ export default function ProductsDirectory() {
       setLoading(true);
       setError("");
 
-      const { data, error } = await supabase
+      const query = supabase
         .from("products")
         .select("*")
         .order("created_at", { ascending: false });
+      const { data, error } = await (standaloneId ? query.eq("id", standaloneId) : query);
 
       if (error) throw error;
 
@@ -233,6 +234,10 @@ export default function ProductsDirectory() {
   }
 
   function closeProductCard() {
+    if (standaloneId && onStandaloneClose) {
+      onStandaloneClose();
+      return;
+    }
     setViewProductId(null);
     setIsEditMode(false);
   }
@@ -796,6 +801,7 @@ export default function ProductsDirectory() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {!standaloneId && <>
       <div style={sectionStyle}>
         <div style={pageTitleStyle}>Изделия</div>
 
@@ -1216,6 +1222,15 @@ export default function ProductsDirectory() {
         )}
       </div>
 
+      </>}
+      {standaloneId && !viewProduct && (
+        <div style={modalOverlayStyle} onClick={closeProductCard}>
+          <div style={modalBoxStyle} onClick={event => event.stopPropagation()} role="dialog" aria-label="Карточка товара">
+            <div role={error ? "alert" : "status"}>{error || (loading ? "Загружаю карточку…" : "Карточка недоступна или не найдена.")}</div>
+            <button type="button" onClick={closeProductCard}>Закрыть</button>
+          </div>
+        </div>
+      )}
       {viewProduct && (
         <div onClick={closeProductCard} style={modalOverlayStyle}>
           <div onClick={(e) => e.stopPropagation()} style={modalBoxStyle}>
