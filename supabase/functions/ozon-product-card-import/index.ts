@@ -30,7 +30,7 @@ Deno.serve(async(req:Request)=>{
       const status=await api("/v1/product/import/info",{task_id:positive(body.task_id)});
       return reply({status});
     }
-    if(!["attributes","values","preview","create"].includes(body.action))return reply({error:"Неизвестное действие"},400);
+    if(!["attributes","values","search_values","preview","create"].includes(body.action))return reply({error:"Неизвестное действие"},400);
     const category={description_category_id:positive(body.description_category_id),type_id:positive(body.type_id)};
     const params={...category,language:"DEFAULT"};
     const rows=await getCategories();
@@ -38,9 +38,16 @@ Deno.serve(async(req:Request)=>{
     const attrs=(await api("/v1/description-category/attribute",params)).result;
     if(!Array.isArray(attrs))throw Error("Неизвестный формат атрибутов");
     if(body.action==="attributes")return reply({attributes:attrs,draft});
-    if(body.action==="values"){
+    if(body.action==="values"||body.action==="search_values"){
       const id=positive(body.attribute_id);
       if(!attrs.some((a:any)=>a.id===id))return reply({error:"Атрибут не относится к категории"},400);
+      if(body.action==="search_values"){
+        const value=typeof body.value==="string"?body.value.trim():"";
+        if(value.length<2||value.length>200)return reply({error:"Поиск: от 2 до 200 символов"},400);
+        const result=await api("/v1/description-category/attribute/values/search",{description_category_id:category.description_category_id,type_id:category.type_id,attribute_id:id,limit:100,value});
+        if(!Array.isArray(result.result))throw Error("Неизвестный формат поиска Ozon");
+        return reply(result);
+      }
       return reply(await api("/v1/description-category/attribute/values",{...params,attribute_id:id,limit:100,last_value_id:body.last_value_id||0}));
     }
     const attributes=body.attributes;
