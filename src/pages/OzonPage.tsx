@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import OzonFbsOrders from "./OzonFbsOrders";
 import OzonAudit from "./OzonAudit";
-import OzonProductCardImport from "./OzonProductCardImport";
+import OzonCatalogPilot from "./OzonCatalogPilot";
 import OzonAutoAddOptOut from "./OzonAutoAddOptOut";
 
 type Tab = "audit" | "overview" | "settlements" | "analytics" | "stocks" | "matching" | "promotions" | "card-import" | "fbo" | "fbs" | "transfer";
@@ -1892,7 +1892,7 @@ export default function OzonPage() {
     { id: "settlements", label: "Выплаты Ozon", icon: "₽" },
     { id: "stocks", label: "Остатки", icon: "📦" },
     { id: "matching", label: "Сопоставление", icon: "🔗" },
-    { id: "card-import", label: "Создание карточки", icon: "＋" },
+    { id: "card-import", label: "Карточки товаров", icon: "📋" },
     { id: "promotions", label: "Акции", icon: "🏷️" },
     { id: "fbo", label: "Поставки FBO", icon: "🚚" },
     { id: "fbs", label: "Заказы FBS", icon: "📦" },
@@ -3637,7 +3637,7 @@ export default function OzonPage() {
       {activeTab === "stocks" && <Stocks />}
       {activeTab === "matching" && <Matching />}
       {activeTab === "promotions" && <Promotions />}
-      {activeTab === "card-import" && <OzonProductCardImport />}
+      {activeTab === "card-import" && <OzonCatalogPilot />}
       {activeTab === "fbo" && <FboSupply />}
       {activeTab === "fbs" && <OzonFbsOrders />}
       {activeTab === "transfer" && <TransferTest />}
