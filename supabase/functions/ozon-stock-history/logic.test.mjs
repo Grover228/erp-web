@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { catalogSkus, collectStock, normalizeStock, moscowDay, batches } from "./logic.mjs";
+import { catalogSkus, collectStock, normalizeStock, moscowDay, batches, createRateLimitedFetch } from "./logic.mjs";
 
 const product=(id,sku,has=false)=>({product_id:id,sku,has_fbo_stocks:has});
 const detail=(id,sku,source="SDS")=>({id,sku,sources:[{source,sku}]});
@@ -42,4 +42,38 @@ test("100 SKU maximum and Moscow day boundary",()=>{
 });
 test("upstream failure does not produce a complete result",async()=>{
   const f=fixture();await assert.rejects(collectStock(async(p,b)=>{if(p==="/v1/analytics/stocks")throw Error("upstream");return f(p,b)},store(),"run"),/upstream/);
+});
+
+function retryFixture(statuses, budget=85000) {
+  let t=0; const calls=[], waits=[];
+  const request=createRateLimitedFetch(async(path,payload,timeout)=>{
+    calls.push({path,payload,timeout,t});
+    const [status,header]=statuses.shift()??[200];
+    return new Response(null,{status,headers:header===undefined?{}:{"Retry-After":header}});
+  },{deadline:budget,now:()=>t,sleep:async ms=>{waits.push(ms);t+=ms}});
+  return {request,calls,waits};
+}
+test("429 retry respects Retry-After and keeps identical request",async()=>{
+  const f=retryFixture([[429,"8"],[200]]);
+  const body={skus:["11"]};
+  assert.equal((await f.request("/v1/analytics/stocks",body)).status,200);
+  assert.deepEqual(f.waits,[8000]);assert.equal(f.calls.length,2);assert.deepEqual(f.calls[1].payload,body);
+});
+test("missing Retry-After uses bounded backoff; persistent 429 stops",async()=>{
+  const f=retryFixture([[429],[429],[429],[200]]);
+  assert.equal((await f.request("/v1/analytics/stocks",{})).status,429);
+  assert.deepEqual(f.waits,[5000,15000]);assert.equal(f.calls.length,3);
+});
+test("do not retry before a Retry-After exceeding remaining deadline",async()=>{
+  const f=retryFixture([[429,"120"],[200]],30000);
+  assert.equal((await f.request("/v1/analytics/stocks",{})).status,429);
+  assert.equal(f.calls.length,1);assert.deepEqual(f.waits,[]);
+});
+test("do not retry non-429, pace consecutive warehouse batches",async()=>{
+  const f=retryFixture([[403],[200],[200]]);
+  assert.equal((await f.request("/v3/product/list",{})).status,403);
+  assert.equal(f.calls.length,1);
+  await f.request("/v1/analytics/stocks",{skus:["11"]});
+  await f.request("/v1/analytics/stocks",{skus:["22"]});
+  assert.deepEqual(f.waits,[2000]);assert.equal(f.calls.length,3);
 });
