@@ -33,7 +33,7 @@ export const METHODS = [
   [
     "fbo-postings",
     "Заказы FBO",
-    "/v2/posting/fbo/list"
+    "/v3/posting/fbo/list"
   ],
   [
     "finance-types",
@@ -64,7 +64,7 @@ function buildProbePayloads(from,to,sku,cluster,now=new Date()){
     "locality-by-cluster":{filter:{...filter,macrolocal_cluster_to_ids:[cluster]},limit:10,offset:0},
     "locality-by-item":{filter,limit:10,offset:0},
     "turnover":{sku:[sku],limit:5,offset:0},
-    "fbo-postings":{dir:"DESC",filter:{since:date(first)+"T00:00:00Z",to:date(last)+"T23:59:59Z"},limit:5,offset:0,with:{analytics_data:true,financial_data:true}},
+    "fbo-postings":{cursor:"",sort_dir:"DESC",filter:{since:date(first)+"T00:00:00Z",to:date(last)+"T23:59:59Z"},limit:5,translit:false,with:{analytics_data:true,financial_data:true,legal_info:false}},
     "finance-types":{},
     "finance-day":{date:date(last),last_id:""}
   };

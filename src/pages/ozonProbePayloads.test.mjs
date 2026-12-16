@@ -14,3 +14,9 @@ test("all nine requests pass actual server validation", () => {
 test("invalid inputs are rejected",()=>{
  for(const args of [["2026-12-16","2026-12-16","2686526088","4036"],["2026-02-30","2026-12-16","2686526088","4036"],["2026-12-01","2026-12-15","x","4036"]]) assert.throws(()=>buildProbePayloads(...args,now));
 });
+
+test("FBO v3 uses cursor and sort_dir, not legacy offset or dir", () => {
+ const payload=buildProbePayloads("2026-11-30","2026-12-16","2686526088","4036",now)["fbo-postings"];
+ assert.deepEqual(payload,{cursor:"",sort_dir:"DESC",filter:{since:"2026-11-30T00:00:00Z",to:"2026-12-15T23:59:59Z"},limit:5,translit:false,with:{analytics_data:true,financial_data:true,legal_info:false}});
+ assert.equal(parseProbe(JSON.stringify({method:"fbo-postings",payload}))?.path,"/v3/posting/fbo/list");
+});

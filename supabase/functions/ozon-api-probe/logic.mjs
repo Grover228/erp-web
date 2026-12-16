@@ -6,7 +6,7 @@ const endpoints = Object.freeze({
   "locality-by-cluster": "/v1/analytics/local-sale/clusters-items/info",
   "locality-by-item": "/v1/analytics/local-sale/items-clusters/info",
   "turnover": "/v1/analytics/turnover/stocks",
-  "fbo-postings": "/v2/posting/fbo/list",
+  "fbo-postings": "/v3/posting/fbo/list",
   "finance-types": "/v1/finance/accrual/types",
   "finance-day": "/v1/finance/accrual/by-day"
 });
