@@ -1,0 +1,37 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseProbe,statusKind,handleProbe } from "./logic.mjs";
+async function cases(check){
+  const raw=JSON.stringify({method:"stocks",payload:{skus:["123"]}});
+  check("allowlisted method",parseProbe(raw)?.path==="/v1/analytics/stocks");
+  check("mutation endpoint rejected",parseProbe(JSON.stringify({method:"/v1/product/import",payload:{}}))===null);
+  check("prototype method rejected",parseProbe('{"method":"constructor","payload":{}}')===null);
+  check("unexpected fields rejected",parseProbe('{"method":"stocks","payload":{},"url":"https://example.org"}')===null);
+  check("large limit rejected",parseProbe('{"method":"turnover","payload":{"limit":1000}}')===null);
+  check("large request rejected",parseProbe(" ".repeat(4097))===null);
+  check("bad JSON rejected",parseProbe("{")===null);
+  check("prototype pollution rejected",parseProbe('{"method":"stocks","payload":{"__proto__":{}}}')===null);
+  check("forbidden distinct from invalid",statusKind(403)==="upstream_access_denied"&&statusKind(400)==="invalid_request");
+  let calls=0;
+  const req={method:"POST",text:async()=>raw};
+  const deps={authorize:async()=>200,credentials:()=>({clientId:"test-client",apiKey:"test-key"}),fetcher:async(url,opts)=>{calls++;check("fixed host and no redirects",url==="https://api-seller.ozon.ru/v1/analytics/stocks"&&opts.redirect==="error");check("keys passed only in upstream headers",opts.headers["Api-Key"]==="test-key"&&!opts.body.includes("test-key"));return {status:200,json:async()=>({items:[{private:"secret-value"}],other:"secret-value"})}}};
+  const denied=await handleProbe(req,{...deps,authorize:async()=>403});
+  check("non-admin denied before network",denied.status===403&&calls===0);
+  const unauth=await handleProbe(req,{...deps,authorize:async()=>401});
+  check("unauthenticated denied before network",unauth.status===401&&calls===0);
+  const success=await handleProbe(req,deps);
+  check("success shape only",success.body.outcome==="success"&&success.body.responseShape.arrays.items===1&&!JSON.stringify(success).includes("secret-value")&&!JSON.stringify(success).includes("test-key"));
+  const forbidden=await handleProbe(req,{...deps,fetcher:async()=>({status:403,json:async()=>{throw Error("must not parse error body")}})});
+  check("upstream 403 metadata only",forbidden.body.outcome==="upstream_access_denied"&&forbidden.body.httpStatus===403&&!Object.hasOwn(forbidden.body,"responseShape"));
+  const bad=await handleProbe(req,{...deps,fetcher:async()=>({status:400})});
+  check("upstream 400 not access denial",bad.body.outcome==="invalid_request");
+  const rate=await handleProbe(req,{...deps,fetcher:async()=>({status:429})});
+  check("rate limit recognized",rate.body.outcome==="rate_limited");
+  const invalid=await handleProbe(req,{...deps,fetcher:async()=>({status:200,json:async()=>{throw Error("bad JSON secret")}})});
+  check("non JSON success not trusted",invalid.body.outcome==="invalid_response"&&!JSON.stringify(invalid).includes("secret"));
+  const transport=await handleProbe(req,{...deps,fetcher:async()=>{throw Error("secret key")}});
+  check("transport error redacted",transport.body.outcome==="transport_error"&&!JSON.stringify(transport).includes("secret"));
+  const missing=await handleProbe(req,{...deps,credentials:()=>({})});
+  check("missing configuration",missing.status===503);
+}
+test("read-only Ozon probe security and classification", async()=>{await cases((name,ok)=>assert.ok(ok,name));});
