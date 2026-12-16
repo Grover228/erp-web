@@ -40,5 +40,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test Ozon API diagnostics
+        run: node --test supabase/functions/ozon-api-probe/logic.test.mjs src/pages/ozonProbePayloads.test.mjs
+
       - name: Build PWA
         run: npm run build
