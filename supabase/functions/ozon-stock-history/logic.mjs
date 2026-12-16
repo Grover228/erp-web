@@ -207,11 +207,42 @@ export function createRateLimitedFetch(send, {deadline, now=Date.now, sleep=ms=>
   };
 }
 
-/** Scheduled entry point accepts only its own dedicated 64-hex token and collect action. */
+/** Scheduled entry point accepts only its dedicated token and the two stock collection actions. */
 export async function authorizeScheduled(header, body, check) {
   const match=typeof header==="string" ? /^Bearer ([a-f0-9]{64})$/.exec(header) : null;
   if(!match)return 401;
   if(!await check(match[1]))return 401;
-  if(!object(body)||body.action!=="collect"||Object.keys(body).length!==1)return 400;
+  if(!object(body)||!["collect","refresh"].includes(body.action)||Object.keys(body).length!==1)return 400;
   return 200;
+}
+
+/** Publish only after the same strict collector has accepted the entire response. */
+export async function collectCurrent(ozon, runId) {
+  const rows=[];
+  const store={
+    progress:async()=>{},
+    insertRows:async values=>{
+      if(rows.length+values.length>10000)fail("cache_row_limit");
+      rows.push(...values.map(({run_id,...row})=>row));
+    },
+    countRows:async()=>rows.length,
+  };
+  const result=await collectStock(ozon,store,runId);
+  const skuTotals=new Map(), locations=new Set();
+  let available=0, unknown=0, pickupAvailable=0;
+  for(const row of rows) {
+    locations.add(row.warehouse_id);
+    const sku=skuTotals.get(row.sku)??{sku:row.sku,article:row.offer_id,name:row.product_name,available:0,unknown:0};
+    if(row.available_stock_count===null){sku.unknown++;unknown++;}
+    else {
+      sku.available+=row.available_stock_count;
+      available+=row.available_stock_count;
+      if(row.warehouse_id.startsWith("-"))pickupAvailable+=row.available_stock_count;
+    }
+    skuTotals.set(row.sku,sku);
+  }
+  const summary={...result,available,unknown_available_rows:unknown,locations:locations.size,pickup_available:pickupAvailable,
+    products:[...skuTotals.values()].sort((a,b)=>b.available-a.available||a.sku.localeCompare(b.sku))};
+  if(new TextEncoder().encode(JSON.stringify({rows,summary})).byteLength>4000000)fail("cache_size_limit");
+  return {rows,summary};
 }

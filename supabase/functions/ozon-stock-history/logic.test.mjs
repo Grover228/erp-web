@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { StockError, catalogSkus, collectStock, normalizeStock, moscowDay, batches, createRateLimitedFetch, authorizeScheduled } from "./logic.mjs";
+import { StockError, catalogSkus, collectStock, normalizeStock, moscowDay, batches, createRateLimitedFetch, authorizeScheduled, collectCurrent } from "./logic.mjs";
 
 const product=(id,sku,has=false)=>({product_id:id,sku,has_fbo_stocks:has});
 const detail=(id,sku,source="SDS")=>({id,sku,sources:[{source,sku}]});
@@ -159,4 +159,22 @@ test("scheduled endpoint accepts only its dedicated token and exact collect acti
 });
 test("scheduled authorization fails closed when credential check is unavailable",async()=>{
   await assert.rejects(authorizeScheduled("Bearer "+"a".repeat(64),{action:"collect"},async()=>{throw new StockError("cron_auth_unavailable")}),/cron_auth_unavailable/);
+});
+
+test("scheduled refresh is authorized but arbitrary actions are not",async()=>{
+  const token="a".repeat(64);
+  assert.equal(await authorizeScheduled("Bearer "+token,{action:"refresh"},async()=>true),200);
+  assert.equal(await authorizeScheduled("Bearer "+token,{action:"refresh",sku:"11"},async()=>true),400);
+});
+test("current cache uses strict full collection, preserves pickup ids and unknown values",async()=>{
+  const result=await collectCurrent(fixture({stockRows:[{sku:11,warehouse_id:51,available_stock_count:7},{sku:11,warehouse_id:-51,available_stock_count:2},{sku:33,warehouse_id:52}]}),"lease");
+  assert.equal(result.rows.length,3);assert.equal(result.summary.available,9);
+  assert.equal(result.summary.pickup_available,2);assert.equal(result.summary.unknown_available_rows,1);
+  assert.equal(result.summary.locations,3);assert.equal(result.summary.requested_skus,2);
+  assert.equal(result.summary.products.find(x=>x.sku==="33").unknown,1);
+  assert.ok(!("run_id" in result.rows[0]));
+});
+test("current cache does not publish a partial or duplicate response",async()=>{
+  await assert.rejects(collectCurrent(fixture({stockRows:[]}),"lease"),/known_fbo_stock_missing/);
+  await assert.rejects(collectCurrent(fixture({duplicate:true}),"lease"),/duplicate_stock_row/);
 });
