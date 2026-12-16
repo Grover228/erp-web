@@ -9,18 +9,18 @@ export default function OzonStockHistory(){
   const [attempt,setAttempt]=useState<Run|null>(null),[completed,setCompleted]=useState<Run|null>(null);
   const [current,setCurrent]=useState<Current|null>(null),[details,setDetails]=useState(false);
   const locked=useRef(false);
-  const request=useCallback(async(action:"status"|"collect",silent=false)=>{
+  const request=useCallback(async(action:"status"|"collect"|"refresh",silent=false)=>{
     if(locked.current)return;locked.current=true;if(!silent){setBusy(true);setMessage("");setError("");}
     try{
-      if(action==="collect"){
+      if(action!=="status"){
         const {data,error:invokeError}=await supabase.functions.invoke("ozon-stock-history",{body:{action}});
         if(invokeError){
           const context=(invokeError as {context?:Response}).context;
           let code="";
           try{code=context&&typeof context.json==="function"?String((await context.json())?.error||""):""}catch{/* no body */}
           setError("Загрузка не завершена"+(code?" ("+code+")":"")+". Проверьте статус попытки.");
-        }else if(data?.outcome==="completed"||data?.outcome==="already_completed"||data?.outcome==="in_progress"){
-          setMessage(data.outcome==="completed"?"Снимок сохранён.":data.outcome==="already_completed"?"Снимок за сегодня уже сохранён.":"Загрузка уже выполняется.");
+        }else if(data?.outcome==="completed"||data?.outcome==="already_completed"||data?.outcome==="in_progress"||data?.outcome==="refreshed"){
+          setMessage(data.outcome==="refreshed"?"Текущие остатки обновлены.":data.outcome==="completed"?"Снимок сохранён.":data.outcome==="already_completed"?"Снимок за сегодня уже сохранён.":"Загрузка уже выполняется.");
         }else setError("Неожиданный ответ сервера.");
       }
       const {data,error:statusError}=await supabase.functions.invoke("ozon-stock-history",{body:{action:"status"}});
@@ -43,7 +43,8 @@ export default function OzonStockHistory(){
     {attempt&&<div>Последняя попытка: {attempt.snapshot_day} — <b>{statusNames[attempt.status]||attempt.status}</b> · пакеты {attempt.completed_batches}/{attempt.expected_batches}{attempt.error_summary?" · "+attempt.error_summary:""}</div>}
     <div style={{borderTop:"1px solid #e2e8f0",paddingTop:10}}>
       <strong>Текущие остатки FBO</strong>
-      <p style={{color:"#64748b",fontSize:12}}>Серверный сбор каждые 30 минут. Данные последней успешной загрузки сохраняются при сбое.</p>
+      <p style={{color:"#64748b",fontSize:12}}>Ручное обновление и подготовка серверного сбора каждые 30 минут. Последние успешные данные сохраняются при сбое.</p>
+      <button type="button" disabled={busy} onClick={()=>void request("refresh")} style={{...style,background:"#005bff",color:"#fff",marginBottom:8}}>{busy?"Выполняется…":"Обновить текущие остатки"}</button>
       {current?.attempt_status==="failed"&&<p role="status" style={{color:"#b91c1c"}}>Последняя попытка не удалась: {current.error_summary||"ошибка"}. Показаны предыдущие данные.</p>}
       {current?.attempt_status==="running"&&<p>Выполняется обновление.</p>}
       {current?.refreshed_at&&current.summary?<div>

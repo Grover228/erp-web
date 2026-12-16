@@ -38,7 +38,7 @@ export async function handleStock(req:Request, scheduled=false) {
       if (authError || !auth.user) return reply({error:"authentication_required"},401);
       const {data:employee,error:roleError}=await userDb.from("employees").select("app_role,role").eq("auth_user_id",auth.user.id).maybeSingle();
       if (roleError || (employee?.app_role || employee?.role)!=="admin") return reply({error:"admin_required"},403);
-      if (!body || !["status","collect"].includes(body.action) || Object.keys(body).some(k=>k!=="action")) return reply({error:"invalid_action"},400);
+      if (!body || !["status","collect","refresh"].includes(body.action) || Object.keys(body).some(k=>k!=="action")) return reply({error:"invalid_action"},400);
     }
     const clientId=Deno.env.get("OZON_CLIENT_ID"),apiKey=Deno.env.get("OZON_API_KEY");
     if (!clientId||!apiKey) return reply({error:"configuration_missing"},503);
