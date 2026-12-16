@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import OzonFbsOrders from "./OzonFbsOrders";
+import OzonOrderSync from "./OzonOrderSync";
 import OzonAudit from "./OzonAudit";
 import OzonCatalogPilot from "./OzonCatalogPilot";
 import OzonAutoAddOptOut from "./OzonAutoAddOptOut";
@@ -315,7 +316,8 @@ function DonutExpenseChart({ rows }: { rows: FeeBreakdown[] }) {
 
 export default function OzonPage() {
   const today = new Date();
-  const [activeTab, setActiveTab] = useState<Tab>("overview");
+  const [activeTab, setActiveTab] = useState<Tab>(()=>new URL(window.location.href).searchParams.get("ozon_tab")==="fbs"?"fbs":"overview");
+  useEffect(()=>{const url=new URL(window.location.href);if(url.searchParams.has("ozon_tab")){url.searchParams.delete("ozon_tab");window.history.replaceState(null,"",url.toString());}},[]);
   const [from, setFrom] = useState(dateInput(new Date(today.getFullYear(), today.getMonth(), 1)));
   const [to, setTo] = useState(dateInput(today));
 
@@ -3639,7 +3641,7 @@ export default function OzonPage() {
       {activeTab === "promotions" && <Promotions />}
       {activeTab === "card-import" && <OzonCatalogPilot />}
       {activeTab === "fbo" && <FboSupply />}
-      {activeTab === "fbs" && <OzonFbsOrders />}
+      {activeTab === "fbs" && <><OzonOrderSync/><OzonFbsOrders /></>}
       {activeTab === "transfer" && <TransferTest />}
     </div>
   );

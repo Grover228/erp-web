@@ -1,0 +1,145 @@
+import { createClient } from "npm:@supabase/supabase-js@2.104.0";
+import * as webpush from "jsr:@negrel/webpush@0.5.0";
+import { SCHEMES, collectOrders, pushPayload, isCronToken } from "./logic.mjs";
+function urlB64ToBytes(text: string): Uint8Array {
+  const base64 = text.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - text.length % 4) % 4);
+  const decoded = atob(base64);
+  return Uint8Array.from(decoded, (c) => c.charCodeAt(0));
+}
+function bytesToUrlB64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const value of bytes) binary += String.fromCharCode(value);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+}
+function vapidJwk(pub: string, priv: string) {
+  const point = urlB64ToBytes(pub);
+  if (point.length !== 65 || point[0] !== 4 || urlB64ToBytes(priv).length !== 32) {
+    throw new Error("Invalid VAPID key pair");
+  }
+  const x = bytesToUrlB64(point.slice(1, 33));
+  const y = bytesToUrlB64(point.slice(33, 65));
+  return {
+    publicKey: { kty: "EC", crv: "P-256", alg: "ES256", x, y, key_ops: ["verify"], ext: true },
+    privateKey: { kty: "EC", crv: "P-256", alg: "ES256", x, y, d: priv, key_ops: ["sign"], ext: true },
+  };
+}
+
+const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"};
+const reply=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers});
+export async function handle(req:Request,scheduled=false){
+ if(!scheduled&&req.method==="OPTIONS")return new Response(null,{status:204,headers});
+ if(req.method!=="POST")return reply({error:"method_not_allowed"},405);
+ try{
+  const url=Deno.env.get("SUPABASE_URL"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),anon=Deno.env.get("SUPABASE_ANON_KEY"),seller=Deno.env.get("OZON_CLIENT_ID"),key=Deno.env.get("OZON_API_KEY");
+  if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
+  const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
+  const body=await req.json().catch(()=>null);
+  if(!body||Object.keys(body).length!==1||!["status","sync"].includes(body.action))return reply({error:"invalid_action"},400);
+  if(scheduled){
+   const candidate=isCronToken(req.headers.get("Authorization"));
+   if(!candidate)return reply({error:"authentication_required"},401);
+   const {data,error}=await db.rpc("ozon_order_cron_authorized",{candidate});
+   if(error||data!==true)return reply({error:"authentication_required"},401);
+   if(body.action!=="sync")return reply({error:"invalid_action"},400);
+  }else{
+   const token=req.headers.get("Authorization")||"";
+   if(!/^Bearer\s+\S+$/i.test(token))return reply({error:"authentication_required"},401);
+   const user=createClient(url,anon,{global:{headers:{Authorization:token}},auth:{persistSession:false,autoRefreshToken:false}});
+   const {data:a,error:ae}=await user.auth.getUser();
+   if(ae||!a.user)return reply({error:"authentication_required"},401);
+   const {data:e,error:ee}=await user.from("employees").select("app_role,role").eq("auth_user_id",a.user.id).maybeSingle();
+   if(ee||(e?.app_role||e?.role)!=="admin")return reply({error:"admin_required"},403);
+  }
+  const states=()=>db.from("ozon_order_sync_state"),orders=()=>db.from("ozon_order_mirror"),outbox=()=>db.from("ozon_fbs_push_outbox");
+  async function status(){
+   const {data:s,error}=await states().select("scheme,status,attempt_at,refreshed_at,baseline_at,error_summary,order_count").eq("seller_client_id",seller);
+   if(error)throw Error("state_read_failed");
+   const list=await Promise.all(SCHEMES.map(async scheme=>{
+    const {data,error}=await orders().select("scheme,posting_number,status,substatus,order_at,shipment_at,products").eq("seller_client_id",seller).eq("scheme",scheme).order("order_at",{ascending:false,nullsFirst:false}).limit(20);
+    if(error)throw Error("orders_read_failed");return data;
+   }));
+   const {count,error:pe}=await outbox().select("posting_number",{head:true,count:"exact"}).eq("seller_client_id",seller).eq("state","accepted");
+   if(pe)throw Error("push_state_failed");
+   return {states:s,recent:list.flat(),pushAccepted:count??0};
+  }
+  if(body.action==="status")return reply(await status());
+  const deadline=Date.now()+85000;
+  async function request(path:string,payload:unknown){
+   for(let attempt=0;attempt<2;attempt++){
+    if(Date.now()+1000>=deadline)throw Error("order_deadline");
+    let response:Response;
+    try{response=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":seller!,"Api-Key":key!,"Content-Type":"application/json"},body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(Math.min(12000,deadline-Date.now()))});}
+    catch{if(attempt===0&&Date.now()+6000<deadline){await new Promise(r=>setTimeout(r,5000));continue;}throw Error("ozon_transport_failed");}
+    if(response.ok)return await response.json();
+    const retry=[429,500,502,503,504].includes(response.status);
+    const h=response.headers.get("Retry-After"),seconds=h&&/^\d+$/.test(h)?Number(h)*1000:0,date=h?Date.parse(h):NaN,delay=Math.max(5000,seconds,Number.isFinite(date)?date-Date.now():0);
+    if(!retry||attempt===1||Date.now()+delay+1000>=deadline)throw Error("ozon_http_"+response.status);
+    await response.body?.cancel().catch(()=>{});await new Promise(r=>setTimeout(r,delay));
+   }
+   throw Error("ozon_request_failed");
+  }
+  const results=[];
+  // FBS first: notification latency is more important than FBO history.
+  for(const scheme of SCHEMES){
+   if(Date.now()+1500>=deadline){results.push({scheme,status:"deadline"});continue;}
+   const token=crypto.randomUUID(),now=new Date();
+   const {error:se}=await states().upsert({seller_client_id:seller,scheme},{onConflict:"seller_client_id,scheme",ignoreDuplicates:true});
+   if(se){results.push({scheme,status:"state_init_failed"});continue;}
+   const {data:claim,error:ce}=await states().update({lease_token:token,lease_until:new Date(now.getTime()+240000).toISOString(),attempt_at:now.toISOString(),status:"running",error_summary:null}).eq("seller_client_id",seller).eq("scheme",scheme).or("lease_until.is.null,lease_until.lt."+now.toISOString()).select("lease_token").maybeSingle();
+   if(ce||!claim){results.push({scheme,status:ce?"lease_failed":"in_progress"});continue;}
+   try{
+    const rows=await collectOrders(request,scheme,now);
+    if(new TextEncoder().encode(JSON.stringify(rows)).byteLength>4000000)throw Error("order_size_limit");
+    const {data,error}=await db.rpc("ozon_publish_orders",{p_seller:seller,p_scheme:scheme,p_lease:token,p_rows:rows});
+    if(error)throw Error("order_publish_failed");
+    results.push({scheme,status:"completed",count:data});
+   }catch(e){
+    const raw=e instanceof Error?e.message:"order_sync_failed";
+    const code=/^[a-z0-9_]{1,80}$/.test(raw)?raw:"order_sync_failed";
+    await states().update({status:"failed",error_summary:code,lease_token:null,lease_until:null}).eq("seller_client_id",seller).eq("scheme",scheme).eq("lease_token",token);
+    results.push({scheme,status:"failed",error:code});
+   }
+  }
+  // Outbox uses per-device atomic claim. Retry up to 3; stable notification tags suppress duplicate display after uncertain delivery.
+  let accepted=0,failed=0;
+  if(Date.now()+3000<deadline){
+   const {data:pending,error:oe}=await outbox().select("posting_number,subscription_id,attempts,state,created_at").eq("seller_client_id",seller).in("state",["pending","sending"]).lt("attempts",3).or("state.eq.pending,claimed_at.lt."+new Date(Date.now()-240000).toISOString()).order("created_at").limit(20);
+   if(oe)throw Error("push_queue_failed");
+   if(pending?.length){
+    const {data:secretRows,error:secretError}=await db.rpc("erp_push_read_secrets");
+    const secret=secretRows?.[0];
+    if(secretError||!secret?.vapid_public||!secret?.vapid_private)throw Error("push_configuration_missing");
+    const vapidKeys=await webpush.importVapidKeys(vapidJwk(secret.vapid_public,secret.vapid_private),{extractable:false});
+    const server=await webpush.ApplicationServer.new({contactInformation:"https://streetstream.ru",vapidKeys});
+    for(const item of pending){
+     if(Date.now()+3000>=deadline)break;
+     const claimToken=crypto.randomUUID(),claimTime=new Date().toISOString();
+     const match=(query:any)=>query.eq("seller_client_id",seller).eq("posting_number",item.posting_number).eq("subscription_id",item.subscription_id);
+     const {data:won,error:we}=await match(outbox().update({state:"sending",attempts:item.attempts+1,claimed_at:claimTime,claim_token:claimToken})).eq("attempts",item.attempts).or("state.eq.pending,claimed_at.lt."+new Date(Date.now()-240000).toISOString()).select("claim_token").maybeSingle();
+     if(we||!won)continue;
+     const finish=async(state:string)=>{const {error}=await match(outbox().update({state,finished_at:new Date().toISOString()})).eq("claim_token",claimToken);if(error)throw Error("push_finish_failed");};
+     const {data:sub,error:subError}=await db.from("erp_push_subscriptions").select("id,user_id,endpoint,p256dh,auth,enabled").eq("id",item.subscription_id).maybeSingle();
+     const {data:posting,error:postingError}=await orders().select("posting_number,status,products").eq("seller_client_id",seller).eq("scheme","FBS").eq("posting_number",item.posting_number).maybeSingle();
+     const {data:role,error:roleError}=sub?await db.from("employees").select("app_role,role").eq("auth_user_id",sub.user_id).maybeSingle():{data:null,error:null};
+     if(subError||postingError||roleError){await finish(item.attempts+1>=3?"failed":"pending");failed++;continue;}
+     if(!sub?.enabled||(role?.app_role||role?.role)!=="admin"||!posting||!["awaiting_packaging","awaiting_deliver"].includes(posting.status)||Date.now()-Date.parse(item.created_at)>86400000){await finish("skipped");continue;}
+     try{
+      const subscriber=server.subscribe({endpoint:sub.endpoint,keys:{p256dh:sub.p256dh,auth:sub.auth}});
+      await subscriber.pushTextMessage(JSON.stringify(pushPayload(posting)),{});
+     }catch(e){
+      const code=(e as {status?:number;statusCode?:number})?.status??(e as {statusCode?:number})?.statusCode;
+      if(code===404||code===410){await db.from("erp_push_subscriptions").update({enabled:false}).eq("id",sub.id);await finish("skipped");}
+      else await finish(item.attempts+1>=3?"failed":"pending");
+      failed++;continue;
+     }
+     await finish("accepted");accepted++;
+     await db.from("erp_push_subscriptions").update({last_sent_at:new Date().toISOString()}).eq("id",sub.id);
+    }
+   }
+  }
+  return reply({results,accepted,failed});
+ }catch(e){
+  const raw=e instanceof Error?e.message:"order_sync_failed";
+  return reply({error:/^[a-z0-9_]{1,80}$/.test(raw)?raw:"order_sync_failed"},502);
+ }
+}

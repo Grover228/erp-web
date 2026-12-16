@@ -73,7 +73,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.16-125";
+const APP_BUILD = "2026.12.16-126";
 
 function isScreen(value: string | null): value is Screen {
   return value === "dashboard" ||
@@ -115,6 +115,7 @@ function App() {
       if (new URL(window.location.href).searchParams.get("erp_screen") === "employee-home") {
         return "employee-home";
       }
+      if (new URL(window.location.href).searchParams.get("erp_screen") === "ozon") return "ozon";
       const saved = window.localStorage.getItem(SCREEN_STORAGE_KEY);
 
       if (launch.requested && launch.source === "android") {
