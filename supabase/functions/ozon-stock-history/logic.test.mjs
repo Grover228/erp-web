@@ -77,3 +77,22 @@ test("do not retry non-429, pace consecutive warehouse batches",async()=>{
   await f.request("/v1/analytics/stocks",{skus:["22"]});
   assert.deepEqual(f.waits,[2000]);assert.equal(f.calls.length,3);
 });
+
+test("signed nonzero warehouse int64 IDs are preserved without merging or abs()",()=>{
+  const a=normalizeStock({sku:11,warehouse_id:-51,available_stock_count:7},"run",new Set(["11"]));
+  const b=normalizeStock({sku:11,warehouse_id:51,available_stock_count:3},"run",new Set(["11"]));
+  assert.equal(a.warehouse_id,"-51");assert.equal(a.raw_item.warehouse_id,-51);assert.notEqual(a.warehouse_id,b.warehouse_id);
+  assert.equal(normalizeStock({sku:11,warehouse_id:"-9223372036854775808"},"run",new Set(["11"])).warehouse_id,"-9223372036854775808");
+});
+test("warehouse IDs outside int64 and unknown/malformed identifiers remain invalid; errors identify the field",()=>{
+  const valid={sku:11,warehouse_id:51};
+  for (const [extra,code] of [[{warehouse_id:0},"stock_warehouse_id_zero"],[{warehouse_id:null},"stock_warehouse_id_missing"],[{warehouse_id:"9223372036854775808"},"stock_warehouse_id_format"],[{warehouse_id:Number.MAX_SAFE_INTEGER+1},"stock_warehouse_id_unsafe_number"],[{sku:-11},"stock_sku_negative"],[{cluster_id:-1},"stock_cluster_id_negative"],[{macrolocal_cluster_id:"bad"},"stock_macrolocal_cluster_id_format"]]) {
+    assert.throws(()=>normalizeStock({...valid,...extra},"run",new Set(["11"])),new RegExp(code));
+  }
+});
+test("signed warehouse rows remain distinct during collection",async()=>{
+  const db=store(), f=fixture({stockRows:[{sku:11,warehouse_id:-51,available_stock_count:7},{sku:11,warehouse_id:51,available_stock_count:3}]});
+  const result=await collectStock(f,db,"run");
+  assert.equal(result.row_count,2);assert.equal(result.returned_skus,1);
+  assert.deepEqual(db.rows.map(r=>r.warehouse_id),["-51","51"]);
+});

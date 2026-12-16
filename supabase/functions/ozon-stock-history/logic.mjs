@@ -102,15 +102,35 @@ export async function catalogSkus(ozon) {
   if (!skus.size) fail("fbo_catalog_empty");
   return { skus: [...skus].sort(), mustReturn, catalogProducts: products.size, noFboSku };
 }
+
+function stockId(field, value, parse) {
+  try { return parse(value); }
+  catch (error) {
+    if (!(error instanceof StockError)) throw error;
+    const kind = value == null ? "missing" : value === 0 || value === "0" ? "zero" :
+      (typeof value === "number" || typeof value === "string") && /^-[0-9]+$/.test(String(value)) ? "negative" :
+      typeof value === "number" && !Number.isSafeInteger(value) ? "unsafe_number" : "format";
+    fail("stock_"+field+"_"+kind);
+  }
+}
+function warehouseId(value) {
+  if (typeof value === "number" && !Number.isSafeInteger(value)) fail("unsafe_numeric_id");
+  const s=typeof value === "number" || typeof value === "string" ? String(value) : "";
+  if (!/^-?[1-9][0-9]{0,19}$/.test(s)) fail("invalid_id");
+  const n=BigInt(s);
+  if (n < -9223372036854775808n || n > 9223372036854775807n) fail("invalid_id");
+  return s;
+}
+
 const quantities = ["available_stock_count","valid_stock_count","transit_stock_count","inbound_replenishment","outbound_pending_delivery","return_from_customer_stock_count","excess_stock_count","waiting_docs_stock_count"];
 export function normalizeStock(item, runId, allowed) {
   if (!object(item)) fail("stock_row_shape");
-  const sku = id(item.sku), warehouse_id = id(item.warehouse_id);
+  const sku = stockId("sku",item.sku,id), warehouse_id = stockId("warehouse_id",item.warehouse_id,warehouseId);
   if (!allowed.has(sku)) fail("unexpected_stock_sku");
   return {
     run_id:runId,sku,warehouse_id,
     offer_id:string(item.offer_id),product_name:string(item.name),warehouse_name:string(item.warehouse_name),
-    cluster_id:optionalId(item.cluster_id),cluster_name:string(item.cluster_name),macrolocal_cluster_id:optionalId(item.macrolocal_cluster_id),
+    cluster_id:stockId("cluster_id",item.cluster_id,optionalId),cluster_name:string(item.cluster_name),macrolocal_cluster_id:stockId("macrolocal_cluster_id",item.macrolocal_cluster_id,optionalId),
     ...Object.fromEntries(quantities.map(k => [k,number(item[k],true,true)])),
     ...Object.fromEntries(["days_without_sales_cluster","days_without_sales"].map(k => [k,number(item[k],true)])),
     ...Object.fromEntries(["ads_cluster","idc_cluster","ads","idc"].map(k => [k,number(item[k])])),
