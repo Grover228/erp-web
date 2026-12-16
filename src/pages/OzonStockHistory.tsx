@@ -41,7 +41,7 @@ export default function OzonStockHistory(){
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:10,marginTop:8}}>
         {[[ "Запрошено SKU",completed.requested_skus],["SKU в ответе",completed.returned_skus],["Строк по складам",completed.row_count],["SKU без строк",completed.requested_skus-completed.returned_skus]].map(([label,value])=><div key={label}><div style={{color:"#64748b",fontSize:12}}>{label}</div><strong>{value}</strong></div>)}
       </div>
-      <p style={{fontSize:12,color:"#64748b"}}>SKU без строк не считаются нулевыми остатками. Показатели спроса по кластерам не суммируются по складам. Автоматическое расписание ещё не включено.</p>
+      <p style={{fontSize:12,color:"#64748b"}}>SKU без строк не считаются нулевыми остатками. Показатели спроса по кластерам не суммируются по складам. Статус автоматического сбора можно проверить по времени последнего снимка.</p>
     </div>}
   </div>;
 }

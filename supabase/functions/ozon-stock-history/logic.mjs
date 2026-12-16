@@ -167,7 +167,7 @@ export async function collectStock(ozon, db, runId) {
   return {...progress(),catalogProducts:catalog.catalogProducts,noFboSku:catalog.noFboSku};
 }
 
-/** Retry only explicit rate limits on read-only API calls, within the original collection budget. */
+/** Retry transient upstream failures on read-only API calls, within the original collection budget. */
 export function createRateLimitedFetch(send, {deadline, now=Date.now, sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}) {
   let lastStockStart = null;
   return async function request(path, payload) {
@@ -182,8 +182,17 @@ export function createRateLimitedFetch(send, {deadline, now=Date.now, sleep=ms=>
       }
       if (now() >= deadline) fail("collection_timeout");
       if (stock) lastStockStart=now();
-      const response = await send(path,payload,Math.max(1,Math.min(12000,deadline-now())));
-      if (response.status !== 429) return response;
+      let response;
+      try {
+        response = await send(path,payload,Math.max(1,Math.min(12000,deadline-now())));
+      } catch(error) {
+        if (!(error instanceof StockError) || error.code !== "ozon_transport_failed" || attempt===2) throw error;
+        const delay=attempt===0?5000:15000;
+        if (now()+delay+1000 >= deadline) throw error;
+        await sleep(delay);
+        continue;
+      }
+      if (![429,500,502,503,504].includes(response.status)) return response;
       if (attempt===2) return response;
       const header=response.headers.get("Retry-After");
       const seconds=header !== null && /^\d+(?:\.\d+)?$/.test(header.trim()) ? Number(header) : null;
@@ -196,4 +205,13 @@ export function createRateLimitedFetch(send, {deadline, now=Date.now, sleep=ms=>
     }
     fail("ozon_http_429");
   };
+}
+
+/** Scheduled entry point accepts only its own dedicated 64-hex token and collect action. */
+export async function authorizeScheduled(header, body, check) {
+  const match=typeof header==="string" ? /^Bearer ([a-f0-9]{64})$/.exec(header) : null;
+  if(!match)return 401;
+  if(!await check(match[1]))return 401;
+  if(!object(body)||body.action!=="collect"||Object.keys(body).length!==1)return 400;
+  return 200;
 }

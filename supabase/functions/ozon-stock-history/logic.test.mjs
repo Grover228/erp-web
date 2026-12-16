@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { catalogSkus, collectStock, normalizeStock, moscowDay, batches, createRateLimitedFetch } from "./logic.mjs";
+import { StockError, catalogSkus, collectStock, normalizeStock, moscowDay, batches, createRateLimitedFetch, authorizeScheduled } from "./logic.mjs";
 
 const product=(id,sku,has=false)=>({product_id:id,sku,has_fbo_stocks:has});
 const detail=(id,sku,source="SDS")=>({id,sku,sources:[{source,sku}]});
@@ -69,7 +69,7 @@ test("do not retry before a Retry-After exceeding remaining deadline",async()=>{
   assert.equal((await f.request("/v1/analytics/stocks",{})).status,429);
   assert.equal(f.calls.length,1);assert.deepEqual(f.waits,[]);
 });
-test("do not retry non-429, pace consecutive warehouse batches",async()=>{
+test("do not retry authorization errors, pace consecutive warehouse batches",async()=>{
   const f=retryFixture([[403],[200],[200]]);
   assert.equal((await f.request("/v3/product/list",{})).status,403);
   assert.equal(f.calls.length,1);
@@ -95,4 +95,68 @@ test("signed warehouse rows remain distinct during collection",async()=>{
   const result=await collectStock(f,db,"run");
   assert.equal(result.row_count,2);assert.equal(result.returned_skus,1);
   assert.deepEqual(db.rows.map(r=>r.warehouse_id),["-51","51"]);
+});
+
+test("transient Ozon 500/502/503/504 retries preserve request and honor Retry-After",async()=>{
+  for (const status of [500,502,503,504]) {
+    const f=retryFixture([[status,"6"],[200]]);
+    const body={skus:["11","22"]};
+    assert.equal((await f.request("/v1/analytics/stocks",body)).status,200);
+    assert.deepEqual(f.waits,[6000]);
+    assert.equal(f.calls.length,2);assert.deepEqual(f.calls[1].payload,body);
+  }
+});
+test("persistent 500 returns failure after three attempts; 400/401/404 not retried",async()=>{
+  const f=retryFixture([[500],[500],[500],[200]]);
+  assert.equal((await f.request("/v1/analytics/stocks",{})).status,500);
+  assert.deepEqual(f.waits,[5000,15000]);assert.equal(f.calls.length,3);
+  for(const status of [400,401,404]) {
+    const g=retryFixture([[status],[200]]);
+    assert.equal((await g.request("/v1/analytics/stocks",{})).status,status);
+    assert.equal(g.calls.length,1);
+  }
+});
+test("bounded transport retry succeeds without changing request",async()=>{
+  let now=0,calls=0;const payload={skus:["11"]};
+  const request=createRateLimitedFetch(async(path,body)=>{
+    assert.equal(path,"/v1/analytics/stocks");assert.deepEqual(body,payload);
+    if(++calls===1)throw new StockError("ozon_transport_failed");
+    return new Response(null,{status:200});
+  },{deadline:85000,now:()=>now,sleep:async ms=>{now+=ms}});
+  assert.equal((await request("/v1/analytics/stocks",payload)).status,200);
+  assert.equal(calls,2);assert.equal(now,5000);
+});
+test("second batch 500 recovery saves first batch exactly once and completes",async()=>{
+  const products=Array.from({length:120},(_,i)=>product(i+1,1000+i,true));
+  let now=0,secondCalls=0;const stockCalls=[];
+  const request=createRateLimitedFetch(async(path,body)=>{
+    if(path==="/v3/product/list")return Response.json({result:{items:body.filter.visibility==="ALL"?products:[],total_items:body.filter.visibility==="ALL"?120:0,last_id:""}});
+    if(path==="/v3/product/info/list")return Response.json({items:body.product_id.map(id=>detail(Number(id),999+Number(id),"FBO"))});
+    stockCalls.push(body.skus.length);
+    if(body.skus.length===20&&++secondCalls===1)return new Response(null,{status:500});
+    return Response.json({items:body.skus.map(sku=>({sku,warehouse_id:51,available_stock_count:1}))});
+  },{deadline:85000,now:()=>now,sleep:async ms=>{now+=ms}});
+  const db=store();
+  const result=await collectStock(async(path,payload)=>{
+    const response=await request(path,payload);
+    if(!response.ok)throw new StockError("ozon_http_"+response.status);
+    return response.json();
+  },db,"run");
+  assert.deepEqual(stockCalls,[100,20,20]);assert.equal(result.completed_batches,2);
+  assert.equal(result.returned_skus,120);assert.equal(result.row_count,120);
+  assert.equal(db.rows.length,120);
+  assert.equal(new Set(db.rows.map(x=>x.sku+":"+x.warehouse_id)).size,120);
+});
+
+test("scheduled endpoint accepts only its dedicated token and exact collect action",async()=>{
+  const token="a".repeat(64);let calls=0;
+  const check=async candidate=>{calls++;return candidate===token};
+  for(const header of [null,"Bearer user.jwt.token","Bearer "+token+"x","Bearer "+token.toUpperCase()])assert.equal(await authorizeScheduled(header,{action:"collect"},check),401);
+  assert.equal(calls,0);
+  assert.equal(await authorizeScheduled("Bearer "+"b".repeat(64),{action:"collect"},check),401);
+  for(const body of [null,{action:"status"},{action:"collect",seller:"other"}])assert.equal(await authorizeScheduled("Bearer "+token,body,check),400);
+  assert.equal(await authorizeScheduled("Bearer "+token,{action:"collect"},check),200);
+});
+test("scheduled authorization fails closed when credential check is unavailable",async()=>{
+  await assert.rejects(authorizeScheduled("Bearer "+"a".repeat(64),{action:"collect"},async()=>{throw new StockError("cron_auth_unavailable")}),/cron_auth_unavailable/);
 });
