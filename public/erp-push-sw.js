@@ -17,7 +17,7 @@ self.addEventListener("push", (event) => {
       icon: "/pwa-192x192.png",
       badge: "/pwa-192x192.png",
       tag: typeof payload.tag === "string" ? payload.tag : "erp-push",
-      renotify: true,
+      renotify: payload.renotify !== false,
       data: { url },
       actions: [{ action: "open", title: "Открыть ERP" }],
     }),
