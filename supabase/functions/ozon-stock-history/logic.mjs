@@ -206,3 +206,12 @@ export function createRateLimitedFetch(send, {deadline, now=Date.now, sleep=ms=>
     fail("ozon_http_429");
   };
 }
+
+/** Scheduled entry point accepts only its own dedicated 64-hex token and collect action. */
+export async function authorizeScheduled(header, body, check) {
+  const match=typeof header==="string" ? /^Bearer ([a-f0-9]{64})$/.exec(header) : null;
+  if(!match)return 401;
+  if(!await check(match[1]))return 401;
+  if(!object(body)||body.action!=="collect"||Object.keys(body).length!==1)return 400;
+  return 200;
+}

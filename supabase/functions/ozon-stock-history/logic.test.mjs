@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { StockError, catalogSkus, collectStock, normalizeStock, moscowDay, batches, createRateLimitedFetch } from "./logic.mjs";
+import { StockError, catalogSkus, collectStock, normalizeStock, moscowDay, batches, createRateLimitedFetch, authorizeScheduled } from "./logic.mjs";
 
 const product=(id,sku,has=false)=>({product_id:id,sku,has_fbo_stocks:has});
 const detail=(id,sku,source="SDS")=>({id,sku,sources:[{source,sku}]});
@@ -146,4 +146,17 @@ test("second batch 500 recovery saves first batch exactly once and completes",as
   assert.equal(result.returned_skus,120);assert.equal(result.row_count,120);
   assert.equal(db.rows.length,120);
   assert.equal(new Set(db.rows.map(x=>x.sku+":"+x.warehouse_id)).size,120);
+});
+
+test("scheduled endpoint accepts only its dedicated token and exact collect action",async()=>{
+  const token="a".repeat(64);let calls=0;
+  const check=async candidate=>{calls++;return candidate===token};
+  for(const header of [null,"Bearer user.jwt.token","Bearer "+token+"x","Bearer "+token.toUpperCase()])assert.equal(await authorizeScheduled(header,{action:"collect"},check),401);
+  assert.equal(calls,0);
+  assert.equal(await authorizeScheduled("Bearer "+"b".repeat(64),{action:"collect"},check),401);
+  for(const body of [null,{action:"status"},{action:"collect",seller:"other"}])assert.equal(await authorizeScheduled("Bearer "+token,body,check),400);
+  assert.equal(await authorizeScheduled("Bearer "+token,{action:"collect"},check),200);
+});
+test("scheduled authorization fails closed when credential check is unavailable",async()=>{
+  await assert.rejects(authorizeScheduled("Bearer "+"a".repeat(64),{action:"collect"},async()=>{throw new StockError("cron_auth_unavailable")}),/cron_auth_unavailable/);
 });
