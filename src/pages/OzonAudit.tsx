@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { supabase } from "../supabase";
+import OzonApiDiagnostics from "./OzonApiDiagnostics";
 
 type Audit = {
   generatedAt: string;
@@ -34,6 +35,7 @@ export default function OzonAudit({ from, to }: { from: string; to: string }) {
       <div><h2 style={{ margin: 0 }}>Аудит финансов Ozon</h2><div style={{ color: "#64748b", marginTop: 5 }}>Период {from} — {to}. Только чтение, без изменений учёта.</div></div>
       <button type="button" disabled={loading} onClick={load} style={{ border: 0, borderRadius: 10, padding: "12px 18px", color: "#fff", background: "#005bff", cursor: "pointer", fontWeight: 700 }}>{loading ? "Анализируем…" : "Сформировать аудит"}</button>
     </div>
+    <OzonApiDiagnostics from={from} to={to} />
     {error && <div role="alert" style={{ ...box, color: "#b91c1c" }}>{error}</div>}
     {!data && !loading && <div style={{ ...box, color: "#64748b" }}>Нажмите «Сформировать аудит», чтобы сверить операции и расходы по SKU.</div>}
     {data && <>
