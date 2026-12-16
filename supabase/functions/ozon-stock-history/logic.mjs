@@ -146,3 +146,34 @@ export async function collectStock(ozon, db, runId) {
   if (await db.countRows(runId) !== written) fail("stored_count_mismatch");
   return {...progress(),catalogProducts:catalog.catalogProducts,noFboSku:catalog.noFboSku};
 }
+
+/** Retry only explicit rate limits on read-only API calls, within the original collection budget. */
+export function createRateLimitedFetch(send, {deadline, now=Date.now, sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}) {
+  let lastStockStart = null;
+  return async function request(path, payload) {
+    for (let attempt=0; attempt<3; attempt++) {
+      const stock = path === "/v1/analytics/stocks";
+      if (stock && lastStockStart !== null) {
+        const gap = Math.max(0, 2000 - (now()-lastStockStart));
+        if (gap) {
+          if (now()+gap+1000 >= deadline) fail("collection_timeout");
+          await sleep(gap);
+        }
+      }
+      if (now() >= deadline) fail("collection_timeout");
+      if (stock) lastStockStart=now();
+      const response = await send(path,payload,Math.max(1,Math.min(12000,deadline-now())));
+      if (response.status !== 429) return response;
+      if (attempt===2) return response;
+      const header=response.headers.get("Retry-After");
+      const seconds=header !== null && /^\d+(?:\.\d+)?$/.test(header.trim()) ? Number(header) : null;
+      const date=seconds===null && header ? Date.parse(header) : NaN;
+      const requested=seconds!==null ? seconds*1000 : Number.isFinite(date) ? Math.max(0,date-now()) : 0;
+      const delay=Math.max(attempt===0?5000:15000,requested);
+      if (!Number.isFinite(delay) || now()+delay+1000 >= deadline) return response;
+      if (response.body) await response.body.cancel().catch(()=>{});
+      await sleep(delay);
+    }
+    fail("ozon_http_429");
+  };
+}

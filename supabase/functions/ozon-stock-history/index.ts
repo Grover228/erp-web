@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.8";
-import { StockError, collectStock, moscowDay } from "./logic.mjs";
+import { StockError, collectStock, moscowDay, createRateLimitedFetch } from "./logic.mjs";
 
 const headers = {
   "Access-Control-Allow-Origin":"*",
@@ -68,15 +68,16 @@ Deno.serve(async (req:Request) => {
       return reply({outcome:"already_completed",run:concurrent});
     }
     const deadline=Date.now()+85000;
-    async function ozon(path:string,payload:unknown) {
-      if(Date.now()>=deadline) throw new StockError("collection_timeout");
-      let response:Response;
+    const requestOzon=createRateLimitedFetch(async (path:string,payload:unknown,timeout:number) => {
       try {
-        response=await fetch("https://api-seller.ozon.ru"+path,{
+        return await fetch("https://api-seller.ozon.ru"+path,{
           method:"POST",headers:{"Client-Id":clientId!,"Api-Key":apiKey!,"Content-Type":"application/json"},
-          body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(Math.max(1,Math.min(12000,deadline-Date.now()))),
+          body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(timeout),
         });
       } catch { throw new StockError("ozon_transport_failed"); }
+    },{deadline});
+    async function ozon(path:string,payload:unknown) {
+      const response=await requestOzon(path,payload);
       if(!response.ok) throw new StockError("ozon_http_"+response.status);
       try { return await response.json(); } catch { throw new StockError("ozon_invalid_json"); }
     }
