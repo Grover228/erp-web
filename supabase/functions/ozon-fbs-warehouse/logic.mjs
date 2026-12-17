@@ -72,3 +72,57 @@ export function verifyWriteResult(result,request){
  const want=request?.stocks?.[0],r=result?.result;
  return !!want&&Array.isArray(r)&&r.length===1&&id(r[0].warehouse_id)===id(want.warehouse_id)&&r[0].offer_id===want.offer_id&&r[0].updated===true&&Array.isArray(r[0].errors)&&r[0].errors.length===0;
 }
+
+// Full catalogue stock capture for a one-time opening balance. Never sends a write to Ozon.
+export async function collectOpeningStock(call,warehouseId){
+ const startedAt=new Date().toISOString();
+ const warehouses=(await readWarehouses(call)).filter(w=>!w.isRfbs);
+ if(warehouses.length!==1||warehouses[0].id!==warehouseId)throw Error("fbs_warehouse_selection_incomplete");
+ const fbs=await readWarehouseStock(call,warehouseId);
+ const products=[],seenArticle=new Set(),seenId=new Set();
+ for(const visibility of ["ALL","ARCHIVED"]){
+  let cursor="",total=null;const cursors=new Set();let count=0,done=false;
+  for(let i=0;i<30;i++){
+   const r=await call("/v4/product/info/stocks",{filter:{visibility},limit:200,cursor});
+   const n=qty(r?.total_items??r?.total);
+   if(n===null||!Array.isArray(r?.items)||typeof r.cursor!=="string"||total!==null&&total!==n)throw Error("catalog_page_invalid");
+   total=n;
+   for(const row of r.items){
+    const article=typeof row.offer_id==="string"?row.offer_id.trim():"",pid=id(row.product_id);
+    if(!article||!pid||seenArticle.has(norm(article))||seenId.has(pid)||!Array.isArray(row.stocks))throw Error("catalog_duplicate_or_invalid");
+    seenArticle.add(norm(article));seenId.add(pid);
+    const channels={};
+    for(const s of row.stocks){
+     const type=norm(s.type),present=qty(s.present),reserved=qty(s.reserved);
+     if(!["fbs","fbo","rfbs","fbp"].includes(type)||present===null||reserved===null||reserved>present)throw Error("catalog_stock_invalid");
+     if((type==="rfbs"||type==="fbp")&&(present>0||reserved>0))throw Error("other_channel_stock_requires_review");
+     if(!["fbs","fbo"].includes(type))continue;
+     if(s.shipment_type&&s.shipment_type!=="SHIPMENT_TYPE_GENERAL"&&(present>0||reserved>0))throw Error("nonunit_stock_requires_review");
+     if(channels[type])throw Error("duplicate_channel_stock");
+     const sku=id(s.sku);
+     if(!sku&&(present>0||reserved>0))throw Error("missing_stock_sku");
+     channels[type]={sku,present,reserved,free:present-reserved};
+    }
+    products.push({article,productId:pid,visibility,channels});count++;
+   }
+   if(count>total||products.length>6000)throw Error("catalog_count_invalid");
+   if(count===total){done=true;break;}
+   if(!r.cursor||cursors.has(r.cursor)||!r.items.length)throw Error("catalog_cursor_invalid");
+   cursors.add(r.cursor);cursor=r.cursor;
+  }
+  if(!done)throw Error("catalog_page_limit");
+ }
+ const fm=new Map(fbs.stocks.map(r=>[norm(r.article),r])),pm=new Map(products.map(r=>[norm(r.article),r]));
+ const issues=[];
+ for(const r of fbs.stocks){
+  if(r.present!==r.free+r.reserved)throw Error("fbs_stock_arithmetic");
+  const p=pm.get(norm(r.article)),s=p?.channels.fbs;
+  if(!p||!s&&r.present>0||s&&(s.present!==r.present||s.reserved!==r.reserved||s.sku&&s.sku!==r.sku))issues.push({article:r.article,reason:"fbs_aggregate_mismatch"});
+ }
+ for(const p of products){
+  const f=p.channels.fbs;
+  if(f&&f.present>0&&!fm.has(norm(p.article)))issues.push({article:p.article,reason:"fbs_row_missing"});
+ }
+ return {startedAt,fetchedAt:new Date().toISOString(),warehouse:fbs.warehouse,fbs:fbs.stocks,products,issues,complete:true,
+ summary:{catalog:products.length,fbsRows:fbs.stocks.length,fbsPresent:fbs.stocks.reduce((n,r)=>n+r.present,0),fbsReserved:fbs.stocks.reduce((n,r)=>n+r.reserved,0),fboPresent:products.reduce((n,r)=>n+(r.channels.fbo?.present||0),0),fboReserved:products.reduce((n,r)=>n+(r.channels.fbo?.reserved||0),0),unknownFbo:products.filter(r=>!r.channels.fbo).length}};
+}
