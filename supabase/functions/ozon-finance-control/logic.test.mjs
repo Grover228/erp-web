@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {cents,accrualId,completedDays,summarizeDay,collectDay,collectWindow,cronToken} from "./logic.mjs";
+const m=amount=>({amount:String(amount),currency:"RUB"}),day="2026-12-15";
+const posting=(id,legacy,next,net=363.9)=>({date:day,accrual_id:id,accrued_category:"POSTING",total_amount:m(net),posting:{products:[{commission:{sale_amount:m(609.85),seller_price:m(990),sale_commission:legacy==null?null:m(legacy),commission:next==null?null:m(next)},delivery:{services:[{type_id:32,accrued:m(-160.8)}]}}]}});
+test("integer kopeks, strict RUB and safe identifiers",()=>{
+ assert.equal(cents(m("-85.15")),-8515);assert.equal(cents(m("0.0100")),1);assert.equal(cents(m("0")),0);
+ assert.throws(()=>cents(m("0.001")));assert.throws(()=>cents({amount:"1",currency:"USD"}));assert.throws(()=>cents(null));
+ assert.equal(accrualId("9223372036854775807"),"9223372036854775807");assert.throws(()=>accrualId(Number.MAX_SAFE_INTEGER+1));
+});
+test("legacy and new commission fields: do not double count or silently hide discrepancy",()=>{
+ const s=summarizeDay(day,[posting(11,null,-85.15),posting(12,-85.15,-85.15),posting(13,0,-85.15)]);
+ assert.equal(s.net,109170);assert.equal(s.commission,-17030);assert.equal(s.sales,182955);assert.equal(s.services,-48240);assert.equal(s.commission_conflicts,1);assert.equal(s.residual,-8515);
+ assert.equal(summarizeDay(day,[posting(14,null,null)]).missing_commission,1);
+});
+test("fees are classified by actual nested type without rewriting net",()=>{
+ const r={date:day,accrual_id:21,accrued_category:"ITEM",total_amount:m(-13.83),item_fees:{fees:[{fees:[{type_id:1,accrued:m(-13.83)}]}]}};
+ const s=summarizeDay(day,[r]);assert.equal(s.net,-1383);assert.equal(s.services,-1383);assert.equal(s.residual,0);assert.equal(s.fees[0].type_id,"1");
+});
+test("complete pagination, reject repeated IDs, absent cursor and wrong date",async()=>{
+ const calls=[];const s=await collectDay(async(path,b)=>{calls.push(b.last_id);return b.last_id?{accruals:[posting(12,-85.15,-85.15)],last_id:""}:{accruals:[posting(11,null,-85.15)],last_id:"next"}},day);
+ assert.deepEqual(calls,["","next"]);assert.equal(s.summary.count,2);
+ await assert.rejects(collectDay(async()=>({accruals:[posting(11,null,-85.15)],last_id:"next"}),day));
+ await assert.rejects(collectDay(async()=>({accruals:[]}),day));
+ assert.throws(()=>summarizeDay("2026-12-16",[posting(11,null,-85.15)]));
+});
+test("completed Moscow days exclude current day and empty complete page is valid",async()=>{
+ assert.deepEqual(completedDays(new Date("2026-12-16T21:05:00Z"),2),["2026-12-16","2026-12-15"]);
+ const s=await collectWindow(async()=>({accruals:[],last_id:""}),[day]);assert.equal(s[0].summary.count,0);
+ assert.equal(cronToken("Bearer "+"a".repeat(64)),"a".repeat(64));assert.equal(cronToken("Bearer bad"),null);
+});
