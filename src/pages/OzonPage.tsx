@@ -4,6 +4,7 @@ import OzonFbsOrders from "./OzonFbsOrders";
 import OzonOrderSync from "./OzonOrderSync";
 import OzonStockAccountingPreview from "./OzonStockAccountingPreview";
 import OzonStockJournal from "./OzonStockJournal";
+import OzonReturnAcceptance from "./OzonReturnAcceptance";
 import OzonFbsPublicationPreview from "./OzonFbsPublicationPreview";
 import OzonAudit from "./OzonAudit";
 import OzonApiDiagnostics from "./OzonApiDiagnostics";
@@ -68,6 +69,11 @@ const ozonSections = [
     "id": "warehouse",
     "label": "Склад и логистика",
     "tabs": [
+      {
+        "id": "return-acceptance",
+        "label": "Возвраты и приёмка FBO",
+        "description": "Сверка возвратов и актов без проводок"
+      },
       {
         "id": "stock-journal",
         "label": "Журнал автоучёта (тест)",
@@ -3799,6 +3805,7 @@ export default function OzonPage() {
       {activeTab === "stock-history" && <OzonStockHistory />}
       {activeTab === "legacy-report" && <PeriodControls legacy />}
       {activeTab === "settlements" && <Settlements />}
+      {activeTab === "return-acceptance" && <OzonReturnAcceptance />}
       {activeTab === "stock-journal" && <OzonStockJournal />}
       {activeTab === "stock-accounting-preview" && <OzonStockAccountingPreview />}
       {activeTab === "fbs-publication-preview" && <OzonFbsPublicationPreview />}

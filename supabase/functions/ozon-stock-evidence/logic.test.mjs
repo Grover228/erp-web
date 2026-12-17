@@ -1,0 +1,12 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readReturns,reviewReturns,readActs} from "./logic.mjs";
+const from="2026-12-01T00:00:00Z",to="2026-12-17T00:00:00Z";
+const ret={id:"10",schema:"Fbs",posting_number:"p1",product:{sku:"22",offer_id:"a",quantity:1},visual:{status:{sys_name:"ArrivedAtReturnPlace"}}};
+test("returns pagination, review without actual debit",async()=>{const r=await readReturns(async(path,b)=>{assert.equal(path,"/v1/returns/list");return b.last_id===0?{returns:[ret],has_next:true}:{returns:[{...ret,id:"11"}],has_next:false}},from,to);assert.equal(r.length,2);assert.equal(reviewReturns(r,[])[0].canCredit,false);const p={scheme:"FBS",posting_number:"p1",action:"debit",products:[{sku:"22",offer_id:"a",quantity:1}]};assert.match(reviewReturns(r,[p])[0].issue,/превышает/);});
+test("duplicate return and incomplete cursor fail closed",async()=>{await assert.rejects(readReturns(async()=>({returns:[ret],has_next:true}),from,to));await assert.rejects(readReturns(async()=>({returns:[],has_next:true}),from,to));});
+const summary={supplies_acts:[{supply_id:123,is_agreement_completed:true,supply_acts:[{act_id:55,type:"ACCEPTANCE",act_state:"ACCEPTED"}]}]};
+const details={supply_id:123,skus_defects:[],supply_acts:[{act_id:55,type:"ACCEPTANCE",unidentified_quantity:0,items:[{sku_info:{sku:22,offer_id:"a"},declared_quantity:21,fact_quantity:20,approved_quantity:20}]}]};
+test("act actual counts distinct from declared and never posts",async()=>{const r=await readActs(async(p,b)=>p.includes("summary")?(assert.deepEqual(b,{order_id:12}),summary):(assert.deepEqual(b,{supply_id:123}),details),12,123);assert.equal(r.rows[0].difference,-1);assert.equal(r.canReceive,false);});
+test("no acts is not a receipt; mismatched ids fail",async()=>{const r=await readActs(async()=>({supplies_acts:[]}),12,123);assert.equal(r.found,false);assert.equal(r.canReceive,false);await assert.rejects(readActs(async p=>p.includes("summary")?summary:{...details,supply_id:124},12,123));});
+test("separate defect act never added to acceptance",async()=>{const s=structuredClone(summary),d=structuredClone(details);s.supplies_acts[0].supply_acts.push({act_id:56,type:"DEFECT",act_state:"ACCEPTED"});d.supply_acts.push({...d.supply_acts[0],act_id:56,type:"DEFECT"});const r=await readActs(async p=>p.includes("summary")?s:d,12,123);assert.equal(r.rows.length,2);assert.match(r.issues.join(" "),/DEFECT/);assert.equal(r.canReceive,false);});
