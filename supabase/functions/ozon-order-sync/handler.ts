@@ -182,7 +182,14 @@ export async function handle(req:Request,scheduled=false){
     }
    }
   }
-  return reply({results,accepted,failed});
+  // Scheduled shadow run only after both schemes publish successfully; never dispatch live in 147.
+  let stockWorker=null;
+  if(scheduled&&results.length===2&&results.every(r=>r.status==="completed")&&Date.now()+3000<deadline){
+   try{const {data,error}=await db.rpc("ozon_stock_worker_run",{p_seller:seller,p_mode:"preview",p_limit:100});
+    if(error)console.warn("stock_worker_preview_failed",error.code);else stockWorker=data;
+   }catch{console.warn("stock_worker_preview_failed","transport");}
+  }
+  return reply({results,accepted,failed,stockWorker});
  }catch(e){
   const raw=e instanceof Error?e.message:"order_sync_failed";
   return reply({error:/^[a-z0-9_]{1,80}$/.test(raw)?raw:"order_sync_failed"},502);
