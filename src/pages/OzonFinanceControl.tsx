@@ -64,6 +64,8 @@ export default function OzonFinanceControl(){
  {historyMessage&&<div role="status">{historyMessage}</div>}
  {history&&<div style={{display:"grid",gap:6}}>
  <b>{history.from} — {history.to}: {history.days.length} из {history.expected_days} дней</b>
+ <div>Продажи: {rub(history.days.reduce((n,d)=>n+d.summary.sales,0))} · Услуги: {rub(history.days.reduce((n,d)=>n+d.summary.services,0))} · Бонусы: {rub(history.days.reduce((n,d)=>n+(d.summary.bonus??0),0))}</div>
+ <details><summary>Детализация услуг по кодам Ozon</summary><div style={{overflowX:"auto"}}><table style={{width:"100%",fontSize:13}}><thead><tr><th>Код услуги</th><th>Начисления</th><th>Сумма</th></tr></thead><tbody>{Object.values(history.days.flatMap(d=>d.summary.fees).reduce<Record<string,{type_id:string;amount:number;count:number}>>((a,f)=>{const v=a[f.type_id]??={type_id:f.type_id,amount:0,count:0};v.amount+=f.amount;v.count+=f.count;return a;},{})).sort((a,b)=>a.amount-b.amount).map(f=><tr key={f.type_id}><td>{f.type_id}</td><td>{f.count}</td><td>{rub(f.amount)}</td></tr>)}</tbody></table></div><small>Названия услуг не подставляются без подтверждённого справочника Ozon.</small></details>
  {history.missing_days.length>0&&<div style={{color:"#92400e"}}>Неполный период: суммы только за загруженные дни.</div>}
  <div>Начисления API: {rub(history.days.reduce((n,d)=>n+d.summary.net,0))} · ERP: {rub(history.days.reduce((n,d)=>n+Math.round(Number(d.ledger_net)*100),0))}</div>
  <div>Комиссии API: {rub(history.days.reduce((n,d)=>n+d.summary.commission,0))} · ERP: {rub(history.days.reduce((n,d)=>n+Math.round(Number(d.ledger_commission)*100),0))}</div>
