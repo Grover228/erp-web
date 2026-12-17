@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import OzonFbsOrders from "./OzonFbsOrders";
 import OzonOrderSync from "./OzonOrderSync";
+import OzonStockAccountingPreview from "./OzonStockAccountingPreview";
 import OzonAudit from "./OzonAudit";
 import OzonApiDiagnostics from "./OzonApiDiagnostics";
 import OzonStockHistory from "./OzonStockHistory";
@@ -65,6 +66,11 @@ const ozonSections = [
     "id": "warehouse",
     "label": "Склад и логистика",
     "tabs": [
+      {
+        "id": "stock-accounting-preview",
+        "label": "Контроль автоучёта",
+        "description": "Расчёт резервов и списаний без проведения"
+      },
       {
         "id": "warehouse-channels",
         "label": "Три склада ERP",
@@ -3780,6 +3786,7 @@ export default function OzonPage() {
       {activeTab === "stock-history" && <OzonStockHistory />}
       {activeTab === "legacy-report" && <PeriodControls legacy />}
       {activeTab === "settlements" && <Settlements />}
+      {activeTab === "stock-accounting-preview" && <OzonStockAccountingPreview />}
       {activeTab === "warehouse-channels" && <OzonWarehouseChannels remoteStocks={stocks} remoteFetchedAt={stocksFetchedAt} remoteError={stocksError} remoteLoading={stocksLoading} refreshRemote={() => void loadStocks()} />}
       {activeTab === "packing-test" && <OzonFboPackingTest />}
       {activeTab === "stocks" && <Stocks />}

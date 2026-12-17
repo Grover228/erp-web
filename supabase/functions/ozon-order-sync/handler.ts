@@ -34,7 +34,7 @@ export async function handle(req:Request,scheduled=false){
   if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
   const body=await req.json().catch(()=>null);
-  if(!body||Object.keys(body).length!==1||!["status","sync"].includes(body.action))return reply({error:"invalid_action"},400);
+  if(!body||Object.keys(body).length!==1||!["status","sync","stock_preview"].includes(body.action))return reply({error:"invalid_action"},400);
   if(scheduled){
    const candidate=isCronToken(req.headers.get("Authorization"));
    if(!candidate)return reply({error:"authentication_required"},401);
@@ -63,6 +63,26 @@ export async function handle(req:Request,scheduled=false){
    return {states:s,recent:list.flat(),pushAccepted:count??0};
   }
   if(body.action==="status")return reply(await status());
+  // Admin-only simulation input. No writes, no Ozon calls, no push dispatch.
+  if(body.action==="stock_preview"){
+   const complete=async(query:any,label:string)=>{
+    const {data,error,count}=await query.limit(1000);
+    if(error||!Array.isArray(data)||count==null||data.length!==count)throw Error("preview_incomplete_"+label);
+    return data;
+   };
+   const [s,o,w,p,i,m,b,r]=await Promise.all([
+    complete(states().select("scheme,status,refreshed_at,order_count",{count:"exact"}).eq("seller_client_id",seller),"states"),
+    complete(orders().select("scheme,posting_number,status,substatus,order_at,shipment_at,products,last_seen_at",{count:"exact"}).eq("seller_client_id",seller),"orders"),
+    complete(db.from("warehouses").select("id,code,is_active",{count:"exact"}).eq("is_active",true),"warehouses"),
+    complete(db.from("products").select("id,article,name,is_active",{count:"exact"}).eq("is_active",true),"products"),
+    complete(db.from("items").select("id,article,name,is_active",{count:"exact"}).eq("is_active",true).eq("item_type","resale_product"),"resale"),
+    complete(db.from("ozon_sku_mappings").select("sku,article",{count:"exact"}),"mappings"),
+    complete(db.from("stock_available_by_warehouse").select("warehouse_id,item_type,product_id,item_id,quantity_on_hand,quantity_reserved,quantity_available",{count:"exact"}).in("item_type",["product","resale_product"]),"stock"),
+    db.from("ozon_erp_reports").select("date_to").order("date_to",{ascending:false}).limit(1)
+   ]);
+   if(r.error)throw Error("preview_legacy_read_failed");
+   return reply({states:s,orders:o,warehouses:w,catalog:[...p.map((x:any)=>({...x,kind:"product"})),...i.map((x:any)=>({...x,kind:"resale_product"}))],mappings:m,stock:b,legacyEnd:r.data?.[0]?.date_to??null,loadedAt:new Date().toISOString(),complete:true});
+  }
   const deadline=Date.now()+85000;
   async function request(path:string,payload:unknown){
    for(let attempt=0;attempt<2;attempt++){
