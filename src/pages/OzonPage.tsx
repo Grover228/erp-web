@@ -2,11 +2,18 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import OzonFbsOrders from "./OzonFbsOrders";
 import OzonOrderSync from "./OzonOrderSync";
+import OzonDashboard from "./OzonDashboard";
+import OzonFinanceControl from "./OzonFinanceControl";
+import OzonLocality from "./OzonLocality";
+import OzonStockHistory from "./OzonStockHistory";
+import OzonApiDiagnostics from "./OzonApiDiagnostics";
+import {groups,resolveTab,sectionFor,needsLegacyFinance,needsLegacyStock} from "./ozonWorkspace.mjs";
+import "./ozonWorkspace.css";
 import OzonAudit from "./OzonAudit";
 import OzonCatalogPilot from "./OzonCatalogPilot";
 import OzonAutoAddOptOut from "./OzonAutoAddOptOut";
 
-type Tab = "audit" | "overview" | "settlements" | "analytics" | "stocks" | "matching" | "promotions" | "card-import" | "fbo" | "fbs" | "transfer";
+type Tab = "dashboard" | "orders" | "current" | "locality" | "finance-control" | "diagnostics" | "audit" | "overview" | "settlements" | "analytics" | "stocks" | "matching" | "promotions" | "card-import" | "fbo" | "fbs" | "transfer";
 
 type Operation = {
   id: string;
@@ -316,7 +323,7 @@ function DonutExpenseChart({ rows }: { rows: FeeBreakdown[] }) {
 
 export default function OzonPage() {
   const today = new Date();
-  const [activeTab, setActiveTab] = useState<Tab>(()=>new URL(window.location.href).searchParams.get("ozon_tab")==="fbs"?"fbs":"overview");
+  const [activeTab, setActiveTab] = useState<Tab>(()=>resolveTab(new URL(window.location.href).searchParams.get("ozon_tab")) as Tab);
   useEffect(()=>{const url=new URL(window.location.href);if(url.searchParams.has("ozon_tab")){url.searchParams.delete("ozon_tab");window.history.replaceState(null,"",url.toString());}},[]);
   const [from, setFrom] = useState(dateInput(new Date(today.getFullYear(), today.getMonth(), 1)));
   const [to, setTo] = useState(dateInput(today));
@@ -361,6 +368,8 @@ export default function OzonPage() {
   const [stocksError, setStocksError] = useState("");
   const [message, setMessage] = useState("");
   const [instructionOpen, setInstructionOpen] = useState(false);
+  const legacyFinance = needsLegacyFinance(activeTab);
+  const legacyStock = needsLegacyStock(activeTab);
   const [transferDraft, setTransferDraft] = useState<Record<string, number>>({});
   const [fboClusters, setFboClusters] = useState<FboCluster[]>([]);
   const [fboClusterId, setFboClusterId] = useState("");
@@ -480,8 +489,8 @@ export default function OzonPage() {
     [transferDraft]
   );
 
-  useEffect(() => { void loadData(); }, [from, to]);
-  useEffect(() => { void Promise.all([loadStocks(), loadErpStock()]); }, []);
+  useEffect(() => { if (legacyFinance) void loadData(); }, [from, to, legacyFinance]);
+  useEffect(() => { if (legacyStock) void Promise.all([loadStocks(), loadErpStock()]); }, [legacyStock]);
   useEffect(() => {
     if (activeTab === "fbo") {
       setFboError("");
@@ -1887,19 +1896,8 @@ export default function OzonPage() {
     }
   }
 
-  const tabs: Array<{ id: Tab; label: string; icon: string }> = [
-    { id: "overview", label: "Обзор", icon: "🏠" },
-    { id: "analytics", label: "Аналитика", icon: "📊" },
-    { id: "audit", label: "Аудит", icon: "🔎" },
-    { id: "settlements", label: "Выплаты Ozon", icon: "₽" },
-    { id: "stocks", label: "Остатки", icon: "📦" },
-    { id: "matching", label: "Сопоставление", icon: "🔗" },
-    { id: "card-import", label: "Карточки товаров", icon: "📋" },
-    { id: "promotions", label: "Акции", icon: "🏷️" },
-    { id: "fbo", label: "Поставки FBO", icon: "🚚" },
-    { id: "fbs", label: "Заказы FBS", icon: "📦" },
-    { id: "transfer", label: "Перенос (тест)", icon: "🧪" },
-  ];
+  const currentGroup = sectionFor(activeTab)!;
+  const currentSection = currentGroup.tabs.find(t=>t.id===activeTab)!;
 
   function Settlements() {
     const [data, setData] = useState<any>(null);
@@ -3594,55 +3592,35 @@ export default function OzonPage() {
   }
 
   return (
-    <div style={{ padding: 24, display: "grid", gap: 18, background: "#f6f9ff", minHeight: "100%" }}>
-      <header style={{ ...panelStyle, padding: 20 }}>
-        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <div style={{ fontSize: 30, fontWeight: 950, color: "#0f172a" }}>Ozon</div>
-              <span style={{ background: "#ecfdf5", color: "#059669", borderRadius: 999, padding: "6px 10px", fontSize: 12, fontWeight: 800 }}>● Подключен</span>
-            </div>
-            <div style={{ color: "#64748b", marginTop: 4 }}>Управление продажами, остатками и товарами на маркетплейсе Ozon.</div>
-          </div>
-          <button onClick={() => setInstructionOpen((value) => !value)} style={{ border: "1px solid #cbd5e1", background: "#fff", color: "#334155", borderRadius: 10, padding: "9px 12px", fontWeight: 800, cursor: "pointer" }}>{instructionOpen ? "Скрыть подключение" : "Подключение API"}</button>
-        </div>
-
-        <nav aria-label="Разделы Ozon" style={{ display: "grid", gap: 10, marginTop: 18 }}>
-          {([
-            { title: "Финансы", ids: ["overview", "analytics", "audit", "settlements"] },
-            { title: "Товары", ids: ["stocks", "matching", "promotions", "card-import"] },
-            { title: "Логистика", ids: ["fbo", "fbs", "transfer"] },
-          ] as const).map(group => (
-            <div key={group.title} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-              <span style={{ width: 85, color: "#64748b", fontSize: 12, fontWeight: 800 }}>{group.title}</span>
-              {tabs.filter(tab => (group.ids as readonly string[]).includes(tab.id)).map(tab => (
-                <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} aria-current={activeTab === tab.id ? "page" : undefined}
-                  style={{ border: activeTab === tab.id ? "1px solid #93c5fd" : "1px solid #e2e8f0", borderRadius: 10, background: activeTab === tab.id ? "#eff6ff" : "#fff", color: activeTab === tab.id ? "#005bff" : "#475569", padding: "9px 12px", fontWeight: 750, cursor: "pointer", whiteSpace: "nowrap" }}>
-                  {tab.icon} {tab.label}
-                </button>
-              ))}
-            </div>
-          ))}
-        </nav>
+    <div className="oz-workspace">
+      <header className="oz-head">
+        <div className="oz-headline"><div><h1>Ozon</h1><div className="oz-muted">Управление маркетплейсом · параллельный учёт</div></div></div>
+        <nav className="oz-nav" aria-label="Основные разделы Ozon">{groups.map(g=><button key={g.id} type="button" aria-current={g.id===currentGroup.id?"page":undefined} onClick={()=>setActiveTab((g.id===currentGroup.id?activeTab:g.tabs[0].id) as Tab)}>{g.label}</button>)}</nav>
+        {currentGroup.tabs.length>1&&<nav className="oz-subnav" aria-label="Подразделы">{currentGroup.tabs.map(t=><button key={t.id} type="button" aria-current={t.id===activeTab?"page":undefined} onClick={()=>setActiveTab(t.id as Tab)}>{t.label}</button>)}</nav>}
       </header>
-
-      {instructionOpen && (
-        <section style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 18, padding: 18, color: "#172554" }}>
-          <b>Seller API подключён.</b> Client ID и API Key хранятся в секретах Supabase. Повторная синхронизация финансовых операций безопасна и обновляет существующие записи по идентификаторам Ozon.
-        </section>
-      )}
-
-      {activeTab === "overview" && <Overview />}
-      {activeTab === "analytics" && <Analytics />}
+      {activeTab!=="dashboard"&&<div className="oz-split"><div><h2 style={{margin:0,fontSize:20}}>{currentSection.label}</h2><div className="oz-muted">{currentSection.description}</div></div></div>}
+      <main className="oz-content">
+      {activeTab === "dashboard" && <OzonDashboard onNavigate={id=>setActiveTab(resolveTab(id) as Tab)} />}
+      {activeTab === "orders" && <OzonOrderSync />}
+      {activeTab === "current" && <OzonStockHistory />}
+      {activeTab === "finance-control" && <OzonFinanceControl />}
+      {activeTab === "locality" && <OzonLocality />}
+      {activeTab === "overview" && <div className="oz-legacy"><Overview /></div>}
+      {activeTab === "analytics" && <div className="oz-legacy"><Analytics /></div>}
+      {(activeTab === "audit" || activeTab === "diagnostics") && <section className="oz-panel">
+        <div className="oz-split"><label className="oz-muted">С <input type="date" value={from} max={to} onChange={e=>setFrom(e.target.value)} style={inputStyle}/></label><label className="oz-muted">По <input type="date" value={to} min={from} max={dateInput(today)} onChange={e=>setTo(e.target.value)} style={inputStyle}/></label></div>
+      </section>}
       {activeTab === "audit" && <OzonAudit from={from} to={to} />}
-      {activeTab === "settlements" && <Settlements />}
-      {activeTab === "stocks" && <Stocks />}
-      {activeTab === "matching" && <Matching />}
-      {activeTab === "promotions" && <Promotions />}
-      {activeTab === "card-import" && <OzonCatalogPilot />}
-      {activeTab === "fbo" && <FboSupply />}
-      {activeTab === "fbs" && <><OzonOrderSync/><OzonFbsOrders /></>}
-      {activeTab === "transfer" && <TransferTest />}
+      {activeTab === "diagnostics" && <><section className="oz-panel"><button className="oz-link" type="button" onClick={()=>setInstructionOpen(v=>!v)}>{instructionOpen?"Скрыть подключение":"Подключение API"}</button>{instructionOpen&&<p className="oz-muted">Client ID и API Key хранятся в секретах Supabase. Ручной импорт действует по прежней схеме; контрольная загрузка не меняет исторические операции.</p>}</section><OzonApiDiagnostics from={from} to={to}/></>}
+      {activeTab === "settlements" && <div className="oz-legacy"><Settlements /></div>}
+      {activeTab === "stocks" && <div className="oz-legacy"><Stocks /></div>}
+      {activeTab === "matching" && <div className="oz-legacy"><Matching /></div>}
+      {activeTab === "promotions" && <div className="oz-legacy"><Promotions /></div>}
+      {activeTab === "card-import" && <div className="oz-legacy"><OzonCatalogPilot /></div>}
+      {activeTab === "fbo" && <div className="oz-legacy"><FboSupply /></div>}
+      {activeTab === "fbs" && <div className="oz-legacy"><OzonFbsOrders /></div>}
+      {activeTab === "transfer" && <div className="oz-legacy"><TransferTest /></div>}
+      </main>
     </div>
   );
 }

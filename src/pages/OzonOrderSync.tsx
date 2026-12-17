@@ -19,7 +19,7 @@ export default function OzonOrderSync(){
  useEffect(()=>{void load();const t=setInterval(()=>void load(),60000);return()=>clearInterval(t)},[load]);
  const fmt=(v:string|null)=>v?new Date(v).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"} )+" МСК":"Ещё не обновлено";
  return <section style={{border:"1px solid #e2e8f0",background:"#fff",borderRadius:14,padding:14,display:"grid",gap:10}}>
- <strong>Синхронизация заказов Ozon</strong><div style={{fontSize:12,color:"#64748b"}}>Заказы и статусы за последние 30 дней. Первый сбор — без уведомлений о старых заказах. После подключения расписания новые FBS проверяются каждые 10 минут.</div>
+ <strong>Синхронизация заказов Ozon</strong><div style={{fontSize:12,color:"#64748b"}}>Заказы и статусы за последние 30 дней. Первый сбор — без уведомлений о старых заказах. Новые FBS проверяются каждые 10 минут. Показано число отправлений, включая отменённые.</div>
  {["FBS","FBO"].map(s=>{const x=states.find(v=>v.scheme===s);return <div key={s}><b>{s}: {x?.order_count??"—"}</b><div style={{fontSize:12}}>{fmt(x?.refreshed_at??null)} {x?.status==="failed"?" · Ошибка "+x.error_summary:x?.status==="running"?" · Обновляется":""}</div></div>})}
  <div style={{fontSize:12}}>Push приняты сервисом доставки (по устройствам): {accepted}</div>
  <button type="button" disabled={busy} onClick={()=>void load(true)} style={{border:0,borderRadius:10,padding:12,background:"#005bff",color:"#fff",fontWeight:700}}>{busy?"Обновление…":"Синхронизировать заказы"}</button>

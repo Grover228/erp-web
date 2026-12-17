@@ -41,7 +41,7 @@ jobs:
         run: npm ci
 
       - name: Test Ozon API diagnostics
-        run: node --test supabase/functions/ozon-api-probe/logic.test.mjs src/pages/ozonProbePayloads.test.mjs supabase/functions/ozon-stock-history/logic.test.mjs supabase/functions/ozon-order-sync/logic.test.mjs supabase/functions/ozon-finance-control/logic.test.mjs supabase/functions/ozon-locality/logic.test.mjs
+        run: node --test supabase/functions/ozon-api-probe/logic.test.mjs src/pages/ozonProbePayloads.test.mjs supabase/functions/ozon-stock-history/logic.test.mjs supabase/functions/ozon-order-sync/logic.test.mjs supabase/functions/ozon-finance-control/logic.test.mjs supabase/functions/ozon-locality/logic.test.mjs src/pages/ozonWorkspace.test.mjs
 
       - name: Build PWA
         run: npm run build
