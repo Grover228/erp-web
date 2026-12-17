@@ -29,3 +29,22 @@ test("completed Moscow days exclude current day and empty complete page is valid
  const s=await collectWindow(async()=>({accruals:[],last_id:""}),[day]);assert.equal(s[0].summary.count,0);
  assert.equal(cronToken("Bearer "+"a".repeat(64)),"a".repeat(64));assert.equal(cronToken("Bearer bad"),null);
 });
+
+test("December bonus is separate; legacy bonus must not be counted twice; refunds preserve sign",()=>{
+ const current=posting(21,null,-4,184.24);
+ current.posting.products[0].commission.sale_amount=m(199.6);
+ current.posting.products[0].commission.bonus=m(174);
+ current.posting.products[0].delivery.services[0].accrued=m(-185.36);
+ const legacy=posting(22,-4,-4,184.24);
+ legacy.posting.products[0].commission.sale_amount=m(373.6);
+ legacy.posting.products[0].commission.bonus=m(174);
+ legacy.posting.products[0].delivery.services[0].accrued=m(-185.36);
+ const refund=posting(23,null,5.2,-480);
+ refund.posting.products[0].commission.sale_amount=m(-476.42);
+ refund.posting.products[0].commission.bonus=m(-8.78);
+ refund.posting.products[0].delivery=null;
+ const s=summarizeDay(day,[current,legacy,refund]);
+ assert.equal(s.bonus,16522);assert.equal(s.residual,0);assert.equal(s.differing_rows,0);
+ current.total_amount=m(185.24);
+ assert.equal(summarizeDay(day,[current]).residual,100);
+});

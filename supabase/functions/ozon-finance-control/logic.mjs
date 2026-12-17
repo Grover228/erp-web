@@ -22,12 +22,12 @@ export function completedDays(now=new Date(),count=7){
  return Array.from({length:count},(_,i)=>new Date(today-(i+1)*86400000).toISOString().slice(0,10));
 }
 export function summarizeDay(day,rows){
- const s={count:rows.length,net:0,sales:0,commission:0,services:0,residual:0,missing_commission:0,commission_conflicts:0,unclassified_rows:0,differing_rows:0,fees:[]};
+ const s={count:rows.length,net:0,sales:0,commission:0,services:0,bonus:0,residual:0,missing_commission:0,commission_conflicts:0,unclassified_rows:0,differing_rows:0,fees:[]};
  const fees=new Map(),seen=new Set();
  for(const r of rows){
   if(!object(r)||r.date!==day)fail("accrual_date_mismatch");
   const id=accrualId(r.accrual_id);if(seen.has(id))fail("duplicate_accrual");seen.add(id);
-  const net=cents(r.total_amount);let sales=0,commission=0,services=0,unclassified=false;
+  const net=cents(r.total_amount);let sales=0,commission=0,services=0,bonus=0,unclassified=false;
   const fee=(type,amount)=>{
    const value=cents(amount);services=add(services,value);
    const key=type==null?"unclassified":String(type);
@@ -46,6 +46,9 @@ export function summarizeDay(day,rows){
      if(old!==null&&next!==null&&old!==next)s.commission_conflicts++;
      if(old===null&&next===null)s.missing_commission++;
      else commission=add(commission,old??next);
+     // Observed legacy format includes bonus in sale_amount; new format reports it separately.
+     // Never infer a bonus from a residual. Missing or conflicting data remain visible.
+     if(old===null&&next!==null&&c.bonus!=null)bonus=add(bonus,cents(c.bonus));
     }
     const d=p.delivery;
     if(d!=null){
@@ -62,8 +65,8 @@ export function summarizeDay(day,rows){
    fee(r.non_item_fee.type_id,r.non_item_fee.accrued);
   }else unclassified=true;
   if(r.container_fees!=null)unclassified=true;
-  const residual=add(add(add(net,-sales),-commission),-services);
-  for(const [k,v] of Object.entries({net,sales,commission,services,residual}))s[k]=add(s[k],v);
+  const residual=add(add(add(add(net,-sales),-commission),-services),-bonus);
+  for(const [k,v] of Object.entries({net,sales,commission,services,bonus,residual}))s[k]=add(s[k],v);
   if(residual!==0)s.differing_rows++;
   if(unclassified)s.unclassified_rows++;
  }
