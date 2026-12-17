@@ -6,6 +6,7 @@ import OzonAudit from "./OzonAudit";
 import OzonApiDiagnostics from "./OzonApiDiagnostics";
 import OzonStockHistory from "./OzonStockHistory";
 import OzonWarehouseChannels from "./OzonWarehouseChannels";
+import OzonFboPackingTest from "./OzonFboPackingTest";
 import OzonFinanceControl from "./OzonFinanceControl";
 import OzonLocality from "./OzonLocality";
 import OzonCatalogPilot from "./OzonCatalogPilot";
@@ -78,6 +79,11 @@ const ozonSections = [
         "id": "stock-history",
         "label": "История FBO",
         "description": "Снимки остатков по складам"
+      },
+      {
+        "id": "packing-test",
+        "label": "Комплектация QR (тест)",
+        "description": "Сборка коробок по готовым пачкам без отправки в Ozon"
       },
       {
         "id": "fbo",
@@ -3775,6 +3781,7 @@ export default function OzonPage() {
       {activeTab === "legacy-report" && <PeriodControls legacy />}
       {activeTab === "settlements" && <Settlements />}
       {activeTab === "warehouse-channels" && <OzonWarehouseChannels remoteStocks={stocks} remoteFetchedAt={stocksFetchedAt} remoteError={stocksError} remoteLoading={stocksLoading} refreshRemote={() => void loadStocks()} />}
+      {activeTab === "packing-test" && <OzonFboPackingTest />}
       {activeTab === "stocks" && <Stocks />}
       {activeTab === "matching" && <Matching />}
       {activeTab === "promotions" && <Promotions />}
