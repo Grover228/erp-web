@@ -20,6 +20,31 @@ function Camera({onScan,onError}:{onScan:(s:string)=>void;onError:(s:string)=>vo
 export default function OzonFboPackingTest(){
  const [draft,setDraft]=useState<Packing>(emptyPacking),draftRef=useRef(draft),[ready,setReady]=useState(false),storageKey=useRef(""),[busy,setBusy]=useState(false),lock=useRef(false),[camera,setCamera]=useState(false),[manual,setManual]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState(""),[preview,setPreview]=useState(false);
  const last=useRef({text:"",time:0}),alive=useRef(true);
+ const audioRef=useRef<AudioContext|null>(null);
+ const [soundStatus,setSoundStatus]=useState<"idle"|"ready"|"unavailable">("idle");
+ // Mobile browsers require audio to be unlocked directly by a user gesture.
+ const unlockSound=useCallback(()=>{
+  try {
+   const AudioCtor=window.AudioContext||(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
+   if(!AudioCtor){setSoundStatus("unavailable");return;}
+   const ctx=audioRef.current??new AudioCtor();audioRef.current=ctx;
+   if(ctx.state==="running"){setSoundStatus("ready");return;}
+   void ctx.resume().then(()=>{if(audioRef.current===ctx&&alive.current)setSoundStatus(ctx.state==="running"?"ready":"unavailable");}).catch(()=>{if(audioRef.current===ctx&&alive.current)setSoundStatus("unavailable");});
+  }catch{setSoundStatus("unavailable");}
+ },[]);
+ const beep=useCallback(()=>{
+  try{
+   const ctx=audioRef.current;
+   if(!ctx||ctx.state!=="running"){setSoundStatus("unavailable");return;}
+   const osc=ctx.createOscillator(),gain=ctx.createGain(),now=ctx.currentTime;
+   osc.type="sine";osc.frequency.setValueAtTime(1150,now);
+   gain.gain.setValueAtTime(0.001,now);gain.gain.exponentialRampToValueAtTime(0.22,now+0.012);gain.gain.exponentialRampToValueAtTime(0.001,now+0.15);
+   osc.connect(gain);gain.connect(ctx.destination);
+   osc.onended=()=>{osc.disconnect();gain.disconnect();};
+   osc.start(now);osc.stop(now+0.16);
+  }catch{setSoundStatus("unavailable");}
+ },[]);
+ useEffect(()=>()=>{const ctx=audioRef.current;audioRef.current=null;if(ctx&&ctx.state!=="closed")void ctx.close().catch(()=>{});},[]);
  useEffect(()=>{alive.current=true;let active=true;void supabase.auth.getUser().then(({data,error})=>{if(!active)return;if(error||!data.user){setError("Требуется вход в ERP");return;}storageKey.current="erp:fbo-packing-test:v1:"+data.user.id;let next=emptyPacking();try{next=restorePacking(localStorage.getItem(storageKey.current));}catch{setError("Локальное сохранение недоступно");}draftRef.current=next;setDraft(next);setReady(true);});return()=>{active=false;alive.current=false;};},[]);
  const commit=useCallback((next:Packing)=>{draftRef.current=next;setDraft(next);setPreview(false);try{localStorage.setItem(storageKey.current,JSON.stringify(next));}catch{setError("Не удалось сохранить черновик на телефоне");}},[]);
  const scan=useCallback(async(raw:string)=>{
@@ -37,9 +62,9 @@ export default function OzonFboPackingTest(){
    const pack=verifiedBatch(b.data,order,ops.data||[]);
    if(!alive.current)return;
    commit(addPack(draftRef.current,pack));setNotice(pack.number+" · "+pack.quantity+" шт. добавлено");setManual("");
-   try{navigator.vibrate?.(90);}catch{}
+   beep();try{navigator.vibrate?.(90);}catch{}
   }catch(e){if(alive.current)setError(e instanceof Error?e.message:"Ошибка сканирования");}finally{lock.current=false;if(alive.current)setBusy(false);}
- },[commit]);
+ },[commit,beep]);
  const summary=summarizePacking(draft),currentQty=draft.current.reduce((s,p)=>s+p.quantity,0);
  return <div style={{display:"grid",gap:12,minWidth:0,maxWidth:720,margin:"0 auto"}}>
   <section style={panel}><b style={{fontSize:20}}>Комплектация коробок — тест</b><div style={{color:"#92400e",background:"#fffbeb",padding:10,borderRadius:8,fontSize:13}}>Локальный черновик на этом устройстве. Только чтение ERP. Не создаёт заявку Ozon, не резервирует и не списывает товары. Повтор пачки проверяется только внутри этого черновика.</div>
@@ -47,14 +72,15 @@ export default function OzonFboPackingTest(){
    {draft.route!=="warehouse"&&<small>Для размещения в ПВЗ требуются уникальные этикетки Ozon на каждом товаре. QR пачек — только внутренний учёт. Доступность и тарифы проверяются перед реальной заявкой.</small>}
   </section>
   <section style={panel}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}><b>Коробка № {draft.boxes.length+1}</b><b style={{fontSize:23,color:"#15803d"}}>{currentQty} шт.</b></div><div style={{fontWeight:750}}>Пачек в коробке: {draft.current.length}</div><small style={{color:"#64748b"}}>Сканируйте все пачки в коробке, затем нажмите «Закрыть коробку». Количество пачек не ограничено.</small>
-   <button type="button" disabled={!ready||busy||draft.boxes.length>=30} onClick={()=>setCamera(x=>!x)} style={primary}>{camera?"Выключить камеру":"Включить камеру"}</button>
+   <button type="button" disabled={!ready||busy||draft.boxes.length>=30} onClick={()=>{if(!camera)unlockSound();setCamera(x=>!x);}} style={primary}>{camera?"Выключить камеру":"Включить камеру"}</button>
+   {soundStatus==="unavailable"&&<div style={{fontSize:13,color:"#92400e"}}>Звук недоступен. Проверьте громкость мультимедиа. <button type="button" style={btn} onClick={unlockSound}>Включить звук</button></div>}
    {camera&&<Camera onScan={s=>void scan(s)} onError={s=>{setError(s);setCamera(false)}}/>}
-   <form onSubmit={e=>{e.preventDefault();void scan(manual)}} style={{display:"flex",gap:8,flexWrap:"wrap"}}><input aria-label="Номер пачки" placeholder="PK-… или содержимое QR" value={manual} onChange={e=>setManual(e.target.value)} style={{...btn,flex:"1 1 150px",minWidth:0}}/><button disabled={!ready||busy||!manual.trim()} style={btn}>Добавить</button></form>
+   <form onSubmit={e=>{e.preventDefault();unlockSound();void scan(manual)}} style={{display:"flex",gap:8,flexWrap:"wrap"}}><input aria-label="Номер пачки" placeholder="PK-… или содержимое QR" value={manual} onChange={e=>setManual(e.target.value)} style={{...btn,flex:"1 1 150px",minWidth:0}}/><button disabled={!ready||busy||!manual.trim()} style={btn}>Добавить</button></form>
    <div aria-live="polite">{busy?"Проверяю пачку…":notice&&<span style={{color:"#15803d"}}>{notice}</span>}{error&&<div style={{color:"#b91c1c"}}>{error}</div>}</div>
    {draft.current.map(p=><div key={p.id} style={{display:"flex",alignItems:"center",gap:8,borderTop:"1px solid #e2e8f0",paddingTop:8}}><div style={{flex:1}}><b>{p.name}</b><div style={{fontSize:12}}>{p.number} · {p.article}</div></div><b>{p.quantity} шт.</b><button aria-label={"Убрать "+p.number} type="button" disabled={busy} style={btn} onClick={()=>commit({...draftRef.current,current:draftRef.current.current.filter(x=>x.id!==p.id)})}>×</button></div>)}
    <button type="button" disabled={!ready||busy||!draft.current.length||draft.boxes.length>=30} onClick={()=>{commit(closeBox(draftRef.current));setNotice("Коробка закрыта");setError("");}} style={{...primary,background:"#15803d"}}>Закрыть коробку</button>
   </section>
-  <section style={panel}><b>Готово: {summary.boxes.length} коробок · {summary.packCount} пачек · {summary.quantity} шт.</b>{summary.boxes.map(b=><div key={b.number} style={{borderTop:"1px solid #e2e8f0",paddingTop:8}}><b>Коробка {b.number} · {b.quantity} шт.</b><div>{b.items.map(i=>i.article+" × "+i.quantity).join(" · ")}</div><small>{b.packs.join(", ")}</small></div>)}
+  <section style={panel}><b>Готово: коробок — {summary.boxes.length} · пачек — {summary.packCount} · изделий — {summary.quantity}</b>{summary.boxes.map(b=><div key={b.number} style={{borderTop:"1px solid #e2e8f0",paddingTop:8}}><b>Коробка {b.number} · {b.quantity} шт.</b><div>{b.items.map(i=>i.article+" × "+i.quantity).join(" · ")}</div><small>{b.packs.join(", ")}</small></div>)}
    <button type="button" disabled={!ready||busy||!summary.boxes.length||!!draft.current.length} style={primary} onClick={()=>{setCamera(false);setPreview(true)}}>Сформировать тестовую заявку</button>
    {preview&&<div style={{background:"#eff6ff",padding:12,borderRadius:10}}><b>Тестовый состав — не отправлен в Ozon</b><div>{routeNames[draft.route]}</div>{summary.items.map(i=><div key={i.article}>{i.article} — {i.quantity} шт.</div>)}<button type="button" style={{...btn,marginTop:8}} onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(summary,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="fbo-packing-test.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Скачать состав JSON</button></div>}
    <button type="button" style={btn} disabled={!ready||busy||!draft.boxes.length||!!draft.current.length} onClick={()=>{const last=draftRef.current.boxes.at(-1);if(!last)return;commit({...draftRef.current,boxes:draftRef.current.boxes.slice(0,-1),current:last.packs});}}>Открыть последнюю коробку</button>
