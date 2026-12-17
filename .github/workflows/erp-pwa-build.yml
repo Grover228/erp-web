@@ -304,4 +304,5 @@ jobs:
           psql -h localhost -U postgres -d pilot_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_fbs_publication.sql
           psql -h localhost -U postgres -d pilot_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_stock_readiness_fixture.sql
           psql -h localhost -U postgres -d pilot_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_stock_readiness.sql
+          psql -h localhost -U postgres -d pilot_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_stock_pilot.sql
           psql -h localhost -U postgres -d pilot_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_stock_pilot_test.sql
