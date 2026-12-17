@@ -1,0 +1,25 @@
+-- Separate database, no production data or production credentials.
+CREATE ROLE anon NOLOGIN;
+CREATE ROLE authenticated NOLOGIN;
+CREATE ROLE service_role NOLOGIN BYPASSRLS;
+CREATE TABLE public.warehouses(id uuid PRIMARY KEY,code text,is_active boolean);
+CREATE TABLE public.products(id uuid PRIMARY KEY,article text,is_active boolean);
+CREATE TABLE public.items(id uuid PRIMARY KEY,article text,is_active boolean,item_type text);
+CREATE TABLE public.ozon_sku_mappings(sku text,article text);
+CREATE TABLE public.ozon_erp_reports(date_to date);
+CREATE TABLE public.ozon_order_sync_state(seller_client_id text,scheme text,status text,refreshed_at timestamptz,PRIMARY KEY(seller_client_id,scheme));
+CREATE TABLE public.ozon_order_mirror(seller_client_id text,scheme text,posting_number text,status text,order_at timestamptz,first_seen_at timestamptz,products jsonb,PRIMARY KEY(seller_client_id,scheme,posting_number));
+CREATE TABLE public.stock_movements(id uuid DEFAULT gen_random_uuid() PRIMARY KEY,movement_type text,source_document_type text,source_document_id uuid,item_type text,product_id uuid,item_id uuid,warehouse_id uuid,quantity numeric);
+CREATE TABLE public.stock_reservations(id uuid DEFAULT gen_random_uuid() PRIMARY KEY,source_document_type text,source_document_id uuid,item_type text,product_id uuid,item_id uuid,warehouse_id uuid,quantity numeric,status text,updated_at timestamptz);
+CREATE VIEW public.stock_available_by_warehouse AS SELECT warehouse_id,item_type,product_id,item_id,sum(on_hand) quantity_on_hand,sum(reserved) quantity_reserved,sum(on_hand)-sum(reserved) quantity_available FROM (SELECT warehouse_id,item_type,product_id,item_id,quantity on_hand,0::numeric reserved FROM public.stock_movements UNION ALL SELECT warehouse_id,item_type,product_id,item_id,0::numeric,quantity FROM public.stock_reservations WHERE status='active')x GROUP BY 1,2,3,4;
+CREATE FUNCTION public.ozon_preview_canonical_products(p jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$ SELECT coalesce(jsonb_agg(jsonb_build_object('sku',x->>'sku','offer_id',x->>'offer_id','quantity',x->>'quantity') ORDER BY x->>'sku',x->>'offer_id',x->>'quantity'),'[]'::jsonb) FROM jsonb_array_elements(p)x $$;
+INSERT INTO public.warehouses VALUES('00000000-0000-0000-0000-000000000001','PRIMARY',true),('00000000-0000-0000-0000-000000000002','OZON_FBS',true),('00000000-0000-0000-0000-000000000003','OZON_FBO',true);
+INSERT INTO public.products VALUES('00000000-0000-0000-0000-000000000011','a',true);
+INSERT INTO public.ozon_sku_mappings VALUES('1','a');
+INSERT INTO public.ozon_erp_reports VALUES(current_date-2);
+INSERT INTO public.ozon_order_sync_state VALUES('seller','FBS','completed',now()),('seller','FBO','completed',now());
+INSERT INTO public.ozon_order_mirror SELECT 'seller','FBS',p,s,now()-interval '1 hour',now()-interval '1 hour',jsonb_build_array(jsonb_build_object('sku','1','offer_id','a','quantity',q)) FROM (VALUES('p1','awaiting_packaging',2),('p2','delivering',99),('p3','cancelled',1))t(p,s,q);
+INSERT INTO public.stock_movements(movement_type,item_type,product_id,warehouse_id,quantity) VALUES('incoming','product','00000000-0000-0000-0000-000000000011','00000000-0000-0000-0000-000000000001',100),('incoming','product','00000000-0000-0000-0000-000000000011','00000000-0000-0000-0000-000000000002',5);
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT INSERT,UPDATE ON public.stock_movements,public.stock_reservations,public.ozon_order_sync_state TO service_role;
