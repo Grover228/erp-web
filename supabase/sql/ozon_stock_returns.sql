@@ -44,7 +44,7 @@ BEGIN
  v_qty:=(p_evidence->>'quantity')::numeric;
  v_when:=(p_evidence->>'changedAt')::timestamptz;v_fetched:=(p_evidence->>'fetchedAt')::timestamptz;
  IF v_when IS NULL OR v_fetched IS NULL OR v_when<=b.boundary_at OR v_when>v_fetched OR v_fetched NOT BETWEEN now()-interval '5 minutes' AND now()+interval '1 minute' THEN RAISE EXCEPTION 'return_evidence_stale';END IF;
- IF p_evidence->>'destination' IS DISTINCT FROM CASE WHEN v_scheme='FBS' THEN 'PRIMARY' ELSE 'OZON_FBO' END THEN RAISE EXCEPTION 'invalid_return_destination';END IF;
+ IF p_evidence->>'destination' IS DISTINCT FROM (CASE WHEN v_scheme='FBS' THEN 'PRIMARY' ELSE 'OZON_FBO' END) THEN RAISE EXCEPTION 'invalid_return_destination';END IF;
  LOCK TABLE public.stock_movements,public.stock_reservations IN SHARE ROW EXCLUSIVE MODE;
  SELECT * INTO prev FROM public.ozon_stock_return_receipts WHERE seller_client_id=p_seller AND return_id=v_rid;
  IF FOUND THEN
