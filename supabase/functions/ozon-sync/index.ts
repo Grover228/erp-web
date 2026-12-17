@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { commissionMoneyField } from "./commission.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -385,7 +386,7 @@ Deno.serve(async (req: Request) => {
             for (const item of postingProducts) {
               const commission = item?.commission || {};
               sales += money(commission.sale_amount ?? commission.seller_price);
-              saleCommission += money(commission.sale_commission);
+              saleCommission += money(commissionMoneyField(commission));
 
               const delivery = item?.delivery || {};
               if (Array.isArray(delivery.services) && delivery.services.length) {
