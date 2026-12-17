@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {supabase} from "../supabase";
+import OzonStockWorker from "./OzonStockWorker";
 const panel={background:"#fff",border:"1px solid #e2e8f0",borderRadius:14,padding:14,display:"grid",gap:10} as const;
 const btn={border:"1px solid #cbd5e1",borderRadius:10,padding:10,background:"#fff",color:"#0f172a",fontWeight:750,cursor:"pointer"} as const;
 const actions:Record<string,string>={reserve:"Резерв",debit:"Списание",cancel_review:"Отмена / возврат: проверка",mapping_review:"Проверка товара",status_review:"Проверка статуса"};
@@ -23,6 +24,7 @@ export default function OzonStockJournal(){
  {capture&&<div style={{color:"#166534"}}>Новых наблюдений: {capture.observations_added} · новых кандидатов/проверок: {capture.events_added}. Повторный неизменный снимок не создаёт записи.</div>}
  {data&&<><div>Последний старый отчёт по: <b>{data.legacy_end||"—"}</b></div><div>Наблюдений: <b>{data.observation_count}</b> · событий: <b>{data.event_count}</b></div><div style={{display:"flex",flexWrap:"wrap",gap:8}}>{Object.entries(states).map(([k,v])=><small key={k}>{v}: {data.counts?.[k]||0}</small>)}</div></>}
  </section>
+ <OzonStockWorker/>
  {data&&<section style={panel}><small>Храним неизменяемые кандидаты по отправлению и типу операции. Изменение состава или статуса блокирует прежний кандидат; отмена не означает возврат товара. Показаны до 200 последних записей.</small><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><select aria-label="Состояние" value={filter} onChange={e=>setFilter(e.target.value)} style={btn}><option value="all">Все</option>{Object.entries(states).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><input aria-label="Поиск" placeholder="Отправление / артикул" value={search} onChange={e=>setSearch(e.target.value)} style={{...btn,minWidth:0,flex:1}}/></div>
  <div>Показано {rows.length} из {data.event_count}</div>
  {rows.map((r:any)=><div key={r.id} style={{borderTop:"1px solid #e2e8f0",paddingTop:8}}><b>{r.scheme} · {r.posting_number}</b><div>{actions[r.action]||r.action} · {states[r.state]||r.state}</div><small>{new Date(r.created_at).toLocaleString("ru-RU")} · исходный статус {r.source_status}</small>{r.products?.map((p:any,i:number)=><div key={i}>{p.offer_id||"—"} × {p.quantity||"—"} · SKU {p.sku||"—"}</div>)}</div>)}{!rows.length&&<p>Нет записей по выбранным условиям.</p>}</section>}
