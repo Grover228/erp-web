@@ -2869,6 +2869,7 @@ export default function OzonPage() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <div>
                 <div style={{ fontWeight: 900, fontSize: 22 }}>🚚 Канбан поставок FBO</div>
+                <button type="button" onClick={()=>setActiveTab("packing-test")} style={{border:"1px solid #cbd5e1",background:"#fff",borderRadius:10,padding:10,marginTop:8,fontWeight:750}}>Комплектация QR и проверка поставки (тест)</button>
                 <div style={{ color: "#64748b", marginTop: 5 }}>
                   Подготовительные этапы ведёт ERP, после отгрузки статус приходит из Ozon.
                 </div>

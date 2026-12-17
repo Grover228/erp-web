@@ -1,0 +1,3 @@
+export type SupplyPlan={matches:boolean;canPost:false;issues:string[];blockers:string[];rows:{article:string;offerId:string|null;sku:string|null;productId:string|null;quantity:number;available:number|null;after:number|null;errors:string[]}[];boxes:{number:number;packs:string[];items:{article:string;quantity:number;offerId:string|null;sku:string|null}[];quantity:number}[];quantity:number;packCount:number;route:string;from:string|null;to:string|null};
+export function planSupply(draft:any,local:any,remote:any,verified:any[],now?:number):SupplyPlan;
+export function compareSupply(plan:SupplyPlan,draft:any):{match:boolean;reason:string};
