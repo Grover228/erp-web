@@ -1,0 +1,6 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runFbsShadow} from "./fbs-shadow.mjs";
+test("warehouse reader exactly matches verified production reader",()=>{const original=readFileSync(new URL("../ozon-fbs-warehouse/logic.mjs",import.meta.url),"utf8");assert.equal(readFileSync(new URL("./warehouse-read.mjs",import.meta.url),"utf8"),original.slice(0,original.indexOf("export function reconcile")))});
+test("scheduled FBS shadow reads bound warehouse and only saves preview",async()=>{let paths=[],calls=[];const db={from(name){return {select(){return this},eq(){return this},async maybeSingle(){return {data:name==="ozon_stock_cutover_baselines"?{snapshot_id:"snap"}:{warehouse_id:"123"}}}}},async rpc(name,args){calls.push([name,args]);return {data:{counts:{same:1},canPublish:false}}}};const r=await runFbsShadow(db,"seller",async(path)=>{paths.push(path);return path==="/v2/warehouse/list"?{warehouses:[{warehouse_id:123,is_rfbs:false,name:"FBS"}],has_next:false}:{stocks:[{offer_id:"a",sku:1,present:7,reserved:0,free_stock:7}],has_next:false}});assert.deepEqual(paths,["/v2/warehouse/list","/v1/product/info/warehouse/stocks"]);assert.equal(calls.length,1);assert.equal(calls[0][0],"ozon_fbs_publish_preview");assert.equal(calls[0][1].p_remote.stocks[0].free,7);assert.equal(r.canPublish,false)});

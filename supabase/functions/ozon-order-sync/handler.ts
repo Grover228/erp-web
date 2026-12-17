@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.104.0";
 import * as webpush from "jsr:@negrel/webpush@0.5.0";
 import { SCHEMES, collectOrders, pushPayload, isCronToken } from "./logic.mjs";
+import {runFbsShadow} from "./fbs-shadow.mjs";
 function urlB64ToBytes(text: string): Uint8Array {
   const base64 = text.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - text.length % 4) % 4);
   const decoded = atob(base64);
@@ -34,7 +35,7 @@ export async function handle(req:Request,scheduled=false){
   if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
   const body=await req.json().catch(()=>null);
-  if(!body||Object.keys(body).length!==1||!["status","sync","stock_preview","journal_status","journal_capture","cutover_preview","worker_status","worker_preview"].includes(body.action))return reply({error:"invalid_action"},400);
+  if(!body||Object.keys(body).length!==1||!["status","sync","stock_preview","journal_status","journal_capture","cutover_preview","worker_status","worker_preview","activation_readiness"].includes(body.action))return reply({error:"invalid_action"},400);
   if(scheduled){
    const candidate=isCronToken(req.headers.get("Authorization"));
    if(!candidate)return reply({error:"authentication_required"},401);
@@ -63,6 +64,11 @@ export async function handle(req:Request,scheduled=false){
    return {states:s,recent:list.flat(),pushAccepted:count??0};
   }
   if(body.action==="status")return reply(await status());
+  if(body.action==="activation_readiness"){
+   const {data,error}=await db.rpc("ozon_stock_activation_readiness",{p_seller:seller});
+   if(error)return reply({error:"activation_readiness_failed"},409);
+   return reply(data);
+  }
   // Admin preview only. A live action is intentionally not exposed.
   if(body.action==="worker_status"||body.action==="worker_preview"){
    const fn=body.action==="worker_preview"?"ozon_stock_worker_run":"ozon_stock_worker_status";
@@ -189,7 +195,12 @@ export async function handle(req:Request,scheduled=false){
     if(error)console.warn("stock_worker_preview_failed",error.code);else stockWorker=data;
    }catch{console.warn("stock_worker_preview_failed","transport");}
   }
-  return reply({results,accepted,failed,stockWorker});
+  let fbsShadow=null;
+  if(scheduled&&results.length===2&&results.every(r=>r.status==="completed")&&Date.now()+12000<deadline){
+   try{fbsShadow=await runFbsShadow(db,seller,request);}
+   catch(e){const code=e instanceof Error&&/^[a-z0-9_]{1,80}$/.test(e.message)?e.message:"shadow_failed";console.warn("fbs_shadow_failed",code);fbsShadow={error:code};}
+  }
+  return reply({results,accepted,failed,stockWorker,fbsShadow});
  }catch(e){
   const raw=e instanceof Error?e.message:"order_sync_failed";
   return reply({error:/^[a-z0-9_]{1,80}$/.test(raw)?raw:"order_sync_failed"},502);
