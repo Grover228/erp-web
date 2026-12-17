@@ -1985,7 +1985,7 @@ export default function OzonPage() {
     </section>;
   }
 
-  function PeriodControls() {
+  function PeriodControls({reportActions=true}: {reportActions?:boolean}) {
     return (
       <section style={{ ...panelStyle, padding: 18 }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "end", justifyContent: "space-between" }}>
@@ -1999,7 +1999,7 @@ export default function OzonPage() {
               <input type="date" value={to} min={from} max={dateInput(today)} onChange={(event) => setTo(event.target.value)} style={inputStyle} />
             </label>
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          {reportActions ? <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             <button disabled={syncing || !from || !to} onClick={syncOzon}
               style={{ border: 0, background: syncing ? "#94a3b8" : "#0f172a", color: "#fff", borderRadius: 11, padding: "11px 17px", fontWeight: 800, cursor: syncing ? "wait" : "pointer" }}>
               {syncing ? "Загружаю…" : "Загрузить данные Ozon"}
@@ -2008,11 +2008,11 @@ export default function OzonPage() {
               style={{ border: 0, background: reportCreating ? "#94a3b8" : "#005bff", color: "#fff", borderRadius: 11, padding: "11px 17px", fontWeight: 850, cursor: reportCreating ? "wait" : "pointer" }}>
               {reportCreating ? "Формирую…" : "Сформировать отчёт для ERP"}
             </button>
-          </div>
+          </div> : <button type="button" className="oz-link" onClick={()=>setActiveTab("overview")}>К отчётам ERP</button>}
         </div>
         {error && <div style={{ marginTop: 14, color: "#b91c1c", background: "#fef2f2", padding: 12, borderRadius: 10 }}>{error}</div>}
         <div style={{ marginTop: 12, color: "#64748b", fontSize: 12 }}>
-          Сначала загрузите данные Ozon за выбранный период и проверьте цифры. «Сформировать отчёт для ERP» создаёт заказ, отгрузку и списание по текущей складской схеме. Пересекающийся период повторно провести нельзя.
+          {reportActions ? "Сначала загрузите данные Ozon за выбранный период и проверьте цифры. «Сформировать отчёт для ERP» создаёт заказ, отгрузку и списание по текущей складской схеме. Пересекающийся период повторно провести нельзя." : "Просмотр действующего учёта за выбранный период. Проведение отчёта доступно только в подразделе «Отчёты ERP». Результат после себестоимости не учитывает все общие расходы предприятия."}
         </div>
         {message && <div style={{ marginTop: 14, color: "#166534", background: "#f0fdf4", padding: 12, borderRadius: 10 }}>{message}</div>}
       </section>
@@ -2027,10 +2027,10 @@ export default function OzonPage() {
         <PeriodControls />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 12 }}>
           <SummaryCard title="Продажи" value={money(summary.gross)} />
-          <SummaryCard title="Комиссии Ozon" value={money(summary.ozon)} color={summary.ozon < 0 ? "#b91c1c" : "#0f172a"} />
-          <SummaryCard title="К выплате" value={money(summary.net)} color="#005bff" />
+          <SummaryCard title="Комиссии и услуги Ozon" value={money(summary.ozon)} color={summary.ozon < 0 ? "#b91c1c" : "#0f172a"} />
+          <SummaryCard title="После удержаний Ozon" value={money(summary.net)} color="#005bff" />
           <SummaryCard title="Себестоимость" value={money(summary.cost)} />
-          <SummaryCard title="Прибыль" value={money(summary.profit)} color={summary.profit >= 0 ? "#15803d" : "#b91c1c"} />
+          <SummaryCard title="После себестоимости" value={money(summary.profit)} color={summary.profit >= 0 ? "#15803d" : "#b91c1c"} />
           <SummaryCard title="Неподключенные товары" value={String(summary.unmatched)} color={summary.unmatched ? "#c2410c" : "#15803d"} />
         </div>
 
@@ -2066,10 +2066,7 @@ export default function OzonPage() {
           </section>
         </div>
 
-        <section style={{ border: "1px solid #ddd6fe", background: "linear-gradient(90deg,#f5f3ff,#faf5ff)", borderRadius: 16, padding: 16, display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-          <div><div style={{ color: "#5b21b6", fontWeight: 850 }}>⇄ Тестовый экран переноса товаров</div><div style={{ color: "#7c3aed", fontSize: 13, marginTop: 4 }}>Без записи в склад и без изменений в Ozon.</div></div>
-          <button onClick={() => setActiveTab("transfer")} style={{ border: 0, background: "#6d28d9", color: "#fff", borderRadius: 10, padding: "10px 14px", fontWeight: 800, cursor: "pointer" }}>Открыть «Перенос (тест)» →</button>
-        </section>
+
       </>
     );
   }
@@ -2093,7 +2090,7 @@ export default function OzonPage() {
 
     return (
       <>
-        <PeriodControls />
+        <PeriodControls reportActions={false} />
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 10 }}>
           {kpis.map((kpi) => (
@@ -3599,7 +3596,7 @@ export default function OzonPage() {
         {currentGroup.tabs.length>1&&<nav className="oz-subnav" aria-label="Подразделы">{currentGroup.tabs.map(t=><button key={t.id} type="button" aria-current={t.id===activeTab?"page":undefined} onClick={()=>setActiveTab(t.id as Tab)}>{t.label}</button>)}</nav>}
       </header>
       {activeTab!=="dashboard"&&<div className="oz-split"><div><h2 style={{margin:0,fontSize:20}}>{currentSection.label}</h2><div className="oz-muted">{currentSection.description}</div></div></div>}
-      <main className="oz-content">
+      <section className="oz-content" aria-label="Содержимое раздела Ozon">
       {activeTab === "dashboard" && <OzonDashboard onNavigate={id=>setActiveTab(resolveTab(id) as Tab)} />}
       {activeTab === "orders" && <OzonOrderSync />}
       {activeTab === "current" && <OzonStockHistory />}
@@ -3620,7 +3617,7 @@ export default function OzonPage() {
       {activeTab === "fbo" && <div className="oz-legacy"><FboSupply /></div>}
       {activeTab === "fbs" && <div className="oz-legacy"><OzonFbsOrders /></div>}
       {activeTab === "transfer" && <div className="oz-legacy"><TransferTest /></div>}
-      </main>
+      </section>
     </div>
   );
 }
