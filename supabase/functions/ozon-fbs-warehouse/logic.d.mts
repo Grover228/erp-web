@@ -1,0 +1,1 @@
+export function reconcile(local:any,remote:any,now?:number):{rows:{article:string;sku:string;present:number;reserved:number;free:number;target:number|null;delta:number|null;issues:string[]}[];unknownLocal:string[];canPublish:false};
