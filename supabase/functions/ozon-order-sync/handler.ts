@@ -34,7 +34,7 @@ export async function handle(req:Request,scheduled=false){
   if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
   const body=await req.json().catch(()=>null);
-  if(!body||Object.keys(body).length!==1||!["status","sync","stock_preview","journal_status","journal_capture"].includes(body.action))return reply({error:"invalid_action"},400);
+  if(!body||Object.keys(body).length!==1||!["status","sync","stock_preview","journal_status","journal_capture","cutover_preview"].includes(body.action))return reply({error:"invalid_action"},400);
   if(scheduled){
    const candidate=isCronToken(req.headers.get("Authorization"));
    if(!candidate)return reply({error:"authentication_required"},401);
@@ -63,6 +63,11 @@ export async function handle(req:Request,scheduled=false){
    return {states:s,recent:list.flat(),pushAccepted:count??0};
   }
   if(body.action==="status")return reply(await status());
+  if(body.action==="cutover_preview"){
+   const {data,error}=await db.rpc("ozon_cutover_preview",{p_seller:seller,p_to:new Date(Date.now()-86400000).toISOString().slice(0,10)});
+   if(error)return reply({error:"cutover_preview_failed"},409);
+   return reply(data);
+  }
   // Existing admin gate applies; scheduled sync cannot enter either branch.
   if(body.action==="journal_status"||body.action==="journal_capture"){
    let capture=null;
