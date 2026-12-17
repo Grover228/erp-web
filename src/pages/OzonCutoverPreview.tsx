@@ -1,5 +1,6 @@
 import {useState,useEffect,useRef} from "react";
 import {supabase} from "../supabase";
+import OzonOpeningStockPlan from "./OzonOpeningStockPlan";
 const panel={background:"#fff",border:"1px solid #e2e8f0",borderRadius:14,padding:14,display:"grid",gap:10} as const;
 const btn={border:"1px solid #cbd5e1",borderRadius:10,padding:10,background:"#fff",color:"#0f172a",fontWeight:750,cursor:"pointer"} as const;
 const money=(v:number)=>Number(v).toLocaleString("ru-RU",{style:"currency",currency:"RUB"});
@@ -14,6 +15,7 @@ export default function OzonCutoverPreview(){
  <section style={panel}><b>Сверка основного склада (если закрыть старый период)</b><label><input type="checkbox" checked={onlyShort} onChange={e=>setOnlyShort(e.target.checked)}/> Только дефицит</label><div style={{overflowX:"auto"}}><table style={{width:"100%",minWidth:560,fontSize:13}}><thead><tr>{["Артикул","Продано","FBS","FBO","Доступно","После отчёта","Продажи"].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{data.articles.filter((r:any)=>!onlyShort||r.projected<0).map((r:any)=><tr key={r.article} style={{color:r.projected<0?"#b91c1c":"#0f172a"}}><td>{r.article}</td><td>{r.quantity}</td><td>{r.fbs||0}</td><td>{r.fbo||0}</td><td>{r.available}</td><td>{r.projected}</td><td>{money(r.revenue)}</td></tr>)}</tbody></table></div><small>Отрицательный прогноз означает необходимость сверки, а не разрешение на списание.</small></section>
  <section style={panel}><button style={btn} onClick={()=>setShowHistory(x=>!x)}>Исторические расхождения: {data.historicalDifferences} строк / {data.historicalReportsWithDifferences} отчётов</button>{showHistory&&<><small>Текущие начисления могут отличаться от данных на момент проведения. Не пересчитывать историю автоматически; показаны до 30 примеров.</small>{data.historicalExamples.map((r:any,i:number)=><div key={i}>{r.date_from} — {r.date_to} · {r.article||"Без артикула"}: проведено {r.recorded}, восстановлено {r.reconstructed}</div>)}</>}</section>
  <section style={panel}><button style={btn} onClick={()=>setShowOpen(x=>!x)}>Переходящие отправления: {data.openOrders}</button>{showOpen&&<><small>Все нетерминальные статусы из кэша, не готовые списания; показаны до 200.</small>{data.openOrderExamples.map((r:any)=><div key={r.scheme+":"+r.posting_number}>{r.scheme} · {r.posting_number} · {r.status||"неизвестен"} · {r.products?.map((p:any)=>p.offer_id+" × "+p.quantity).join("; ")}</div>)}</>}</section>
+ <OzonOpeningStockPlan cutover={data}/>
  <section style={panel}><b>Почему включение пока заблокировано</b>{data.blockers.map((s:string)=><div key={s} style={{color:"#92400e"}}>• {s}</div>)}</section></>}
  </div>;
 }
