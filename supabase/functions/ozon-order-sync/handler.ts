@@ -35,7 +35,7 @@ export async function handle(req:Request,scheduled=false){
   if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
   const body=await req.json().catch(()=>null);
-  if(!body||Object.keys(body).length!==1||!["status","sync","stock_preview","journal_status","journal_capture","cutover_preview","worker_status","worker_preview","activation_readiness"].includes(body.action))return reply({error:"invalid_action"},400);
+  if(!body||Object.keys(body).length!==1||!["status","sync","stock_preview","journal_status","journal_capture","cutover_preview","worker_status","worker_preview","activation_readiness","pilot_status"].includes(body.action))return reply({error:"invalid_action"},400);
   if(scheduled){
    const candidate=isCronToken(req.headers.get("Authorization"));
    if(!candidate)return reply({error:"authentication_required"},401);
@@ -64,6 +64,11 @@ export async function handle(req:Request,scheduled=false){
    return {states:s,recent:list.flat(),pushAccepted:count??0};
   }
   if(body.action==="status")return reply(await status());
+  if(body.action==="pilot_status"){
+   const {data,error}=await db.rpc("ozon_stock_pilot_status",{p_seller:seller});
+   if(error)return reply({error:"pilot_status_failed"},409);
+   return reply(data);
+  }
   if(body.action==="activation_readiness"){
    const {data,error}=await db.rpc("ozon_stock_activation_readiness",{p_seller:seller});
    if(error)return reply({error:"activation_readiness_failed"},409);
@@ -200,7 +205,12 @@ export async function handle(req:Request,scheduled=false){
    try{fbsShadow=await runFbsShadow(db,seller,request);}
    catch(e){const code=e instanceof Error&&/^[a-z0-9_]{1,80}$/.test(e.message)?e.message:"shadow_failed";console.warn("fbs_shadow_failed",code);fbsShadow={error:code};}
   }
-  return reply({results,accepted,failed,stockWorker,fbsShadow});
+  let pilot=null;
+  if(scheduled&&fbsShadow?.runId&&stockWorker?.status==="completed"&&Date.now()+3000<deadline){
+   try{const {data,error}=await db.rpc("ozon_run_stock_pilot",{p_seller:seller,p_run:fbsShadow.runId});pilot=error?{error:"pilot_rpc_failed"}:data;}
+   catch{pilot={error:"pilot_transport_failed"};}
+  }
+  return reply({results,accepted,failed,stockWorker,fbsShadow,pilot});
  }catch(e){
   const raw=e instanceof Error?e.message:"order_sync_failed";
   return reply({error:/^[a-z0-9_]{1,80}$/.test(raw)?raw:"order_sync_failed"},502);
