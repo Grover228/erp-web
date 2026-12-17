@@ -101,3 +101,10 @@ export async function collectWindow(request,days){
  return snapshots;
 }
 export function cronToken(header){return typeof header==="string"?/^Bearer ([a-f0-9]{64})$/.exec(header)?.[1]??null:null;}
+
+export function historicalWindow(endDay,now=new Date()){
+ if(typeof endDay!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(endDay))fail("invalid_backfill_date");
+ const end=Date.parse(endDay+"T00:00:00Z");
+ if(!Number.isFinite(end)||new Date(end).toISOString().slice(0,10)!==endDay||endDay>completedDays(now,1)[0]||endDay<"2000-01-07")fail("invalid_backfill_date");
+ return Array.from({length:7},(_,i)=>new Date(end-i*86400000).toISOString().slice(0,10));
+}
