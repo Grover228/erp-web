@@ -3,6 +3,7 @@ import { supabase } from "../supabase";
 import OzonFbsOrders from "./OzonFbsOrders";
 import OzonOrderSync from "./OzonOrderSync";
 import OzonStockAccountingPreview from "./OzonStockAccountingPreview";
+import OzonStockJournal from "./OzonStockJournal";
 import OzonFbsPublicationPreview from "./OzonFbsPublicationPreview";
 import OzonAudit from "./OzonAudit";
 import OzonApiDiagnostics from "./OzonApiDiagnostics";
@@ -67,6 +68,11 @@ const ozonSections = [
     "id": "warehouse",
     "label": "Склад и логистика",
     "tabs": [
+      {
+        "id": "stock-journal",
+        "label": "Журнал автоучёта (тест)",
+        "description": "Сохранённые события и кандидаты без проводок"
+      },
       {
         "id": "stock-accounting-preview",
         "label": "Контроль автоучёта",
@@ -3793,6 +3799,7 @@ export default function OzonPage() {
       {activeTab === "stock-history" && <OzonStockHistory />}
       {activeTab === "legacy-report" && <PeriodControls legacy />}
       {activeTab === "settlements" && <Settlements />}
+      {activeTab === "stock-journal" && <OzonStockJournal />}
       {activeTab === "stock-accounting-preview" && <OzonStockAccountingPreview />}
       {activeTab === "fbs-publication-preview" && <OzonFbsPublicationPreview />}
       {activeTab === "warehouse-channels" && <OzonWarehouseChannels remoteStocks={stocks} remoteFetchedAt={stocksFetchedAt} remoteError={stocksError} remoteLoading={stocksLoading} refreshRemote={() => void loadStocks()} />}
