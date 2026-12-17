@@ -11,7 +11,16 @@ export async function handle(req:Request,scheduled=false){
   if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
   const body=await req.json().catch(()=>null);
-  if(!body||Object.keys(body).length!==1||!["status","sync"].includes(body.action))return reply({error:"invalid_action"},400);
+  if(!body||!["status","sync","backfill"].includes(body.action))return reply({error:"invalid_action"},400);
+  const backfill=body.action==="backfill";
+  if(Object.keys(body).length!==(backfill?2:1))return reply({error:"invalid_action"},400);
+  let historicalDays:string[]|null=null;
+  if(backfill){
+   if(scheduled||typeof body.end_day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(body.end_day))return reply({error:"invalid_backfill_date"},400);
+   const end=Date.parse(body.end_day+"T00:00:00Z");
+   if(!Number.isFinite(end)||new Date(end).toISOString().slice(0,10)!==body.end_day||body.end_day>completedDays(new Date(),1)[0])return reply({error:"invalid_backfill_date"},400);
+   historicalDays=Array.from({length:7},(_,i)=>new Date(end-i*86400000).toISOString().slice(0,10));
+  }
   if(scheduled){
    const candidate=cronToken(req.headers.get("Authorization"));
    if(!candidate)return reply({error:"authentication_required"},401);
@@ -55,7 +64,7 @@ export async function handle(req:Request,scheduled=false){
    }
    throw Error("ozon_request_failed");
   }
-  const snapshots=await collectWindow(request,completedDays(now));
+  const snapshots=await collectWindow(request,historicalDays??completedDays(now));
   if(Date.now()+1000>=deadline)throw Error("finance_deadline");
   const {data,error}=await db.rpc("ozon_finance_control_publish",{p_seller:seller,p_lease:token,p_days:snapshots});
   if(error||data!==7)throw Error("finance_publish_failed");
