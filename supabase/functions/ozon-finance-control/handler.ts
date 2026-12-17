@@ -1,5 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.104.0";
-import {collectWindow,completedDays,cronToken,historicalWindow} from "./logic.mjs";
+import {collectWindow,completedDays,cronToken,historicalWindow,completedMonth,compareFinanceMonth} from "./logic.mjs";
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"};
 const reply=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers});
 export async function handle(req:Request,scheduled=false){
@@ -11,9 +11,9 @@ export async function handle(req:Request,scheduled=false){
   if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
   const body=await req.json().catch(()=>null);
-  if(!body||!["status","sync","backfill"].includes(body.action))return reply({error:"invalid_action"},400);
-  const backfill=body.action==="backfill";
-  if(Object.keys(body).length!==(backfill?2:1))return reply({error:"invalid_action"},400);
+  if(!body||!["status","sync","backfill","history_status"].includes(body.action))return reply({error:"invalid_action"},400);
+  const backfill=body.action==="backfill",history=body.action==="history_status";
+  if(Object.keys(body).length!==(backfill||history?2:1))return reply({error:"invalid_action"},400);
   let historicalDays:string[]|null=null;
   if(backfill){
    if(scheduled)return reply({error:"invalid_action"},400);
@@ -33,6 +33,20 @@ export async function handle(req:Request,scheduled=false){
    if(ae||!a.user)return reply({error:"authentication_required"},401);
    const {data:e,error:ee}=await user.from("employees").select("app_role,role").eq("auth_user_id",a.user.id).maybeSingle();
    if(ee||(e?.app_role||e?.role)!=="admin")return reply({error:"admin_required"},403);
+  }
+  if(history){
+   let window;
+   try{window=completedMonth(body.month);}catch{return reply({error:"invalid_or_incomplete_finance_month"},400);}
+   const {data:snapshots,error:se}=await db.from("ozon_finance_control_days").select("day,refreshed_at,raw_accruals").eq("seller_client_id",seller).gte("day",window.from).lte("day",window.to).order("day");
+   if(se||!snapshots)throw Error("finance_history_read_failed");
+   const ledger=[];
+   for(let offset=0;offset<30000;offset+=500){
+    const {data:page,error:pe}=await db.from("ozon_operations").select("operation_id,operation_date,amount,sale_commission").gte("operation_date",window.from+"T00:00:00Z").lt("operation_date",window.until).order("operation_id").range(offset,offset+499);
+    if(pe||!page)throw Error("finance_legacy_read_failed");
+    ledger.push(...page);if(page.length<500)break;
+    if(offset===29500)throw Error("finance_history_row_limit");
+   }
+   return reply({...compareFinanceMonth(window,snapshots,ledger),batch_ends:window.batchEnds});
   }
   if(body.action==="status"){
    const {data,error}=await db.rpc("ozon_finance_control_status",{p_seller:seller});
