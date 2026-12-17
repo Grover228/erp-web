@@ -261,6 +261,12 @@ export default function TransfersPage() {
   }
 
   const warehouseName = (id: string) => warehouses.find((row) => row.id === id)?.name || "—";
+  const quickRoutes = [
+    { from: "PRIMARY", to: "OZON_FBS", label: "Основной → FBS" },
+    { from: "OZON_FBS", to: "PRIMARY", label: "FBS → Основной" },
+    { from: "PRIMARY", to: "OZON_FBO", label: "Основной → FBO" },
+    { from: "OZON_FBO", to: "PRIMARY", label: "FBO → Основной" },
+  ];
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -280,10 +286,22 @@ export default function TransfersPage() {
         {error && <div style={errorStyle}>{error}</div>}
         {message && <div style={successStyle}>{message}</div>}
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12 }}>
+        <div style={{ display: "grid", gap: 8 }}>
+          <b style={{ color: "#334155" }}>Быстрый выбор маршрута</b>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {quickRoutes.map(route => {
+              const from = warehouses.find(w => w.code === route.from);
+              const to = warehouses.find(w => w.code === route.to);
+              const selected = !!from && !!to && fromWarehouseId === from.id && toWarehouseId === to.id;
+              return <button key={route.label} type="button" disabled={saving || loading || !from || !to} onClick={() => { if (!from || !to) return; setFromWarehouseId(from.id); setToWarehouseId(to.id); setDrafts({}); setSearch(""); setMessage(""); setError(""); }} style={{ ...inputStyle, background: selected ? "#eff6ff" : "#fff", color: selected ? "#005bff" : "#334155", fontWeight: 750, cursor: !from || !to ? "not-allowed" : "pointer", opacity: !from || !to ? .5 : 1 }}>{route.label}</button>;
+            })}
+          </div>
+          <small style={{ color: "#64748b" }}>Перемещение не публикует остатки на Ozon. До закрытия старой схемы не переносите реальные остатки без сверки. FBO — только по подтверждённой приёмке; товар в пути учитываем отдельно при переходе.</small>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,220px),1fr))", gap: 12 }}>
           <label style={fieldStyle}>
             <span style={labelStyle}>Откуда</span>
-            <select value={fromWarehouseId} onChange={(e) => { setFromWarehouseId(e.target.value); setDrafts({}); }} style={inputStyle}>
+            <select value={fromWarehouseId} onChange={(e) => { const next = e.target.value; setFromWarehouseId(next); if (next === toWarehouseId) setToWarehouseId(warehouses.find(w => w.id !== next)?.id || ""); setDrafts({}); }} style={inputStyle}>
               {warehouses.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
             </select>
           </label>
@@ -358,7 +376,7 @@ export default function TransfersPage() {
           </div>
           <button
             onClick={handlePostTransfer}
-            disabled={saving || selectedLines.length === 0 || fromWarehouseId === toWarehouseId}
+            disabled={saving || loading || !fromWarehouseId || !toWarehouseId || selectedLines.length === 0 || fromWarehouseId === toWarehouseId}
             style={{
               border: 0,
               background: saving || selectedLines.length === 0 ? "#94a3b8" : "#005bff",

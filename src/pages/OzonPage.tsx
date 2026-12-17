@@ -5,6 +5,7 @@ import OzonOrderSync from "./OzonOrderSync";
 import OzonAudit from "./OzonAudit";
 import OzonApiDiagnostics from "./OzonApiDiagnostics";
 import OzonStockHistory from "./OzonStockHistory";
+import OzonWarehouseChannels from "./OzonWarehouseChannels";
 import OzonFinanceControl from "./OzonFinanceControl";
 import OzonLocality from "./OzonLocality";
 import OzonCatalogPilot from "./OzonCatalogPilot";
@@ -63,6 +64,11 @@ const ozonSections = [
     "id": "warehouse",
     "label": "Склад и логистика",
     "tabs": [
+      {
+        "id": "warehouse-channels",
+        "label": "Три склада ERP",
+        "description": "Основной склад, резерв FBS и склад Ozon FBO"
+      },
       {
         "id": "stocks",
         "label": "Остатки",
@@ -3768,6 +3774,7 @@ export default function OzonPage() {
       {activeTab === "stock-history" && <OzonStockHistory />}
       {activeTab === "legacy-report" && <PeriodControls legacy />}
       {activeTab === "settlements" && <Settlements />}
+      {activeTab === "warehouse-channels" && <OzonWarehouseChannels remoteStocks={stocks} remoteFetchedAt={stocksFetchedAt} remoteError={stocksError} remoteLoading={stocksLoading} refreshRemote={() => void loadStocks()} />}
       {activeTab === "stocks" && <Stocks />}
       {activeTab === "matching" && <Matching />}
       {activeTab === "promotions" && <Promotions />}
