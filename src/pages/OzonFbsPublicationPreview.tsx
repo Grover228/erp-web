@@ -1,0 +1,30 @@
+import {useCallback,useEffect,useMemo,useRef,useState} from "react";
+import {supabase} from "../supabase";
+import {planFbs} from "./ozonFbsPublicationPreview.mjs";
+const panel={background:"#fff",border:"1px solid #e2e8f0",borderRadius:14,padding:14,display:"grid",gap:10} as const;
+const btn={border:"1px solid #cbd5e1",borderRadius:10,padding:10,background:"#fff",color:"#0f172a",fontWeight:750,cursor:"pointer"} as const;
+const fmt=(v:number|null)=>v===null?"—":v.toLocaleString("ru-RU");
+export default function OzonFbsPublicationPreview(){
+ const [snapshot,setSnapshot]=useState<{local:any;remote:any}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[filter,setFilter]=useState("all"),[search,setSearch]=useState(""),[now,setNow]=useState(Date.now);
+ const lock=useRef(false);
+ const load=useCallback(async()=>{
+  if(lock.current)return;lock.current=true;setBusy(true);setError("");setSnapshot(null);
+  try{
+   const [l,r]=await Promise.all([supabase.functions.invoke("ozon-order-sync",{body:{action:"stock_preview"}}),supabase.functions.invoke("ozon-stocks",{body:{saveSnapshot:false}})]);
+   if(l.error||l.data?.complete!==true)throw Error("Не получен полный снимок ERP");
+   if(r.error||r.data?.error||!Array.isArray(r.data?.stocks)||!r.data?.fetchedAt)throw Error("Не получены остатки Ozon");
+   setNow(Date.now());setSnapshot({local:l.data,remote:r.data});
+  }catch(e){setError(e instanceof Error?e.message:"Ошибка загрузки");}finally{lock.current=false;setBusy(false);}
+ },[]);
+ useEffect(()=>{void load();const t=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(t)},[load]);
+ const plan=useMemo(()=>snapshot?planFbs(snapshot.local,snapshot.remote,now):null,[snapshot,now]);
+ const rows=plan?.rows.filter(r=>(filter==="all"||filter==="zero"&&r.zeroRisk||r.status===filter)&&(!search||[r.article,r.name,r.sku].some(s=>String(s).toLowerCase().includes(search.toLowerCase()))))||[];
+ return <div style={{display:"grid",gap:12,minWidth:0}}>
+ <section style={panel}><b style={{fontSize:20}}>Публикация остатков FBS — предварительный расчёт</b><div style={{background:"#fffbeb",color:"#92400e",borderRadius:8,padding:10,fontWeight:700}}>Отправка отключена. Это сравнение, не готовая заявка на изменение остатков. Старый учёт продолжает работать.</div><button type="button" disabled={busy} onClick={()=>void load()} style={btn}>{busy?"Загрузка…":"Обновить оба снимка"}</button>{error&&<div role="alert" style={{color:"#b91c1c"}}>{error}</div>}
+ {snapshot&&<small>ERP: {new Date(snapshot.local.loadedAt).toLocaleString("ru-RU")} · Ozon: {new Date(snapshot.remote.fetchedAt).toLocaleString("ru-RU")} · старый отчёт по {snapshot.local.legacyEnd||"—"}</small>}</section>
+ {plan&&<><section style={panel}><b>Блокировки реальной публикации</b>{plan.blockers.map(s=><div key={s} style={{color:"#92400e"}}>• {s}</div>)}<small>Сравнение FBS Ozon агрегировано. Поле present показано как получено, разность — диагностическая, не значение для API. Основной склад не участвует в расчёте.</small></section>
+ <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:8}}>{[["Всего позиций",plan.summary.total],["На проверку",plan.summary.review],["Расхождения",plan.summary.difference],["Совпадают",plan.summary.same],["Риск обнуления",plan.summary.zeroRisk]].map(([label,n])=><div key={label} style={panel}><small>{label}</small><b style={{fontSize:23}}>{n}</b></div>)}</div>
+ <section style={panel}><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><select aria-label="Фильтр" value={filter} onChange={e=>setFilter(e.target.value)} style={btn}><option value="all">Все позиции</option><option value="review">На проверку</option><option value="zero">Риск обнуления</option><option value="difference">Расхождения</option><option value="same">Совпадают</option></select><input aria-label="Поиск" placeholder="Артикул / SKU / название" value={search} onChange={e=>setSearch(e.target.value)} style={{...btn,flex:1,minWidth:0}}/></div><div>Строк: {rows.length} из {plan.rows.length}</div>
+ <div style={{overflowX:"auto"}}><table style={{width:"100%",minWidth:850,borderCollapse:"collapse",fontSize:13}}><thead><tr>{["Артикул / SKU FBS","На складе ERP FBS","Резерв ERP","Доступно ERP (план)","Ozon present","Резерв Ozon","Разница (диагн.)","Проверка"].map(h=><th key={h} style={{textAlign:"left",padding:8,background:"#f8fafc"}}>{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.key} style={{borderTop:"1px solid #e2e8f0"}}><td style={{padding:8}}><b>{r.article}</b><div>{r.name}</div><small>{r.sku||"—"}</small></td><td>{fmt(r.onHand)}</td><td>{fmt(r.localReserve)}</td><td><b>{fmt(r.target)}</b></td><td>{fmt(r.present)}</td><td>{fmt(r.reserved)}</td><td>{fmt(r.delta)}</td><td style={{color:r.issues.length?"#b45309":"#166534"}}>{r.issues.join("; ")||"Предварительное сравнение"}</td></tr>)}</tbody></table>{!rows.length&&<p>Нет позиций по фильтру.</p>}</div></section></>}
+ </div>;
+}

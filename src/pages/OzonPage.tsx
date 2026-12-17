@@ -3,6 +3,7 @@ import { supabase } from "../supabase";
 import OzonFbsOrders from "./OzonFbsOrders";
 import OzonOrderSync from "./OzonOrderSync";
 import OzonStockAccountingPreview from "./OzonStockAccountingPreview";
+import OzonFbsPublicationPreview from "./OzonFbsPublicationPreview";
 import OzonAudit from "./OzonAudit";
 import OzonApiDiagnostics from "./OzonApiDiagnostics";
 import OzonStockHistory from "./OzonStockHistory";
@@ -70,6 +71,11 @@ const ozonSections = [
         "id": "stock-accounting-preview",
         "label": "Контроль автоучёта",
         "description": "Расчёт резервов и списаний без проведения"
+      },
+      {
+        "id": "fbs-publication-preview",
+        "label": "Остатки FBS (тест)",
+        "description": "Расчёт публикации и контроль расхождений без отправки"
       },
       {
         "id": "warehouse-channels",
@@ -3787,6 +3793,7 @@ export default function OzonPage() {
       {activeTab === "legacy-report" && <PeriodControls legacy />}
       {activeTab === "settlements" && <Settlements />}
       {activeTab === "stock-accounting-preview" && <OzonStockAccountingPreview />}
+      {activeTab === "fbs-publication-preview" && <OzonFbsPublicationPreview />}
       {activeTab === "warehouse-channels" && <OzonWarehouseChannels remoteStocks={stocks} remoteFetchedAt={stocksFetchedAt} remoteError={stocksError} remoteLoading={stocksLoading} refreshRemote={() => void loadStocks()} />}
       {activeTab === "packing-test" && <OzonFboPackingTest />}
       {activeTab === "stocks" && <Stocks />}
