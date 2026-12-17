@@ -15,7 +15,7 @@ Deno.serve(async req=>{
   const {data:e,error:ee}=await user.from("employees").select("app_role,role").eq("auth_user_id",a.user.id).maybeSingle();
   if(ee||(e?.app_role||e?.role)!=="admin")return reply({error:"admin_required"},403);
   const b=await req.json().catch(()=>null);
-  if(!b||!["returns","supplies","acts"].includes(b.action))return reply({error:"invalid_action"},400);
+  if(!b||!["returns","supplies","acts","confirm_return"].includes(b.action))return reply({error:"invalid_action"},400);
   const client=Deno.env.get("OZON_CLIENT_ID"),key=Deno.env.get("OZON_API_KEY"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if(!client||!key||!service)return reply({error:"credentials_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -39,12 +39,26 @@ Deno.serve(async req=>{
   }
   if(typeof b.from!=="string"||typeof b.to!=="string")return reply({error:"invalid_period"},400);
   const rows=await readReturns(call,b.from,b.to);
+  if(b.action==="confirm_return"){
+   // Fresh API data, no client-controlled quantities or status. Human confirms usable receipt.
+   if(b.confirmedUsable!==true||typeof b.returnId!=="string"||typeof b.expected!=="object"||!b.expected)return reply({error:"physical_confirmation_required"},400);
+   const row=rows.find(r=>r.id===b.returnId);
+   if(!row||["sku","article","scheme","posting","quantity","status","changedAt"].some(k=>(row as any)[k]!==b.expected[k]))return reply({error:"return_evidence_changed"},409);
+   const destination=row.scheme==="FBS"?"PRIMARY":"OZON_FBO";
+   const {data,error}=await db.rpc("ozon_credit_confirmed_return",{p_seller:client,p_evidence:{...row,fetchedAt:new Date().toISOString(),confirmedUsable:true,destination},p_confirmed_by:a.user.id});
+   if(error){const code=/^[a-z0-9_]{1,80}$/.test(error.message||"")?error.message:"return_posting_failed";return reply({error:code},409);}
+   return reply({receipt:data});
+  }
   const posted=[];
   for(let i=0;i<rows.length;i+=50){
    const ids=[...new Set(rows.slice(i,i+50).map(x=>x.posting))];
    const r=await db.from("ozon_stock_posted_operations").select("scheme,posting_number,action,products",{count:"exact"}).eq("seller_client_id",client).eq("action","debit").in("posting_number",ids);
    if(r.error||r.count!==r.data?.length)throw Error("posted_read_incomplete");for(const x of r.data||[])if(!posted.some(p=>p.scheme===x.scheme&&p.posting_number===x.posting_number))posted.push(x);
   }
-  return reply({rows:reviewReturns(rows,posted),testOnly:true,fetchedAt:new Date().toISOString()});
+  const {data:control,error:ce}=await db.from("ozon_stock_posting_control").select("enabled").eq("seller_client_id",client).maybeSingle();
+  if(ce)throw Error("posting_control_read_failed");
+  const receipts=[];
+  for(let i=0;i<rows.length;i+=50){const ids=rows.slice(i,i+50).map(x=>x.id);const r=await db.from("ozon_stock_return_receipts").select("return_id,quantity,confirmed_at",{count:"exact"}).eq("seller_client_id",client).in("return_id",ids);if(r.error||r.count!==r.data?.length)throw Error("return_receipt_read_failed");receipts.push(...r.data);}
+  return reply({rows:reviewReturns(rows,posted).map(r=>({...r,receipt:receipts.find(x=>x.return_id===r.id)||null})),postingEnabled:control?.enabled===true,testOnly:true,fetchedAt:new Date().toISOString()});
  }catch(e){const code=e instanceof Error&&/^[a-z0-9_]{1,80}$/.test(e.message)?e.message:"evidence_read_failed";return reply({error:code},502);}
 });
