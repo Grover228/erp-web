@@ -41,7 +41,7 @@ jobs:
         run: npm ci
 
       - name: Test Ozon API diagnostics
-        run: node --test supabase/functions/ozon-api-probe/logic.test.mjs src/pages/ozonProbePayloads.test.mjs supabase/functions/ozon-stock-history/logic.test.mjs supabase/functions/ozon-order-sync/logic.test.mjs supabase/functions/ozon-finance-control/logic.test.mjs supabase/functions/ozon-locality/logic.test.mjs src/pages/ozonWarehouseChannels.test.mjs src/pages/ozonFboPacking.test.mjs src/pages/ozonStockAccountingPreview.test.mjs src/pages/ozonFbsPublicationPreview.test.mjs src/pages/ozonFboSupplyPreview.test.mjs supabase/functions/ozon-fbs-warehouse/logic.test.mjs supabase/functions/ozon-stock-evidence/logic.test.mjs src/pages/ozonOpeningStockPlan.test.mjs supabase/functions/ozon-fbs-warehouse/opening.test.mjs supabase/functions/ozon-fbs-warehouse/publication.test.mjs
+        run: node --test supabase/functions/ozon-api-probe/logic.test.mjs src/pages/ozonProbePayloads.test.mjs supabase/functions/ozon-stock-history/logic.test.mjs supabase/functions/ozon-order-sync/logic.test.mjs supabase/functions/ozon-finance-control/logic.test.mjs supabase/functions/ozon-locality/logic.test.mjs src/pages/ozonWarehouseChannels.test.mjs src/pages/ozonFboPacking.test.mjs src/pages/ozonStockAccountingPreview.test.mjs src/pages/ozonFbsPublicationPreview.test.mjs src/pages/ozonFboSupplyPreview.test.mjs supabase/functions/ozon-fbs-warehouse/logic.test.mjs supabase/functions/ozon-stock-evidence/logic.test.mjs src/pages/ozonOpeningStockPlan.test.mjs supabase/functions/ozon-fbs-warehouse/opening.test.mjs supabase/functions/ozon-fbs-warehouse/publication.test.mjs supabase/functions/ozon-order-sync/fbs-shadow.test.mjs
 
       - name: Build PWA
         run: npm run build
@@ -237,3 +237,37 @@ jobs:
           psql -h localhost -U postgres -d publication_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_fbs_publication_fixture.sql
           psql -h localhost -U postgres -d publication_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_fbs_publication.sql
           psql -h localhost -U postgres -d publication_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_fbs_publication_test.sql
+
+  readiness-sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: readiness_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d readiness_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify readiness and stale-order safety
+        env:
+          PGPASSWORD: ci_only
+        run: |
+          psql -h localhost -U postgres -d readiness_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_stock_posting_fixture.sql
+          psql -h localhost -U postgres -d readiness_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_stock_posting_disabled.sql
+          psql -h localhost -U postgres -d readiness_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_stock_worker_fixture.sql
+          psql -h localhost -U postgres -d readiness_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_stock_worker.sql
+          psql -h localhost -U postgres -d readiness_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_stock_baseline_fixture.sql
+          psql -h localhost -U postgres -d readiness_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_stock_cutover_baseline.sql
+          psql -h localhost -U postgres -d readiness_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_fbs_publication_fixture.sql
+          psql -h localhost -U postgres -d readiness_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_stock_returns.sql
+          psql -h localhost -U postgres -d readiness_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_fbs_publication.sql
+          psql -h localhost -U postgres -d readiness_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_stock_readiness_fixture.sql
+          psql -h localhost -U postgres -d readiness_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_stock_readiness.sql
+          psql -h localhost -U postgres -d readiness_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_stock_readiness_test.sql
