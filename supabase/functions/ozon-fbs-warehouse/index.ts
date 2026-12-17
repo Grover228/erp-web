@@ -15,14 +15,28 @@ Deno.serve(async req=>{
   const {data:e,error:ee}=await user.from("employees").select("app_role,role").eq("auth_user_id",a.user.id).maybeSingle();
   if(ee||(e?.app_role||e?.role)!=="admin")return reply({error:"admin_required"},403);
   const b=await req.json().catch(()=>null);
-  if(!b||typeof b!=="object"||!["warehouses","stocks","capture_opening","opening_status"].includes(b.action)||Object.keys(b).some(k=>!["action","warehouseId"].includes(k)))return reply({error:"invalid_action"},400);
+  if(!b||typeof b!=="object"||!["warehouses","stocks","capture_opening","opening_status","publication_preview","publication_status"].includes(b.action)||Object.keys(b).some(k=>!["action","warehouseId"].includes(k)))return reply({error:"invalid_action"},400);
   if(["stocks","capture_opening"].includes(b.action)&&(typeof b.warehouseId!=="string"||!/^[1-9][0-9]{0,19}$/.test(b.warehouseId)))return reply({error:"invalid_warehouse_id"},400);
   const client=Deno.env.get("OZON_CLIENT_ID"),key=Deno.env.get("OZON_API_KEY");if(!client||!key)return reply({error:"credentials_missing"},503);
   const deadline=Date.now()+45000;
-  if(b.action==="opening_status"||b.action==="capture_opening"){
+  if(b.action==="publication_preview"||b.action==="publication_status"||b.action==="opening_status"||b.action==="capture_opening"){
    const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
    if(!service)return reply({error:"configuration_missing"},503);
    const admin=createClient(Deno.env.get("SUPABASE_URL")!,service,{auth:{persistSession:false,autoRefreshToken:false}});
+   if(b.action==="publication_status"||b.action==="publication_preview"){
+    stage="publication";
+    if(b.action==="publication_preview"){
+     const {data:base,error:be}=await admin.from("ozon_stock_cutover_baselines").select("snapshot_id").eq("seller_client_id",client).maybeSingle();
+     if(be||!base)throw Error("opening_baseline_missing");
+     const {data:s,error:se}=await admin.from("ozon_opening_stock_snapshots").select("warehouse_id").eq("id",base.snapshot_id).maybeSingle();
+     if(se||!s)throw Error("opening_snapshot_missing");
+     const remote=await readWarehouseStock(call,s.warehouse_id);
+     const {error}=await admin.rpc("ozon_fbs_publish_preview",{p_seller:client,p_remote:remote});
+     if(error)throw Error(/^[a-z0-9_]{1,80}$/.test(error.message)?error.message:"publication_preview_failed");
+    }
+    const {data,error}=await admin.rpc("ozon_fbs_publish_status",{p_seller:client});
+    if(error)throw Error("publication_status_failed");return reply(data);
+   }
    if(b.action==="opening_status"){
     const {data,error}=await admin.from("ozon_opening_stock_snapshots").select("id,created_at,warehouse_id,legacy_end,summary,issues").eq("seller_client_id",client).order("created_at",{ascending:false}).limit(1).maybeSingle();
     if(error)throw Error("opening_snapshot_read_failed");
