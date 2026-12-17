@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {supabase} from "../supabase";
+import OzonPayoutReconciliation from "./OzonPayoutReconciliation";
 type Summary={count:number;net:number;sales:number;commission:number;services:number;bonus?:number;residual:number;missing_commission:number;commission_conflicts:number;unclassified_rows:number;differing_rows:number;fees:{type_id:string;amount:number;count:number}[]};
 type Day={day:string;refreshed_at:string;summary:Summary;ledger_count:number;ledger_net:number|string;ledger_commission:number|string;missing_in_erp:number;changed_in_erp:number;absent_from_api:number};
 type State={status:string;attempt_at:string|null;refreshed_at:string|null;error_summary:string|null};
@@ -71,6 +72,7 @@ export default function OzonFinanceControl(){
  <div>Дни с разницей комиссий: {history.days.filter(d=>d.summary.commission!==Math.round(Number(d.ledger_commission)*100)).length} · проблемные начисления API: {history.days.reduce((n,d)=>n+d.summary.differing_rows+d.summary.unclassified_rows+d.summary.missing_commission+d.summary.commission_conflicts,0)} (сумма признаков)</div>
  </div>}
  </div>
+ <OzonPayoutReconciliation key={month} month={month}/>
  {state?.refreshed_at&&<div>Последний сохранённый пакет: {new Date(state.refreshed_at).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})} МСК</div>}
  {state?.status==="failed"&&<div role="alert" style={{color:"#b91c1c"}}>Последняя попытка: {state.error_summary}. Предыдущие данные сохранены.</div>}
  {error&&<div role="alert" style={{color:"#b91c1c"}}>{error}</div>}
