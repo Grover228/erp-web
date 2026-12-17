@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {cents,accrualId,completedDays,summarizeDay,collectDay,collectWindow,cronToken,historicalWindow} from "./logic.mjs";
+import {cents,accrualId,completedDays,summarizeDay,collectDay,collectWindow,cronToken,historicalWindow,completedMonth,compareFinanceMonth} from "./logic.mjs";
 const m=amount=>({amount:String(amount),currency:"RUB"}),day="2026-12-15";
 const posting=(id,legacy,next,net=363.9)=>({date:day,accrual_id:id,accrued_category:"POSTING",total_amount:m(net),posting:{products:[{commission:{sale_amount:m(609.85),seller_price:m(990),sale_commission:legacy==null?null:m(legacy),commission:next==null?null:m(next)},delivery:{services:[{type_id:32,accrued:m(-160.8)}]}}]}});
 test("integer kopeks, strict RUB and safe identifiers",()=>{
@@ -53,4 +53,19 @@ test("historical windows are seven completed days across month boundaries",()=>{
  const now=new Date("2026-12-17T18:00:00Z");
  assert.deepEqual(historicalWindow("2026-12-03",now),["2026-12-03","2026-12-02","2026-12-01","2026-11-30","2026-11-29","2026-11-28","2026-11-27"]);
  for(const date of ["2026-12-17","2026-02-30","2026-2-01",null,"0000-01-01"])assert.throws(()=>historicalWindow(date,now));
+});
+
+test("completed month covers every day and uses bounded seven-day batches",()=>{
+ const now=new Date("2026-12-17T12:00:00Z"),w=completedMonth("2026-11",now);
+ assert.equal(w.days.length,30);assert.deepEqual(w.batchEnds,["2026-11-30","2026-11-23","2026-11-16","2026-11-09","2026-11-02"]);
+ assert.equal(completedMonth("2024-02",now).days.length,29);
+ for(const m of ["2026-12","2027-01","2026-13","2026-1",null])assert.throws(()=>completedMonth(m,now));
+});
+test("month reconciliation identifies missing days and commission discrepancies without altering totals",()=>{
+ const w=completedMonth("2026-12",new Date("2027-01-03T00:00:00Z"));
+ const raw=posting(11,null,-85.15);
+ const ledger=[{operation_id:"11",operation_date:day+"T00:00:00Z",amount:363.9,sale_commission:0}];
+ const r=compareFinanceMonth(w,[{day,refreshed_at:"2026-12-17T00:00:00Z",raw_accruals:[raw]}],ledger);
+ assert.equal(r.missing_days.length,30);assert.equal(r.days[0].summary.commission,-8515);assert.equal(r.days[0].ledger_commission,0);assert.equal(r.days[0].missing_in_erp,0);assert.equal(r.days[0].changed_in_erp,0);
+ assert.throws(()=>compareFinanceMonth(w,[{day,raw_accruals:[raw]},{day:"2026-12-16",raw_accruals:[{...raw,date:"2026-12-16"}]}],ledger));
 });

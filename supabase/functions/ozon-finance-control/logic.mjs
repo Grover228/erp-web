@@ -108,3 +108,43 @@ export function historicalWindow(endDay,now=new Date()){
  if(!Number.isFinite(end)||new Date(end).toISOString().slice(0,10)!==endDay||endDay>completedDays(now,1)[0]||endDay<"2000-01-07")fail("invalid_backfill_date");
  return Array.from({length:7},(_,i)=>new Date(end-i*86400000).toISOString().slice(0,10));
 }
+
+
+/** A completed calendar month in Moscow, with bounded seven-day API batches. */
+export function completedMonth(month,now=new Date()){
+ if(typeof month!=="string"||!/^\d{4}-\d{2}$/.test(month)||month<"2000-02")fail("invalid_finance_month");
+ const first=Date.parse(month+"-01T00:00:00Z");
+ if(!Number.isFinite(first)||new Date(first).toISOString().slice(0,7)!==month)fail("invalid_finance_month");
+ const end=new Date(first);end.setUTCMonth(end.getUTCMonth()+1);
+ const to=new Date(end.getTime()-86400000).toISOString().slice(0,10);
+ if(to>completedDays(now,1)[0])fail("incomplete_finance_month");
+ const days=[];for(let t=first;t<end.getTime();t+=86400000)days.push(new Date(t).toISOString().slice(0,10));
+ const batchEnds=[];for(let i=days.length-1;i>=0;i-=7)batchEnds.push(days[i]);
+ return {from:days[0],to,until:end.toISOString(),days,batchEnds};
+}
+/** Compare saved API evidence to legacy rows without changing either register. */
+export function compareFinanceMonth(window,snapshots,ledger){
+ const byDay=new Map(),byId=new Map(),apiIds=new Set(),daySet=new Set(window.days);
+ for(const row of ledger){
+  const day=new Date(row.operation_date).toISOString().slice(0,10),id=String(row.operation_id);
+  if(!daySet.has(day)||byId.has(id))fail("invalid_legacy_month_rows");
+  byId.set(id,row);const group=byDay.get(day)||[];group.push(row);byDay.set(day,group);
+ }
+ const seenDays=new Set(),days=[];
+ for(const snap of snapshots){
+  if(!daySet.has(snap.day)||seenDays.has(snap.day))fail("invalid_finance_month_rows");seenDays.add(snap.day);
+  const summary=summarizeDay(snap.day,snap.raw_accruals);
+  const ids=new Set();let missing=0,changed=0;
+  for(const raw of snap.raw_accruals){
+   const id=accrualId(raw.accrual_id);if(apiIds.has(id))fail("duplicate_accrual_across_days");apiIds.add(id);ids.add(id);
+   const row=byId.get(id);
+   if(!row)missing++;
+   else if(cents({currency:"RUB",amount:row.amount})!==cents(raw.total_amount)||new Date(row.operation_date).toISOString().slice(0,10)!==snap.day)changed++;
+  }
+  const group=byDay.get(snap.day)||[];
+  let net=0,commission=0;
+  for(const row of group){net=add(net,cents({currency:"RUB",amount:row.amount}));commission=add(commission,cents({currency:"RUB",amount:row.sale_commission}));}
+  days.push({day:snap.day,refreshed_at:snap.refreshed_at,summary,ledger_count:group.length,ledger_net:net/100,ledger_commission:commission/100,missing_in_erp:missing,changed_in_erp:changed,absent_from_api:group.filter(row=>!ids.has(String(row.operation_id))).length});
+ }
+ return {days:days.sort((a,b)=>b.day.localeCompare(a.day)),missing_days:window.days.filter(d=>!seenDays.has(d)),expected_days:window.days.length,from:window.from,to:window.to};
+}
