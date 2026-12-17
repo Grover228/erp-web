@@ -1,6 +1,6 @@
 export type Pack={id:string;number:string;article:string;name:string;quantity:number};
 export type Route="warehouse"|"pvz_direct"|"pvz_crossdock";
-export type Packing={boxes:{packs:Pack[]}[];current:Pack[];target:2|3;route:Route};
+export type Packing={boxes:{packs:Pack[]}[];current:Pack[];route:Route};
 export function parseBatchCode(raw:string):string;
 export function verifiedBatch(batch:any,order:any,operations:any[]):Pack;
 export function emptyPacking():Packing;
