@@ -14,10 +14,9 @@ export function verifiedBatch(batch,order,operations){
   if(!order?.product?.article||!batch.id||!batch.batch_number)throw Error("Нет артикула или идентификатора пачки");
   return {id:batch.id,number:batch.batch_number,article:order.product.article,name:order.product.name||order.product.article,quantity:qty};
 }
-export function emptyPacking(){return {boxes:[],current:[],target:2,route:"warehouse"}}
+export function emptyPacking(){return {boxes:[],current:[],route:"warehouse"}}
 export function addPack(draft,pack){
   if(draft.boxes.length>=30)throw Error("В тесте не более 30 коробок");
-  if(draft.current.length>=draft.target)throw Error("Закройте текущую коробку");
   if([...draft.current,...draft.boxes.flatMap(x=>x.packs)].some(x=>x.id===pack.id||x.number===pack.number))throw Error("Эта пачка уже отсканирована");
   return {...draft,current:[...draft.current,pack]};
 }
@@ -32,9 +31,9 @@ export function summarizePacking(draft){
   return {test:true,route:draft.route,boxes:draft.boxes.map((b,i)=>({number:i+1,packs:b.packs.map(p=>p.number),items:summarize(b.packs),quantity:b.packs.reduce((s,p)=>s+p.quantity,0)})),items:summarize(packs),quantity:packs.reduce((s,p)=>s+p.quantity,0),packCount:packs.length};
 }
 export function restorePacking(raw){
-  try{const d=JSON.parse(raw);if(![2,3].includes(d.target)||!["warehouse","pvz_direct","pvz_crossdock"].includes(d.route)||!Array.isArray(d.boxes)||!Array.isArray(d.current)||d.boxes.length>30||d.current.length>d.target)return emptyPacking();
-  const boxes=d.boxes;if(boxes.some(b=>!Array.isArray(b.packs)||b.packs.length<1||b.packs.length>3))return emptyPacking();
+  try{const d=JSON.parse(raw);if(!["warehouse","pvz_direct","pvz_crossdock"].includes(d.route)||!Array.isArray(d.boxes)||!Array.isArray(d.current)||d.boxes.length>30||(d.boxes.length===30&&d.current.length>0))return emptyPacking();
+  const boxes=d.boxes;if(boxes.some(b=>!Array.isArray(b.packs)||b.packs.length<1))return emptyPacking();
   const all=[...d.current,...boxes.flatMap(b=>b.packs)];
   if(all.some(p=>!p||typeof p.id!=="string"||typeof p.number!=="string"||typeof p.article!=="string"||typeof p.name!=="string"||!Number.isSafeInteger(p.quantity)||p.quantity<=0)||new Set(all.map(p=>p.id)).size!==all.length||new Set(all.map(p=>p.number)).size!==all.length)return emptyPacking();
-  return d;}catch{return emptyPacking()}
+  return {boxes:d.boxes,current:d.current,route:d.route};}catch{return emptyPacking()}
 }
