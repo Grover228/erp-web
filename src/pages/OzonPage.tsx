@@ -3,10 +3,150 @@ import { supabase } from "../supabase";
 import OzonFbsOrders from "./OzonFbsOrders";
 import OzonOrderSync from "./OzonOrderSync";
 import OzonAudit from "./OzonAudit";
+import OzonApiDiagnostics from "./OzonApiDiagnostics";
+import OzonStockHistory from "./OzonStockHistory";
+import OzonFinanceControl from "./OzonFinanceControl";
+import OzonLocality from "./OzonLocality";
 import OzonCatalogPilot from "./OzonCatalogPilot";
 import OzonAutoAddOptOut from "./OzonAutoAddOptOut";
 
-type Tab = "audit" | "overview" | "settlements" | "analytics" | "stocks" | "matching" | "promotions" | "card-import" | "fbo" | "fbs" | "transfer";
+const ozonSections = [
+  {
+    "id": "overview",
+    "label": "Обзор",
+    "tabs": [
+      {
+        "id": "overview",
+        "label": "Главная",
+        "description": "Основные показатели продаж и остатков"
+      }
+    ]
+  },
+  {
+    "id": "orders",
+    "label": "Заказы",
+    "tabs": [
+      {
+        "id": "fbs",
+        "label": "Заказы FBS",
+        "description": "Сборка и отгрузка"
+      },
+      {
+        "id": "order-sync",
+        "label": "Синхронизация",
+        "description": "Статусы и история FBS и FBO"
+      }
+    ]
+  },
+  {
+    "id": "products",
+    "label": "Товары",
+    "tabs": [
+      {
+        "id": "card-import",
+        "label": "Карточки товаров",
+        "description": "Каталог и импорт карточек"
+      },
+      {
+        "id": "matching",
+        "label": "Сопоставление",
+        "description": "Связь товаров Ozon и ERP"
+      },
+      {
+        "id": "promotions",
+        "label": "Акции",
+        "description": "Акции и автодобавление"
+      }
+    ]
+  },
+  {
+    "id": "warehouse",
+    "label": "Склад и логистика",
+    "tabs": [
+      {
+        "id": "stocks",
+        "label": "Остатки",
+        "description": "Текущие остатки FBO и FBS"
+      },
+      {
+        "id": "stock-history",
+        "label": "История FBO",
+        "description": "Снимки остатков по складам"
+      },
+      {
+        "id": "fbo",
+        "label": "Поставки FBO",
+        "description": "Подготовка и сопровождение поставок"
+      }
+    ]
+  },
+  {
+    "id": "analytics",
+    "label": "Аналитика",
+    "tabs": [
+      {
+        "id": "analytics",
+        "label": "Продажи и прибыль",
+        "description": "Выручка, расходы и прибыль по товарам"
+      },
+      {
+        "id": "locality",
+        "label": "Локальность и оборачиваемость",
+        "description": "География продаж и оборачиваемость"
+      }
+    ]
+  },
+  {
+    "id": "finance",
+    "label": "Финансы",
+    "tabs": [
+      {
+        "id": "settlements",
+        "label": "Выплаты",
+        "description": "Баланс и расчётные периоды"
+      },
+      {
+        "id": "finance-control",
+        "label": "Контроль начислений",
+        "description": "Сверка начислений и бонусов"
+      },
+      {
+        "id": "audit",
+        "label": "Аудит расходов",
+        "description": "Расшифровка расходов по артикулам"
+      }
+    ]
+  },
+  {
+    "id": "service",
+    "label": "Обслуживание",
+    "tabs": [
+      {
+        "id": "diagnostics",
+        "label": "Диагностика API",
+        "description": "Подключение и проверка методов"
+      },
+      {
+        "id": "legacy-report",
+        "label": "Отчёт для ERP",
+        "description": "Действующая схема учёта до перехода"
+      },
+      {
+        "id": "transfer",
+        "label": "Перенос (тест)",
+        "description": "Подготовка без записи данных"
+      }
+    ]
+  }
+] as const;
+
+type Tab = (typeof ozonSections)[number]["tabs"][number]["id"];
+type OzonNavPage = { id: Tab; label: string; description: string };
+const allOzonTabs: readonly OzonNavPage[] = ozonSections.flatMap<OzonNavPage>(section => [...section.tabs]);
+function initialOzonTab(): Tab {
+  const requested = new URL(window.location.href).searchParams.get("ozon_tab");
+  return allOzonTabs.find(tab => tab.id === requested)?.id ?? "overview";
+}
 
 type Operation = {
   id: string;
@@ -316,7 +456,7 @@ function DonutExpenseChart({ rows }: { rows: FeeBreakdown[] }) {
 
 export default function OzonPage() {
   const today = new Date();
-  const [activeTab, setActiveTab] = useState<Tab>(()=>new URL(window.location.href).searchParams.get("ozon_tab")==="fbs"?"fbs":"overview");
+  const [activeTab, setActiveTab] = useState<Tab>(initialOzonTab);
   useEffect(()=>{const url=new URL(window.location.href);if(url.searchParams.has("ozon_tab")){url.searchParams.delete("ozon_tab");window.history.replaceState(null,"",url.toString());}},[]);
   const [from, setFrom] = useState(dateInput(new Date(today.getFullYear(), today.getMonth(), 1)));
   const [to, setTo] = useState(dateInput(today));
@@ -360,7 +500,6 @@ export default function OzonPage() {
   const [error, setError] = useState("");
   const [stocksError, setStocksError] = useState("");
   const [message, setMessage] = useState("");
-  const [instructionOpen, setInstructionOpen] = useState(false);
   const [transferDraft, setTransferDraft] = useState<Record<string, number>>({});
   const [fboClusters, setFboClusters] = useState<FboCluster[]>([]);
   const [fboClusterId, setFboClusterId] = useState("");
@@ -1887,19 +2026,8 @@ export default function OzonPage() {
     }
   }
 
-  const tabs: Array<{ id: Tab; label: string; icon: string }> = [
-    { id: "overview", label: "Обзор", icon: "🏠" },
-    { id: "analytics", label: "Аналитика", icon: "📊" },
-    { id: "audit", label: "Аудит", icon: "🔎" },
-    { id: "settlements", label: "Выплаты Ozon", icon: "₽" },
-    { id: "stocks", label: "Остатки", icon: "📦" },
-    { id: "matching", label: "Сопоставление", icon: "🔗" },
-    { id: "card-import", label: "Карточки товаров", icon: "📋" },
-    { id: "promotions", label: "Акции", icon: "🏷️" },
-    { id: "fbo", label: "Поставки FBO", icon: "🚚" },
-    { id: "fbs", label: "Заказы FBS", icon: "📦" },
-    { id: "transfer", label: "Перенос (тест)", icon: "🧪" },
-  ];
+  const activeSection = ozonSections.find(section => section.tabs.some(tab => tab.id === activeTab)) ?? ozonSections[0];
+  const activePage = allOzonTabs.find(tab => tab.id === activeTab) ?? allOzonTabs[0];
 
   function Settlements() {
     const [data, setData] = useState<any>(null);
@@ -1987,7 +2115,7 @@ export default function OzonPage() {
     </section>;
   }
 
-  function PeriodControls() {
+  function PeriodControls({ legacy = false, datesOnly = false }: { legacy?: boolean; datesOnly?: boolean }) {
     return (
       <section style={{ ...panelStyle, padding: 18 }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "end", justifyContent: "space-between" }}>
@@ -2001,21 +2129,21 @@ export default function OzonPage() {
               <input type="date" value={to} min={from} max={dateInput(today)} onChange={(event) => setTo(event.target.value)} style={inputStyle} />
             </label>
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          {!datesOnly && <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             <button disabled={syncing || !from || !to} onClick={syncOzon}
               style={{ border: 0, background: syncing ? "#94a3b8" : "#0f172a", color: "#fff", borderRadius: 11, padding: "11px 17px", fontWeight: 800, cursor: syncing ? "wait" : "pointer" }}>
               {syncing ? "Загружаю…" : "Загрузить данные Ozon"}
             </button>
-            <button disabled={reportCreating || syncing || loading || !from || !to} onClick={createErpReport}
+            {legacy && <button disabled={reportCreating || syncing || loading || !from || !to} onClick={createErpReport}
               style={{ border: 0, background: reportCreating ? "#94a3b8" : "#005bff", color: "#fff", borderRadius: 11, padding: "11px 17px", fontWeight: 850, cursor: reportCreating ? "wait" : "pointer" }}>
               {reportCreating ? "Формирую…" : "Сформировать отчёт для ERP"}
-            </button>
-          </div>
+            </button>}
+          </div>}
         </div>
         {error && <div style={{ marginTop: 14, color: "#b91c1c", background: "#fef2f2", padding: 12, borderRadius: 10 }}>{error}</div>}
-        <div style={{ marginTop: 12, color: "#64748b", fontSize: 12 }}>
+        {legacy && <div style={{ marginTop: 12, color: "#64748b", fontSize: 12 }}>
           Сначала загрузите данные Ozon за выбранный период и проверьте цифры. «Сформировать отчёт для ERP» создаёт заказ, отгрузку и списание по текущей складской схеме. Пересекающийся период повторно провести нельзя.
-        </div>
+        </div>}
         {message && <div style={{ marginTop: 14, color: "#166534", background: "#f0fdf4", padding: 12, borderRadius: 10 }}>{message}</div>}
       </section>
     );
@@ -2036,7 +2164,7 @@ export default function OzonPage() {
           <SummaryCard title="Неподключенные товары" value={String(summary.unmatched)} color={summary.unmatched ? "#c2410c" : "#15803d"} />
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(420px,1fr))", gap: 14 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,420px),1fr))", gap: 14 }}>
           <section style={{ ...panelStyle, overflow: "hidden" }}>
             <div style={{ padding: 18, display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
               <div><div style={{ fontWeight: 850, fontSize: 18 }}>Аналитика товаров</div><div style={{ color: "#64748b", fontSize: 13, marginTop: 4 }}>Бестселлеры, комиссии и прибыль.</div></div>
@@ -2068,9 +2196,11 @@ export default function OzonPage() {
           </section>
         </div>
 
-        <section style={{ border: "1px solid #ddd6fe", background: "linear-gradient(90deg,#f5f3ff,#faf5ff)", borderRadius: 16, padding: 16, display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-          <div><div style={{ color: "#5b21b6", fontWeight: 850 }}>⇄ Тестовый экран переноса товаров</div><div style={{ color: "#7c3aed", fontSize: 13, marginTop: 4 }}>Без записи в склад и без изменений в Ozon.</div></div>
-          <button onClick={() => setActiveTab("transfer")} style={{ border: 0, background: "#6d28d9", color: "#fff", borderRadius: 10, padding: "10px 14px", fontWeight: 800, cursor: "pointer" }}>Открыть «Перенос (тест)» →</button>
+        <section style={{ ...panelStyle, padding: 16, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+          <b style={{ color: "#334155", marginRight: 6 }}>Быстрый доступ</b>
+          {(["fbs", "fbo", "settlements", "finance-control"] as const).map(id => (
+            <button key={id} type="button" onClick={() => setActiveTab(id)} style={{ border: "1px solid #cbd5e1", borderRadius: 10, background: "#fff", color: "#005bff", padding: "10px 12px", fontWeight: 750, cursor: "pointer" }}>{allOzonTabs.find(tab => tab.id === id)?.label}</button>
+          ))}
         </section>
       </>
     );
@@ -3594,7 +3724,7 @@ export default function OzonPage() {
   }
 
   return (
-    <div style={{ padding: 24, display: "grid", gap: 18, background: "#f6f9ff", minHeight: "100%" }}>
+    <div style={{ padding: "clamp(8px, 2vw, 24px)", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16, background: "#f6f9ff", minHeight: "100%" }}>
       <header style={{ ...panelStyle, padding: 20 }}>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
           <div>
@@ -3604,29 +3734,26 @@ export default function OzonPage() {
             </div>
             <div style={{ color: "#64748b", marginTop: 4 }}>Управление продажами, остатками и товарами на маркетплейсе Ozon.</div>
           </div>
-          <button onClick={() => setInstructionOpen((value) => !value)} style={{ border: "1px solid #cbd5e1", background: "#fff", color: "#334155", borderRadius: 10, padding: "9px 12px", fontWeight: 800, cursor: "pointer" }}>{instructionOpen ? "Скрыть подключение" : "Подключение API"}</button>
         </div>
 
-        <nav aria-label="Разделы Ozon" style={{ display: "grid", gap: 10, marginTop: 18 }}>
-          {([
-            { title: "Финансы", ids: ["overview", "analytics", "audit", "settlements"] },
-            { title: "Товары", ids: ["stocks", "matching", "promotions", "card-import"] },
-            { title: "Логистика", ids: ["fbo", "fbs", "transfer"] },
-          ] as const).map(group => (
-            <div key={group.title} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-              <span style={{ width: 85, color: "#64748b", fontSize: 12, fontWeight: 800 }}>{group.title}</span>
-              {tabs.filter(tab => (group.ids as readonly string[]).includes(tab.id)).map(tab => (
-                <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} aria-current={activeTab === tab.id ? "page" : undefined}
-                  style={{ border: activeTab === tab.id ? "1px solid #93c5fd" : "1px solid #e2e8f0", borderRadius: 10, background: activeTab === tab.id ? "#eff6ff" : "#fff", color: activeTab === tab.id ? "#005bff" : "#475569", padding: "9px 12px", fontWeight: 750, cursor: "pointer", whiteSpace: "nowrap" }}>
-                  {tab.icon} {tab.label}
-                </button>
-              ))}
-            </div>
-          ))}
+        <nav aria-label="Разделы Ozon" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 18 }}>
+          {ozonSections.map(section => {
+            const selected = section.id === activeSection.id;
+            return <button key={section.id} type="button" onClick={() => { if (!selected) setActiveTab(section.tabs[0].id); }}
+              aria-current={selected ? "true" : undefined}
+              style={{ border: selected ? "1px solid #005bff" : "1px solid #e2e8f0", borderRadius: 10, background: selected ? "#005bff" : "#fff", color: selected ? "#fff" : "#334155", padding: "10px 12px", minHeight: 44, fontWeight: 750, cursor: "pointer" }}>
+              {section.label}
+            </button>;
+          })}
         </nav>
+        {activeSection.tabs.length > 1 && <nav aria-label={`Подразделы: ${activeSection.label}`} style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 12, paddingTop: 12, borderTop: "1px solid #e2e8f0" }}>
+          {activeSection.tabs.map(tab => <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} aria-current={activeTab === tab.id ? "page" : undefined}
+            style={{ border: activeTab === tab.id ? "1px solid #93c5fd" : "1px solid #e2e8f0", borderRadius: 10, background: activeTab === tab.id ? "#eff6ff" : "#fff", color: activeTab === tab.id ? "#005bff" : "#475569", padding: "10px 12px", minHeight: 44, fontWeight: 750, cursor: "pointer" }}>{tab.label}</button>)}
+        </nav>}
       </header>
 
-      {instructionOpen && (
+      <div style={{ padding: "0 4px" }}><h2 style={{ margin: 0, fontSize: 22, color: "#0f172a" }}>{activePage.label}</h2><div style={{ fontSize: 13, color: "#64748b", marginTop: 4 }}>{activePage.description}</div></div>
+      {activeTab === "diagnostics" && (
         <section style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 18, padding: 18, color: "#172554" }}>
           <b>Seller API подключён.</b> Client ID и API Key хранятся в секретах Supabase. Повторная синхронизация финансовых операций безопасна и обновляет существующие записи по идентификаторам Ozon.
         </section>
@@ -3634,14 +3761,20 @@ export default function OzonPage() {
 
       {activeTab === "overview" && <Overview />}
       {activeTab === "analytics" && <Analytics />}
-      {activeTab === "audit" && <OzonAudit from={from} to={to} />}
+      {activeTab === "audit" && <><PeriodControls datesOnly /><OzonAudit key={from + ":" + to} from={from} to={to} /></>}
+      {activeTab === "diagnostics" && <><PeriodControls datesOnly /><OzonApiDiagnostics key={from + ":" + to} from={from} to={to} /></>}
+      {activeTab === "finance-control" && <OzonFinanceControl />}
+      {activeTab === "locality" && <OzonLocality />}
+      {activeTab === "stock-history" && <OzonStockHistory />}
+      {activeTab === "legacy-report" && <PeriodControls legacy />}
       {activeTab === "settlements" && <Settlements />}
       {activeTab === "stocks" && <Stocks />}
       {activeTab === "matching" && <Matching />}
       {activeTab === "promotions" && <Promotions />}
       {activeTab === "card-import" && <OzonCatalogPilot />}
       {activeTab === "fbo" && <FboSupply />}
-      {activeTab === "fbs" && <><OzonOrderSync/><OzonFbsOrders /></>}
+      {activeTab === "fbs" && <OzonFbsOrders />}
+      {activeTab === "order-sync" && <OzonOrderSync />}
       {activeTab === "transfer" && <TransferTest />}
     </div>
   );
