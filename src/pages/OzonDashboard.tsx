@@ -1,0 +1,43 @@
+import {useCallback,useEffect,useRef,useState} from "react";
+import {supabase} from "../supabase";
+import {financeTotals,freshness} from "./ozonWorkspace.mjs";
+const SOURCES=[["orders","ozon-order-sync"],["stock","ozon-stock-history"],["finance","ozon-finance-control"],["locality","ozon-locality"]] as const;
+type Source=typeof SOURCES[number][0];
+type Entry={data:any;error:string|null};
+type Entries=Partial<Record<Source,Entry>>;
+const n=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)?new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(v):"—";
+const rub=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)?new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:2}).format(v):"—";
+const date=(v:string|null|undefined)=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString("ru-RU",{timeZone:"Europe/Moscow",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})+" МСК":"Нет загрузки";
+function Metric({label,value,hint}:{label:string;value:string;hint?:string}){return <div className="oz-metric"><div className="oz-muted">{label}</div><div className="oz-value">{value}</div>{hint&&<div className="oz-muted">{hint}</div>}</div>}
+export default function OzonDashboard({onNavigate}:{onNavigate:(id:string)=>void}){
+ const [entries,setEntries]=useState<Entries>({}),[busy,setBusy]=useState(false),[checked,setChecked]=useState<string|null>(null);
+ const lock=useRef(false);
+ const load=useCallback(async()=>{if(lock.current)return;lock.current=true;setBusy(true);
+  try{const results=await Promise.all(SOURCES.map(async([id,fn])=>{try{const {data,error}=await supabase.functions.invoke(fn,{body:{action:"status"}});if(error||!data||data.error)throw Error("Статус недоступен");return [id,{data,error:null}] as const}catch{return [id,{data:null,error:"Не удалось получить статус"}] as const}}));
+   setEntries(prev=>{const next={...prev};for(const [id,v] of results)next[id]=v.error?{data:prev[id]?.data??null,error:v.error}:v;return next});setChecked(new Date().toISOString());
+  }finally{lock.current=false;setBusy(false)}
+ },[]);
+ useEffect(()=>{void load();const timer=setInterval(()=>{if(document.visibilityState==="visible")void load()},60000);return()=>clearInterval(timer)},[load]);
+ const o=entries.orders?.data,s=entries.stock?.data,f=entries.finance?.data,l=entries.locality?.data;
+ const orders=Array.isArray(o?.states)?o.states:[],fbs=orders.find((x:any)=>x.scheme==="FBS"),fbo=orders.find((x:any)=>x.scheme==="FBO");
+ const current=s?.current,summary=current?.summary,days=Array.isArray(f?.days)?f.days:[],totals=financeTotals(days),local=l?.latest?.payload;
+ const period=days.length?days[days.length-1].day+" — "+days[0].day:"Последние 7 завершённых дней";
+ const issues=[...Object.entries(entries).filter(([,v])=>v?.error).map(([k])=>({orders:"Заказы",stock:"Остатки",finance:"Финансы",locality:"Локальность"}[k]||k)+": статус недоступен")];
+ const statusRows=[{label:"Заказы FBS",at:fbs?.refreshed_at,status:fbs?.status,minutes:20,tab:"orders",source:"orders"},{label:"Заказы FBO",at:fbo?.refreshed_at,status:fbo?.status,minutes:20,tab:"orders",source:"orders"},{label:"Текущие остатки",at:current?.refreshed_at,status:current?.attempt_status,minutes:45,tab:"current",source:"stock"},{label:"Финансовая сверка",at:f?.state?.refreshed_at,status:f?.state?.status,minutes:150,tab:"finance-control",source:"finance"},{label:"История FBO",at:s?.latestCompleted?.finished_at,status:s?.latestAttempt?.status,minutes:1560,tab:"current",source:"stock"},{label:"Локальность",at:l?.latest?.refreshed_at,status:l?.state?.status,minutes:1560,tab:"locality",source:"locality"}];
+ const nav=(id:string,label:string)=><button type="button" className="oz-link" onClick={()=>onNavigate(id)}>{label}</button>;
+ return <div className="oz-dash">
+ <div className="oz-split"><div><h2 style={{margin:0,fontSize:20}}>Рабочий стол</h2><div className="oz-muted">Сохранённые серверные данные · {checked?date(checked):"получение статуса"}</div></div><button type="button" className="oz-link" disabled={busy} onClick={()=>void load()}>{busy?"Проверяем…":"Обновить экран"}</button></div>
+ <div className="oz-note"><b>Параллельный учёт до перехода.</b> Показатели API не проводят складские движения и не заменяют действующие отчёты ERP. Начисления Ozon не равны чистой прибыли или деньгам в банке.</div>
+ {issues.length>0&&<div className="oz-note" role="status">{issues.join(" · ")}. Последние полученные данные сохранены.</div>}
+ <section className="oz-panel"><div className="oz-split"><div><h2>Финансы</h2><div className="oz-muted">{period}</div></div>{nav("finance-control","Сверка начислений")}</div>
+ <div className="oz-metrics"><Metric label="После удержаний Ozon" value={rub(totals?totals.net/100:null)}/><Metric label="Начисления за товары" value={rub(totals?totals.sales/100:null)}/><Metric label="Комиссии" value={rub(totals?totals.commission/100:null)}/><Metric label="Услуги" value={rub(totals?totals.services/100:null)}/><Metric label="Отдельные бонусы" value={rub(totals?.bonus==null?null:totals.bonus/100)}/><Metric label="Необъяснённая разница" value={rub(totals?totals.residual/100:null)}/></div>
+ <div className="oz-split" style={{marginTop:12}}><span className="oz-muted">Не в старом ERP: {n(totals?.missing)} · изменены: {n(totals?.changed)} · отсутствуют в API: {n(totals?.absent)}</span>{nav("analytics","Прибыльность по товарам")}{nav("settlements","Выплаты")}</div></section>
+ <div className="oz-dash-grid"><section className="oz-panel"><div className="oz-split"><h2>Заказы за 30 дней</h2>{nav("orders","Все заказы")}</div><div className="oz-metrics"><Metric label="FBS · отправления" value={n(fbs?.order_count)}/><Metric label="FBO · отправления" value={n(fbo?.order_count)}/></div><div className="oz-muted" style={{margin:"10px 0"}}>Включая доставленные и отменённые. Для сборки и печати откройте рабочую очередь.</div>{nav("fbs","Собрать FBS")}</section>
+ <section className="oz-panel"><div className="oz-split"><h2>Остатки FBO</h2>{nav("current","Остатки по SKU")}</div><div className="oz-metrics"><Metric label="Доступно, шт." value={n(summary?.available)}/><Metric label="SKU в ответе" value={n(summary?.returned_skus)} hint={summary?"из "+summary.requested_skus:""}/></div><div className="oz-muted" style={{margin:"10px 0"}}>Включая ПВЗ; отсутствующие SKU не считаются нулевыми. {date(current?.refreshed_at)}</div>{nav("stocks","Склады FBO/FBS")}</section></div>
+ <div className="oz-dash-grid"><section className="oz-panel"><div className="oz-split"><h2>Локальность продаж</h2>{nav("locality","По кластерам")}</div><div className="oz-muted">{local?local.period.from+" — "+local.period.to:"Нет снимка"}</div>
+ <div className="oz-value">{local?.total?.local_data?.index==null?"—":n(local.total.local_data.index)+"%"}</div><div className="oz-bar"><span style={{width:Math.max(0,Math.min(100,local?.total?.local_data?.index??0))+"%"}}/></div>
+ <div className="oz-metrics"><Metric label="Локально / всего" value={n(local?.total?.local_data?.local_quantity)+" / "+n(local?.total?.local_data?.total_quantity)}/><Metric label="Переплата" value={rub(local?.total?.overpayment?.total)}/></div><div className="oz-muted" style={{marginTop:10}}>Данные Ozon за скользящий 30-дневный период. Не суммируются между снимками.</div></section>
+ <section className="oz-panel"><h2>Товары с наибольшим остатком</h2><div className="oz-muted">По текущему снимку, не рейтинг прибыльности</div><div className="oz-list">{Array.isArray(summary?.products)?summary.products.slice(0,5).map((p:any)=><div className="oz-status-row" key={p.sku}><span style={{overflowWrap:"anywhere",fontSize:13}}>{p.article||p.name||p.sku}</span><b>{n(p.available)}{p.unknown?" + ?":""}</b></div>):<p className="oz-muted">Нет данных</p>}</div>{nav("locality","Спрос и оборачиваемость")}</section></div>
+ <section className="oz-panel"><h2>Состояние синхронизации</h2><div className="oz-muted">По последней успешной записи, не по одному факту запуска задания</div><div className="oz-list">{statusRows.map(x=>{const age=freshness(x.at,x.minutes),failed=x.status==="failed",unavailable=entries[x.source as Source]?.error,ok=age==="fresh"&&!failed&&!unavailable&&x.status!=="running";const label=unavailable?"Статус недоступен":failed?"Ошибка":x.status==="running"?"Обновляется":age==="missing"?"Нет данных":age==="stale"?"Устарело":"Актуально";return <div className="oz-status-row" key={x.label}><div><b style={{fontSize:13}}>{x.label}</b><div className="oz-muted">{date(x.at)}</div></div><span className="oz-status" style={{color:ok?"#15803d":"#a16207"}}>{label}</span>{nav(x.tab,"Открыть")}</div>})}</div></section>
+ </div>;
+}

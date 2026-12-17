@@ -43,7 +43,7 @@ export default function OzonStockHistory(){
     {attempt&&<div>Последняя попытка: {attempt.snapshot_day} — <b>{statusNames[attempt.status]||attempt.status}</b> · пакеты {attempt.completed_batches}/{attempt.expected_batches}{attempt.error_summary?" · "+attempt.error_summary:""}</div>}
     <div style={{borderTop:"1px solid #e2e8f0",paddingTop:10}}>
       <strong>Текущие остатки FBO</strong>
-      <p style={{color:"#64748b",fontSize:12}}>Ручное обновление и подготовка серверного сбора каждые 30 минут. Последние успешные данные сохраняются при сбое.</p>
+      <p style={{color:"#64748b",fontSize:12}}>Серверный сбор каждые 30 минут. Ручное обновление доступно для проверки. Последние успешные данные сохраняются при сбое.</p>
       <button type="button" disabled={busy} onClick={()=>void request("refresh")} style={{...style,background:"#005bff",color:"#fff",marginBottom:8}}>{busy?"Выполняется…":"Обновить текущие остатки"}</button>
       {current?.attempt_status==="failed"&&<p role="status" style={{color:"#b91c1c"}}>Последняя попытка не удалась: {current.error_summary||"ошибка"}. Показаны предыдущие данные.</p>}
       {current?.attempt_status==="running"&&<p>Выполняется обновление.</p>}

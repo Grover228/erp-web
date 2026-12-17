@@ -1,0 +1,31 @@
+.oz-workspace{padding:clamp(10px,2vw,24px);display:grid;gap:14px;background:#f6f9ff;min-height:100%;min-width:0;color:#0f172a}
+.oz-workspace *{box-sizing:border-box}
+.oz-head,.oz-panel{background:#fff;border:1px solid #dce5f0;border-radius:16px;padding:clamp(12px,2vw,20px);min-width:0}
+.oz-headline{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.oz-head h1{font-size:25px;letter-spacing:-.7px;margin:0}
+.oz-muted{color:#64748b;font-size:13px;line-height:1.5}
+.oz-nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-top:16px}
+.oz-nav button,.oz-subnav button,.oz-link{font:inherit;cursor:pointer;border:1px solid #dce5f0;border-radius:10px;background:white;color:#334155;padding:10px 8px;font-size:13px;font-weight:650;min-width:0;overflow-wrap:anywhere}
+.oz-nav button[aria-current],.oz-subnav button[aria-current]{background:#005bff;color:white;border-color:#005bff}
+.oz-subnav{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.oz-subnav button{padding:9px 12px}
+.oz-subnav button[aria-current]{background:#edf4ff;border-color:#a9c7ff;color:#005bff}
+.oz-content{min-width:0;display:grid;gap:14px}
+.oz-content>section,.oz-content>div{min-width:0;max-width:100%}
+.oz-legacy{min-width:0;overflow-x:auto;display:grid;gap:14px}
+.oz-dash{display:grid;gap:14px;min-width:0}
+.oz-panel h2{font-size:17px;margin:0 0 8px}
+.oz-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:9px;margin:14px 0 0}
+.oz-metric{border:1px solid #e2e8f0;border-radius:12px;padding:12px;min-width:0;background:#f8fafc}
+.oz-value{font-size:clamp(20px,3vw,27px);font-weight:800;letter-spacing:-.7px;overflow-wrap:anywhere;margin-top:5px;font-variant-numeric:tabular-nums}
+.oz-dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px}
+.oz-link{color:#005bff;background:#eff6ff;border-color:#d8e6ff}
+.oz-status-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid #edf2f7;flex-wrap:wrap}
+.oz-status{font-size:12px;font-weight:700;white-space:nowrap}
+.oz-list{display:grid;gap:0;margin-top:8px}
+.oz-split{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.oz-note{background:#fff9ef;border:1px solid #f5dfb9;color:#854d0e;border-radius:12px;padding:12px;font-size:13px;line-height:1.5}
+.oz-bar{height:7px;border-radius:8px;background:#e2e8f0;overflow:hidden;margin:12px 0}
+.oz-bar>span{display:block;height:100%;background:#005bff}
+.oz-workspace button:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+@media(max-width:640px){.oz-nav{grid-template-columns:repeat(3,minmax(0,1fr))}.oz-head h1{font-size:23px}.oz-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.oz-subnav button{flex:1 1 auto}.oz-legacy [style*="minmax(420px"],.oz-legacy [style*="minmax(360px"]{grid-template-columns:minmax(0,1fr)!important}}
