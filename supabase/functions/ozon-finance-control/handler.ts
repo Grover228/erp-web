@@ -1,5 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.104.0";
-import {collectWindow,completedDays,cronToken} from "./logic.mjs";
+import {collectWindow,completedDays,cronToken,historicalWindow} from "./logic.mjs";
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"};
 const reply=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers});
 export async function handle(req:Request,scheduled=false){
@@ -11,7 +11,14 @@ export async function handle(req:Request,scheduled=false){
   if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
   const body=await req.json().catch(()=>null);
-  if(!body||Object.keys(body).length!==1||!["status","sync"].includes(body.action))return reply({error:"invalid_action"},400);
+  if(!body||!["status","sync","backfill"].includes(body.action))return reply({error:"invalid_action"},400);
+  const backfill=body.action==="backfill";
+  if(Object.keys(body).length!==(backfill?2:1))return reply({error:"invalid_action"},400);
+  let historicalDays:string[]|null=null;
+  if(backfill){
+   if(scheduled)return reply({error:"invalid_action"},400);
+   try{historicalDays=historicalWindow(body.end_day);}catch{return reply({error:"invalid_backfill_date"},400);} 
+  }
   if(scheduled){
    const candidate=cronToken(req.headers.get("Authorization"));
    if(!candidate)return reply({error:"authentication_required"},401);
@@ -55,7 +62,7 @@ export async function handle(req:Request,scheduled=false){
    }
    throw Error("ozon_request_failed");
   }
-  const snapshots=await collectWindow(request,completedDays(now));
+  const snapshots=await collectWindow(request,historicalDays??completedDays(now));
   if(Date.now()+1000>=deadline)throw Error("finance_deadline");
   const {data,error}=await db.rpc("ozon_finance_control_publish",{p_seller:seller,p_lease:token,p_days:snapshots});
   if(error||data!==7)throw Error("finance_publish_failed");

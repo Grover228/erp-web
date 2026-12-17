@@ -6,12 +6,15 @@ type State={status:string;attempt_at:string|null;refreshed_at:string|null;error_
 const rub=(cents:number)=>new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB"}).format(cents/100);
 export default function OzonFinanceControl(){
  const [state,setState]=useState<State|null>(null),[days,setDays]=useState<Day[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[details,setDetails]=useState(false);
+ const [endDay,setEndDay]=useState("");
+ const [batchMessage,setBatchMessage]=useState("");
  const lock=useRef(false);
- const load=useCallback(async(sync=false)=>{
-  if(lock.current)return;lock.current=true;if(sync){setBusy(true);setError("");}
+ const load=useCallback(async(sync=false,historicalEnd?:string)=>{
+  if(lock.current)return;lock.current=true;if(sync){setBusy(true);setError("");setBatchMessage("");}
   try{
-   if(sync){const r=await supabase.functions.invoke("ozon-finance-control",{body:{action:"sync"}});
+   if(sync){const r=await supabase.functions.invoke("ozon-finance-control",{body:historicalEnd?{action:"backfill",end_day:historicalEnd}:{action:"sync"}});
     if(r.error){const detail=await (r.error as {context?:Response}).context?.json().catch(()=>null);setError(String(detail?.error||r.error.message));}
+    else if(historicalEnd)setBatchMessage(r.data?.outcome==="completed"?`Исторический пакет до ${historicalEnd} сохранён. Сводка ниже показывает текущие контрольные дни.`:"Пакет не подтверждён: "+String(r.data?.outcome??"неизвестный статус"));
    }
    const {data,error}=await supabase.functions.invoke("ozon-finance-control",{body:{action:"status"}});
    if(error||!Array.isArray(data?.days))throw Error("Не удалось получить финансовую сверку");
@@ -25,7 +28,9 @@ export default function OzonFinanceControl(){
  <strong>Контроль финансов Ozon · последние 7 завершённых дней</strong>
  <div style={{fontSize:13,color:"#64748b"}}>Независимый регистр начислений API. Сверяется с действующим учётом по идентификаторам, не изменяет себестоимость, остатки и финансовые операции ERP. Сумма начислений не равна прибыли или поступлению в банк.</div>
  <button type="button" disabled={busy} onClick={()=>void load(true)} style={{border:0,borderRadius:10,padding:12,background:"#005bff",color:"#fff",fontWeight:700}}>{busy?"Загрузка…":"Обновить финансовую сверку"}</button>
- {state?.refreshed_at&&<div>Обновлено: {new Date(state.refreshed_at).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})} МСК</div>}
+ <div style={{display:"flex",flexWrap:"wrap",gap:8,alignItems:"center"}}><label>История: дата окончания 7-дневного периода <input type="date" value={endDay} onChange={e=>setEndDay(e.target.value)} disabled={busy}/></label><button type="button" disabled={busy||!endDay} onClick={()=>void load(true,endDay)}>Загрузить историю</button></div>
+ {batchMessage&&<div role="status">{batchMessage}</div>}
+ {state?.refreshed_at&&<div>Последний сохранённый пакет: {new Date(state.refreshed_at).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})} МСК</div>}
  {state?.status==="failed"&&<div role="alert" style={{color:"#b91c1c"}}>Последняя попытка: {state.error_summary}. Предыдущие данные сохранены.</div>}
  {error&&<div role="alert" style={{color:"#b91c1c"}}>{error}</div>}
  {days.length>0?<><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:10}}>

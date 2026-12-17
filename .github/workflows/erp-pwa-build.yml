@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - "src/**"
+      - "supabase/functions/**"
+      - "supabase/sql/**"
       - "public/**"
       - "package.json"
       - "package-lock.json"
@@ -16,6 +18,8 @@ on:
       - main
     paths:
       - "src/**"
+      - "supabase/functions/**"
+      - "supabase/sql/**"
       - "public/**"
       - "package.json"
       - "package-lock.json"

@@ -662,6 +662,10 @@ export default function FinancePage() {
   );
 
   const periodNet = periodIncome - periodExpense;
+  const openingFunding = periodTransactions
+    .filter((item) => item.type === "income" && item.description?.trim() === "Начальный остаток")
+    .reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  const receiptsExcludingOpening = periodIncome - openingFunding;
 
   const chartData = useMemo(() => {
     const endKey = periodRange.end.getTime();
@@ -770,18 +774,22 @@ export default function FinancePage() {
 
           <div style={summaryPillsStyle}>
             <div style={summaryPillStyle("#ecfdf5", "#047857")}>
-              <span>Поступления</span>
-              <strong>+ {toMoney(periodIncome)}</strong>
+              <span>Поступления без начальных остатков</span>
+              <strong>+ {toMoney(receiptsExcludingOpening)}</strong>
             </div>
             <div style={summaryPillStyle("#fef2f2", "#b91c1c")}>
               <span>Расходы</span>
               <strong>− {toMoney(periodExpense)}</strong>
             </div>
             <div style={summaryPillStyle("#eff6ff", "#1d4ed8")}>
-              <span>Разница</span>
+              <span>Изменение средств (включая начальные остатки)</span>
               <strong>{periodNet >= 0 ? "+" : ""}{toMoney(periodNet)}</strong>
             </div>
           </div>
+        </div>
+
+        <div style={{ color: "#64748b", fontSize: 12 }}>
+          Начальные остатки за период: {toMoney(openingFunding)}. Поступления и расходы не являются расчётом прибыли.
         </div>
 
         <div style={accountsStripStyle}>

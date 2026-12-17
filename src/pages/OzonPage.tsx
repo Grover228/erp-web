@@ -76,26 +76,6 @@ const ozonSections = [
         "description": "Сверка возвратов и актов без проводок"
       },
       {
-        "id": "cutover-preview",
-        "label": "Переход на автоучёт",
-        "description": "Последний отчёт и контроль переходящих заказов"
-      },
-      {
-        "id": "stock-journal",
-        "label": "Журнал автоучёта (тест)",
-        "description": "Сохранённые события и кандидаты без проводок"
-      },
-      {
-        "id": "stock-accounting-preview",
-        "label": "Контроль автоучёта",
-        "description": "Расчёт резервов и списаний без проведения"
-      },
-      {
-        "id": "fbs-publication-preview",
-        "label": "Остатки FBS (тест)",
-        "description": "Расчёт публикации и контроль расхождений без отправки"
-      },
-      {
         "id": "warehouse-channels",
         "label": "Три склада ERP",
         "description": "Основной склад, резерв FBS и склад Ozon FBO"
@@ -104,11 +84,6 @@ const ozonSections = [
         "id": "stocks",
         "label": "Остатки",
         "description": "Текущие остатки FBO и FBS"
-      },
-      {
-        "id": "stock-history",
-        "label": "История FBO",
-        "description": "Снимки остатков по складам"
       },
       {
         "id": "packing-test",
@@ -163,6 +138,31 @@ const ozonSections = [
     "id": "service",
     "label": "Обслуживание",
     "tabs": [
+      {
+        "id": "cutover-preview",
+        "label": "Переход на автоучёт",
+        "description": "Последний отчёт и контроль переходящих заказов"
+      },
+      {
+        "id": "stock-journal",
+        "label": "Журнал автоучёта (тест)",
+        "description": "Сохранённые события и кандидаты без проводок"
+      },
+      {
+        "id": "stock-accounting-preview",
+        "label": "Контроль автоучёта",
+        "description": "Расчёт резервов и списаний без проведения"
+      },
+      {
+        "id": "fbs-publication-preview",
+        "label": "Остатки FBS (тест)",
+        "description": "Расчёт публикации и контроль расхождений без отправки"
+      },
+      {
+        "id": "stock-history",
+        "label": "История FBO",
+        "description": "Снимки остатков по складам"
+      },
       {
         "id": "diagnostics",
         "label": "Диагностика API",

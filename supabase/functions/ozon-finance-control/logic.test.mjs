@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {cents,accrualId,completedDays,summarizeDay,collectDay,collectWindow,cronToken} from "./logic.mjs";
+import {cents,accrualId,completedDays,summarizeDay,collectDay,collectWindow,cronToken,historicalWindow} from "./logic.mjs";
 const m=amount=>({amount:String(amount),currency:"RUB"}),day="2026-12-15";
 const posting=(id,legacy,next,net=363.9)=>({date:day,accrual_id:id,accrued_category:"POSTING",total_amount:m(net),posting:{products:[{commission:{sale_amount:m(609.85),seller_price:m(990),sale_commission:legacy==null?null:m(legacy),commission:next==null?null:m(next)},delivery:{services:[{type_id:32,accrued:m(-160.8)}]}}]}});
 test("integer kopeks, strict RUB and safe identifiers",()=>{
@@ -47,4 +47,10 @@ test("December bonus is separate; legacy bonus must not be counted twice; refund
  assert.equal(s.bonus,16522);assert.equal(s.residual,0);assert.equal(s.differing_rows,0);
  current.total_amount=m(185.24);
  assert.equal(summarizeDay(day,[current]).residual,100);
+});
+
+test("historical windows are seven completed days across month boundaries",()=>{
+ const now=new Date("2026-12-17T18:00:00Z");
+ assert.deepEqual(historicalWindow("2026-12-03",now),["2026-12-03","2026-12-02","2026-12-01","2026-11-30","2026-11-29","2026-11-28","2026-11-27"]);
+ for(const date of ["2026-12-17","2026-02-30","2026-2-01",null,"0000-01-01"])assert.throws(()=>historicalWindow(date,now));
 });
