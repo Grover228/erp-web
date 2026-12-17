@@ -34,7 +34,7 @@ export async function handle(req:Request,scheduled=false){
   if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
   const body=await req.json().catch(()=>null);
-  if(!body||Object.keys(body).length!==1||!["status","sync","stock_preview"].includes(body.action))return reply({error:"invalid_action"},400);
+  if(!body||Object.keys(body).length!==1||!["status","sync","stock_preview","journal_status","journal_capture"].includes(body.action))return reply({error:"invalid_action"},400);
   if(scheduled){
    const candidate=isCronToken(req.headers.get("Authorization"));
    if(!candidate)return reply({error:"authentication_required"},401);
@@ -63,6 +63,18 @@ export async function handle(req:Request,scheduled=false){
    return {states:s,recent:list.flat(),pushAccepted:count??0};
   }
   if(body.action==="status")return reply(await status());
+  // Existing admin gate applies; scheduled sync cannot enter either branch.
+  if(body.action==="journal_status"||body.action==="journal_capture"){
+   let capture=null;
+   if(body.action==="journal_capture"){
+    const {data,error}=await db.rpc("ozon_preview_journal_capture",{p_seller:seller});
+    if(error)return reply({error:"journal_capture_failed",detail:"Журнал недоступен или синхронизация устарела"},409);
+    capture=data;
+   }
+   const {data,error}=await db.rpc("ozon_preview_journal_status",{p_seller:seller});
+   if(error)return reply({error:"journal_status_failed"},503);
+   return reply({journal:data,capture});
+  }
   // Admin-only simulation input. No writes, no Ozon calls, no push dispatch.
   if(body.action==="stock_preview"){
    const complete=async(query:any,label:string)=>{

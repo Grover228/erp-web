@@ -45,3 +45,28 @@ jobs:
 
       - name: Build PWA
         run: npm run build
+
+  journal-sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: journal_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d journal_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify test journal in isolated PostgreSQL
+        env:
+          PGPASSWORD: ci_only
+        run: |
+          psql -h localhost -U postgres -d journal_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_preview_journal_fixture.sql
+          psql -h localhost -U postgres -d journal_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_stock_preview_journal.sql
+          psql -h localhost -U postgres -d journal_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_preview_journal_test.sql
