@@ -1,0 +1,13 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {planSupply,compareSupply} from "./ozonFboSupplyPreview.mjs";
+const now=Date.parse("2026-12-17T10:00:00Z"),at="2026-12-17T09:59:00Z";
+const p=(id,article,quantity)=>({id,number:"PK-"+id,article,name:article,quantity});
+const packs=[p("1","a",21),p("2","a",21),p("3","b",10)];
+const draft={boxes:[{packs:packs.slice(0,1)},{packs:packs.slice(1)}],current:[],route:"warehouse"};
+const local={complete:true,loadedAt:at,catalog:["a","b"].map(id=>({id,article:id,kind:"product",is_active:true})),mappings:[{sku:"1",article:"a"},{sku:"2",article:"b"}],warehouses:[{id:"p",code:"PRIMARY",is_active:true},{id:"f",code:"OZON_FBO",is_active:true}],stock:["a","b"].map(product_id=>({warehouse_id:"p",item_type:"product",product_id,quantity_on_hand:50,quantity_reserved:0,quantity_available:50}))};
+const remote={fetchedAt:at,stocks:[{article:"a",fboSku:"1"},{article:"b",fboSku:"2"}]};
+test("mixed cartons aggregate, map FBO SKU, preserve test-only guard",()=>{const x=planSupply(draft,local,remote,packs,now);assert.equal(x.matches,true);assert.equal(x.canPost,false);assert.equal(x.quantity,52);assert.deepEqual(x.rows.map(r=>r.after),[8,40]);assert.deepEqual(x.boxes[1].items.map(i=>i.sku),["1","2"]);});
+test("shortage cannot borrow FBO stock or FBS stock",()=>{const x=planSupply(draft,{...local,stock:local.stock.map(s=>({...s,warehouse_id:"f"}))},remote,packs,now);assert.equal(x.matches,false);assert.equal(x.rows[0].available,0);assert.equal(x.canPost,false);});
+test("unverified pack, stale snapshot, duplicate remote SKU, PVZ route and open box blocked",()=>{for(const x of [planSupply(draft,local,remote,packs.slice(1),now),planSupply(draft,{...local,loadedAt:"2026-12-16T00:00:00Z"},remote,packs,now),planSupply(draft,local,{...remote,stocks:[...remote.stocks,{article:"c",fboSku:"1"}]},packs,now),planSupply({...draft,route:"pvz_direct"},local,remote,packs,now),planSupply({...draft,current:[p("4","a",1)]},local,remote,packs,now)]){assert.equal(x.matches,false);assert.equal(x.canPost,false);}});
+test("compare exact quantities and active draft only",()=>{const x=planSupply(draft,local,remote,packs,now);const d={status:"SUCCESS",archived:false,kanban_stage:"PREPARATION",workflow_data:{items:[{sku:1,offerId:"a",quantity:42},{sku:2,offerId:"b",quantity:10}]}};assert.equal(compareSupply(x,d).match,true);assert.equal(compareSupply(x,{...d,kanban_stage:"CANCELLED"}).match,false);assert.equal(compareSupply(x,{...d,workflow_data:{items:[{sku:1,offerId:"a",quantity:52}]}}).match,false);});

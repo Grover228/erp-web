@@ -3,6 +3,7 @@ import {Html5Qrcode} from "html5-qrcode";
 import {supabase} from "../supabase";
 import {parseBatchCode,verifiedBatch,emptyPacking,addPack,closeBox,summarizePacking,restorePacking} from "./ozonFboPacking.mjs";
 import type {Packing,Route} from "./ozonFboPacking.mjs";
+import OzonFboSupplyPreview from "./OzonFboSupplyPreview";
 const panel={background:"#fff",border:"1px solid #e2e8f0",borderRadius:14,padding:14,display:"grid",gap:10} as const;
 const btn={border:"1px solid #cbd5e1",background:"#fff",borderRadius:10,padding:"12px",fontWeight:750,color:"#0f172a",cursor:"pointer"} as const;
 const primary={...btn,background:"#005bff",color:"#fff",border:0};
@@ -83,6 +84,7 @@ export default function OzonFboPackingTest(){
   <section style={panel}><b>Готово: коробок — {summary.boxes.length} · пачек — {summary.packCount} · изделий — {summary.quantity}</b>{summary.boxes.map(b=><div key={b.number} style={{borderTop:"1px solid #e2e8f0",paddingTop:8}}><b>Коробка {b.number} · {b.quantity} шт.</b><div>{b.items.map(i=>i.article+" × "+i.quantity).join(" · ")}</div><small>{b.packs.join(", ")}</small></div>)}
    <button type="button" disabled={!ready||busy||!summary.boxes.length||!!draft.current.length} style={primary} onClick={()=>{setCamera(false);setPreview(true)}}>Сформировать тестовую заявку</button>
    {preview&&<div style={{background:"#eff6ff",padding:12,borderRadius:10}}><b>Тестовый состав — не отправлен в Ozon</b><div>{routeNames[draft.route]}</div>{summary.items.map(i=><div key={i.article}>{i.article} — {i.quantity} шт.</div>)}<button type="button" style={{...btn,marginTop:8}} onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(summary,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="fbo-packing-test.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Скачать состав JSON</button></div>}
+   {preview&&<OzonFboSupplyPreview draft={draft} />}
    <button type="button" style={btn} disabled={!ready||busy||!draft.boxes.length||!!draft.current.length} onClick={()=>{const last=draftRef.current.boxes.at(-1);if(!last)return;commit({...draftRef.current,boxes:draftRef.current.boxes.slice(0,-1),current:last.packs});}}>Открыть последнюю коробку</button>
    <button type="button" style={btn} disabled={!ready||busy} onClick={()=>{if(window.confirm("Очистить только локальный тестовый черновик?")){commit(emptyPacking());setNotice("");setError("");}}}>Начать новый тест</button>
   </section>
