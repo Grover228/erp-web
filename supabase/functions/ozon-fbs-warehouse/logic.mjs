@@ -77,15 +77,17 @@ export function verifyWriteResult(result,request){
 export async function collectOpeningStock(call,warehouseId){
  const startedAt=new Date().toISOString();
  const warehouses=(await readWarehouses(call)).filter(w=>!w.isRfbs);
- if(warehouses.length!==1||warehouses[0].id!==warehouseId)throw Error("fbs_warehouse_selection_incomplete");
+ if(!warehouses.some(w=>w.id===warehouseId))throw Error("fbs_warehouse_selection_incomplete");
  const fbs=await readWarehouseStock(call,warehouseId);
+ const extraWarehouses=[];
+ for(const w of warehouses.filter(w=>w.id!==warehouseId))extraWarehouses.push(await readWarehouseStock(call,w.id));
  const products=[],seenArticle=new Set(),seenId=new Set();
  for(const visibility of ["ALL","ARCHIVED"]){
   let cursor="",total=null;const cursors=new Set();let count=0,done=false;
   for(let i=0;i<30;i++){
    const r=await call("/v4/product/info/stocks",{filter:{visibility},limit:200,cursor});
    const n=qty(r?.total_items??r?.total);
-   if(n===null||!Array.isArray(r?.items)||typeof r.cursor!=="string"||total!==null&&total!==n)throw Error("catalog_page_invalid");
+   if(n===null||!Array.isArray(r?.items)||r.cursor!=null&&typeof r.cursor!=="string"||total!==null&&total!==n)throw Error("catalog_page_invalid");
    total=n;
    for(const row of r.items){
     const article=typeof row.offer_id==="string"?row.offer_id.trim():"",pid=id(row.product_id);
@@ -114,6 +116,7 @@ export async function collectOpeningStock(call,warehouseId){
  }
  const fm=new Map(fbs.stocks.map(r=>[norm(r.article),r])),pm=new Map(products.map(r=>[norm(r.article),r]));
  const issues=[];
+ for(const w of extraWarehouses){if(w.stocks.some(r=>r.present>0||r.reserved>0))issues.push({warehouseId:w.warehouse.id,reason:"other_fbs_warehouse_has_stock"});}
  for(const r of fbs.stocks){
   if(r.present!==r.free+r.reserved)throw Error("fbs_stock_arithmetic");
   const p=pm.get(norm(r.article)),s=p?.channels.fbs;
@@ -123,6 +126,6 @@ export async function collectOpeningStock(call,warehouseId){
   const f=p.channels.fbs;
   if(f&&f.present>0&&!fm.has(norm(p.article)))issues.push({article:p.article,reason:"fbs_row_missing"});
  }
- return {startedAt,fetchedAt:new Date().toISOString(),warehouse:fbs.warehouse,fbs:fbs.stocks,products,issues,complete:true,
+ return {startedAt,fetchedAt:new Date().toISOString(),warehouse:fbs.warehouse,fbs:fbs.stocks,extraWarehouses,products,issues,complete:true,
  summary:{catalog:products.length,fbsRows:fbs.stocks.length,fbsPresent:fbs.stocks.reduce((n,r)=>n+r.present,0),fbsReserved:fbs.stocks.reduce((n,r)=>n+r.reserved,0),fboPresent:products.reduce((n,r)=>n+(r.channels.fbo?.present||0),0),fboReserved:products.reduce((n,r)=>n+(r.channels.fbo?.reserved||0),0),unknownFbo:products.filter(r=>!r.channels.fbo).length}};
 }
