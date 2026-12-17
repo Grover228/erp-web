@@ -1,0 +1,10 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {period30,collectLocality,normalizeTotal} from "./logic.mjs";
+const total={fbo_quantity:5,local_data:{index:40,local_quantity:2,total_quantity:5},overpayment:{total:12.5}};
+const row=(sku=11,cluster=22)=>({sku,macrolocal_cluster_to_id:cluster,metrics:{local_data:{index:40,local_quantity:2,total_quantity:5},overpayment:{total:12.5},recommended_supply:8}});
+const catalog=async()=>({skus:["11","12"]});
+test("completed 30 Moscow days",()=>assert.deepEqual(period30(new Date("2026-12-16T21:05Z")),{from:"2026-11-17",to:"2026-12-16"}));
+test("complete locality and preserve missing measures",async()=>{const r=await collectLocality(async p=>p.endsWith("/total")?total:{total:2,items:[row(),row(12,23)]},new Date(),catalog);assert.equal(r.rows.length,2);assert.equal(r.rows[0].overpayment.delta,null);assert.equal(r.returned_skus,2)});
+test("empty result is not zero stock",async()=>{const r=await collectLocality(async p=>p.endsWith("/total")?total:{total:0,items:[]},new Date(),catalog);assert.equal(r.requested_skus,2);assert.equal(r.returned_skus,0)});
+test("reject duplicate unexpected SKU, incomplete and invalid totals",async()=>{for(const v of [{total:2,items:[row(),row()]},{total:1,items:[row(99)]},{total:1,items:[]},{items:[]}])await assert.rejects(collectLocality(async p=>p.endsWith("/total")?total:v,new Date(),catalog));assert.throws(()=>normalizeTotal({...total,local_data:{index:110}}))});
+test("pagination and SKU batching",async()=>{const skus=Array.from({length:101},(_,i)=>String(i+1));let calls=0;const r=await collectLocality(async(p,b)=>{if(p.endsWith("/total"))return total;calls++;return {total:b.filter.skus.length,items:b.filter.skus.map(s=>row(s,22))}},new Date(),async()=>({skus}));assert.equal(calls,2);assert.equal(r.rows.length,101)});

@@ -3,6 +3,7 @@ import { supabase } from "../supabase";
 import OzonApiDiagnostics from "./OzonApiDiagnostics";
 import OzonStockHistory from "./OzonStockHistory";
 import OzonFinanceControl from "./OzonFinanceControl";
+import OzonLocality from "./OzonLocality";
 
 type Audit = {
   generatedAt: string;
@@ -40,6 +41,7 @@ export default function OzonAudit({ from, to }: { from: string; to: string }) {
     <OzonApiDiagnostics from={from} to={to} />
     <OzonStockHistory />
     <OzonFinanceControl />
+    <OzonLocality />
     {error && <div role="alert" style={{ ...box, color: "#b91c1c" }}>{error}</div>}
     {!data && !loading && <div style={{ ...box, color: "#64748b" }}>Нажмите «Сформировать аудит», чтобы сверить операции и расходы по SKU.</div>}
     {data && <>
