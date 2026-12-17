@@ -1,0 +1,2 @@
+export type FbsRow={key:string;article:string;name:string;sku:string;onHand:number|null;localReserve:number|null;target:number|null;present:number|null;reserved:number|null;delta:number|null;zeroRisk:boolean;issues:string[];status:"review"|"same"|"difference"};
+export function planFbs(local:any,remote:any,now?:number):{rows:FbsRow[];blockers:string[];canPublish:false;summary:{total:number;review:number;difference:number;same:number;zeroRisk:number}};
