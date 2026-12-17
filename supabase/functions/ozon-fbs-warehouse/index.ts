@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.8";
-import {readWarehouses,readWarehouseStock} from "./logic.mjs";
+import {readWarehouses,readWarehouseStock,collectOpeningStock} from "./logic.mjs";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Cache-Control":"no-store"};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
 Deno.serve(async req=>{
@@ -14,12 +14,28 @@ Deno.serve(async req=>{
   const {data:e,error:ee}=await user.from("employees").select("app_role,role").eq("auth_user_id",a.user.id).maybeSingle();
   if(ee||(e?.app_role||e?.role)!=="admin")return reply({error:"admin_required"},403);
   const b=await req.json().catch(()=>null);
-  if(!b||typeof b!=="object"||!["warehouses","stocks"].includes(b.action)||Object.keys(b).some(k=>!["action","warehouseId"].includes(k)))return reply({error:"invalid_action"},400);
-  if(b.action==="stocks"&&(typeof b.warehouseId!=="string"||!/^[1-9][0-9]{0,19}$/.test(b.warehouseId)))return reply({error:"invalid_warehouse_id"},400);
+  if(!b||typeof b!=="object"||!["warehouses","stocks","capture_opening","opening_status"].includes(b.action)||Object.keys(b).some(k=>!["action","warehouseId"].includes(k)))return reply({error:"invalid_action"},400);
+  if(["stocks","capture_opening"].includes(b.action)&&(typeof b.warehouseId!=="string"||!/^[1-9][0-9]{0,19}$/.test(b.warehouseId)))return reply({error:"invalid_warehouse_id"},400);
   const client=Deno.env.get("OZON_CLIENT_ID"),key=Deno.env.get("OZON_API_KEY");if(!client||!key)return reply({error:"credentials_missing"},503);
   const deadline=Date.now()+45000;
+  if(b.action==="opening_status"||b.action==="capture_opening"){
+   const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+   if(!service)return reply({error:"configuration_missing"},503);
+   const admin=createClient(Deno.env.get("SUPABASE_URL")!,service,{auth:{persistSession:false,autoRefreshToken:false}});
+   if(b.action==="opening_status"){
+    const {data,error}=await admin.from("ozon_opening_stock_snapshots").select("id,created_at,warehouse_id,legacy_end,summary,issues").eq("seller_client_id",client).order("created_at",{ascending:false}).limit(1).maybeSingle();
+    if(error)throw Error("opening_snapshot_read_failed");
+    return reply({latest:data});
+   }
+   const capture=await collectOpeningStock(call,b.warehouseId);
+   const {data:report,error:re}=await admin.rpc("ozon_cutover_preview",{p_seller:client,p_to:new Date(Date.now()-86400000).toISOString().slice(0,10)});
+   if(re||report?.testOnly!==true)throw Error("opening_cutover_unavailable");
+   const {data,error}=await admin.from("ozon_opening_stock_snapshots").insert({seller_client_id:client,warehouse_id:capture.warehouse.id,created_by:a.user.id,source_started_at:capture.startedAt,source_fetched_at:capture.fetchedAt,legacy_end:report.legacyEnd,report_to:report.to,summary:capture.summary,issues:capture.issues,remote_snapshot:capture,cutover_snapshot:report}).select("id,created_at,warehouse_id,legacy_end,summary,issues").single();
+   if(error)throw Error("opening_snapshot_save_failed");
+   return reply({latest:data});
+  }
   async function call(path:string,payload:unknown){
-   if(!["/v2/warehouse/list","/v1/product/info/warehouse/stocks"].includes(path))throw Error("read_only");
+   if(!["/v2/warehouse/list","/v1/product/info/warehouse/stocks","/v4/product/info/stocks"].includes(path))throw Error("read_only");
    if(Date.now()>deadline)throw Error("timeout");
    const r=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":client!,"Api-Key":key!,"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000),redirect:"error"});
    if(!r.ok)throw Error("ozon_http_"+r.status);
