@@ -1,5 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.104.0";
-import {collectWindow,completedDays,cronToken} from "./logic.mjs";
+import {collectWindow,completedDays,cronToken,historicalWindow} from "./logic.mjs";
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"};
 const reply=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers});
 export async function handle(req:Request,scheduled=false){
@@ -16,10 +16,8 @@ export async function handle(req:Request,scheduled=false){
   if(Object.keys(body).length!==(backfill?2:1))return reply({error:"invalid_action"},400);
   let historicalDays:string[]|null=null;
   if(backfill){
-   if(scheduled||typeof body.end_day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(body.end_day))return reply({error:"invalid_backfill_date"},400);
-   const end=Date.parse(body.end_day+"T00:00:00Z");
-   if(!Number.isFinite(end)||new Date(end).toISOString().slice(0,10)!==body.end_day||body.end_day>completedDays(new Date(),1)[0])return reply({error:"invalid_backfill_date"},400);
-   historicalDays=Array.from({length:7},(_,i)=>new Date(end-i*86400000).toISOString().slice(0,10));
+   if(scheduled)return reply({error:"invalid_action"},400);
+   try{historicalDays=historicalWindow(body.end_day);}catch{return reply({error:"invalid_backfill_date"},400);} 
   }
   if(scheduled){
    const candidate=cronToken(req.headers.get("Authorization"));
