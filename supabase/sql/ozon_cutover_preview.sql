@@ -51,7 +51,7 @@ BEGIN
     EXISTS(SELECT 1 FROM public.ozon_finance_control_days f WHERE f.seller_client_id=p_seller AND f.day=d::date AND jsonb_typeof(f.raw_accruals)='array') AS new_covered
   FROM generate_series(v_from::timestamp,p_to::timestamp,interval '1 day')d
  ), old_source AS (
-  SELECT (o.operation_date AT TIME ZONE 'UTC')::date day,o.operation_id id,o.posting_number posting,o.raw_data raw
+  SELECT (o.operation_date AT TIME ZONE 'UTC')::date AS day,o.operation_id id,o.posting_number posting,o.raw_data raw
   FROM public.ozon_operations o WHERE o.operation_date>=v_from::timestamp AT TIME ZONE 'UTC' AND o.operation_date<(p_to+1)::timestamp AT TIME ZONE 'UTC'
  ), new_source AS (
   SELECT f.day,x->>'accrual_id' id,x->>'unit_number' posting,x raw
