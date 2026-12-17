@@ -200,7 +200,7 @@ CREATE FUNCTION public.ozon_stock_activation_readiness(p_seller text) RETURNS js
  UNION ALL SELECT 'legacy_period_closed',EXISTS(SELECT 1 FROM b WHERE legacy_end=(SELECT max(date_to) FROM public.ozon_erp_reports))
  UNION ALL SELECT 'both_schemes_fresh',(SELECT fresh=2 FROM sync)
  UNION ALL SELECT 'no_stale_open_orders',(SELECT n=0 FROM stale)
- UNION ALL SELECT 'worker_preview_complete',EXISTS(SELECT 1 FROM w WHERE status='completed' AND started_at BETWEEN now()-interval '15 minutes' AND now() AND coalesce((summary->'counts'->>'error')::integer,0)=0)
+ UNION ALL SELECT 'worker_preview_complete',EXISTS(SELECT 1 FROM w WHERE status='completed' AND started_at BETWEEN now()-interval '15 minutes' AND clock_timestamp() AND coalesce((summary->'counts'->>'error')::integer,0)=0)
  UNION ALL SELECT 'fresh_fbs_readback',EXISTS(SELECT 1 FROM p WHERE fetched_at BETWEEN now()-interval '15 minutes' AND now())
  UNION ALL SELECT 'all_fbs_positions_match',(SELECT rows>0 AND rows=same FROM counts)
  UNION ALL SELECT 'no_negative_channel_balance',(SELECT n=0 FROM neg)
