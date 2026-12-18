@@ -102,7 +102,7 @@ function CostCoverage({from,to,net}:{from:string;to:string;net:number}){
  </details>;
 }
 export default function OzonAccrualBySku(props:{from:string;to:string;net:number;loadedDays:number}){
- return <><AccrualHistory/><SkuBreakdown {...props}/><CostCoverage key={props.from+":"+props.to+":"+props.net+":"+props.loadedDays} {...props}/></>;
+ return <><AccrualHistory/><OperatingCostControls key={props.from+':'+props.to} {...props}/><SkuBreakdown {...props}/><CostCoverage key={props.from+":"+props.to+":"+props.net+":"+props.loadedDays} {...props}/></>;
 }
 
 type HistoryMonth={month:string;through:string;archive_days:number;api_days:number;missing_days:number;net_cents:number|null};
@@ -143,6 +143,43 @@ function AccrualHistory(){
      </tr>)}</tbody>
     </table></div>
    </>}
+  </div>}
+ </details>;
+}
+
+type CostsPaid={source:"erp_cost_controls";rent_paid_cents:number;rent_attributed_cents:number;
+ rent_period_unclear_cents:number;taxes_paid_cents:number;payroll_paid_cents:number;
+ fixed_paid_cents:number;piece_paid_cents:number;payroll_unclassified_rows:number;payroll_unclassified_cents:number};
+function OperatingCostControls({from,to}:{from:string;to:string}){
+ const [open,setOpen]=useState(false);
+ const [costs,setCosts]=useState<CostsPaid|null>(null);
+ const [failed,setFailed]=useState(false);
+ useEffect(()=>{
+  if(!open)return;
+  let active=true;
+  void (async()=>{
+   try{
+    const {data,error}=await supabase.rpc("erp_operating_cost_controls",{p_from:from,p_to:to});
+    if(!active)return;
+    if(error||data?.source!=="erp_cost_controls"){setFailed(true);return;}
+    setCosts(data as CostsPaid);
+   }catch{if(active)setFailed(true);}
+  })();
+  return()=>{active=false;};
+ },[open,from,to]);
+ return <details onToggle={e=>{const next=e.currentTarget.open;if(next){setCosts(null);setFailed(false);}setOpen(next);}}>
+  <summary style={{cursor:"pointer",fontWeight:600}}>Аренда, зарплаты и налоги</summary>
+  {open&&<div style={{display:"grid",gap:8,paddingTop:8}}>
+   <div style={{fontSize:12,color:"#475569"}}>Берём фактические выплаты из ERP. Это сверка расходов, а не чистая прибыль. Сдельное отдельно, чтобы не вычитать его ещё раз из себестоимости.</div>
+   {failed?<div role="status">Не удалось загрузить выплаты. Закройте и откройте раздел ещё раз.</div>:!costs?
+    <div role="status">Загружаю выплаты…</div>:<>
+     <div>Зарплаты выплачено: <b>{money(costs.payroll_paid_cents)}</b> · оклад {money(costs.fixed_paid_cents)} · сдельно {money(costs.piece_paid_cents)}</div>
+     {costs.payroll_unclassified_rows>0&&<div role="status" style={{color:"#92400e"}}>Без подтверждённого разделения на оклад и сдельную оплату: {money(costs.payroll_unclassified_cents)} ({costs.payroll_unclassified_rows} операций)</div>}
+     <div>Аренда выплачена: <b>{money(costs.rent_paid_cents)}</b></div>
+     <div>Аренда за календарные месяцы выбранного периода по назначению платежа: <b>{money(costs.rent_attributed_cents)}</b></div>
+     {costs.rent_period_unclear_cents>0&&<div role="status" style={{color:"#92400e"}}>Оплаченная аренда без однозначного месяца: {money(costs.rent_period_unclear_cents)}</div>}
+     <div>Налоги уплачены: <b>{money(costs.taxes_paid_cents)}</b></div>
+    </>}
   </div>}
  </details>;
 }
