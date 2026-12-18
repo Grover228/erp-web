@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
+import "./product-card-preview.css";
 
 type Comparison={field:string;local:string;remote:string;state:string};
 type Result={offer:string;ok:boolean;saved?:boolean;name?:string;kind?:string;images?:number;fields?:Comparison[];warnings?:string[];error?:string;category?:string};
@@ -23,7 +24,7 @@ function descriptionText(raw:string){
  template.content.querySelectorAll("p,div,li,h1,h2,h3,h4,tr").forEach(n=>n.append(document.createTextNode("\n")));
  return (template.content.textContent||"").trim();
 }
-export function OzonSnapshot({snapshot,expanded=false}:{snapshot:Record<string,unknown>;expanded?:boolean}){
+export function OzonSnapshot({snapshot,expanded=false,technicalOnly=false}:{snapshot:Record<string,unknown>;expanded?:boolean;technicalOnly?:boolean}){
  const info=record(snapshot.info),attrs=record(snapshot.attributes),category=record(snapshot.category),description=record(snapshot.description),certs=record(snapshot.certificates);
  const definitions=Array.isArray(snapshot.attribute_definitions)?snapshot.attribute_definitions.map(record):[];
  const attributes=Array.isArray(attrs.attributes)?attrs.attributes.map(record):[];
@@ -31,9 +32,9 @@ export function OzonSnapshot({snapshot,expanded=false}:{snapshot:Record<string,u
  const fields=Array.isArray(snapshot.comparisons)?snapshot.comparisons as Comparison[]:[];
  return <section style={{display:"grid",gap:12,borderTop:"1px solid #e2e8f0",paddingTop:12}}>
   <strong>Данные Ozon · {display(snapshot.fetched_at)}</strong>
-  {images.length>0&&<div style={{display:"flex",gap:8,overflowX:"auto"}}>{images.map(u=><a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="Фото товара Ozon" loading="lazy" referrerPolicy="no-referrer" style={{width:expanded?150:120,height:expanded?200:160,objectFit:"contain",background:"#f8fafc",borderRadius:8}}/></a>)}</div>}
+  {!technicalOnly&&images.length>0&&<div style={{display:"flex",gap:8,overflowX:"auto"}}>{images.map(u=><a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="Фото товара Ozon" loading="lazy" referrerPolicy="no-referrer" style={{width:expanded?150:120,height:expanded?200:160,objectFit:"contain",background:"#f8fafc",borderRadius:8}}/></a>)}</div>}
   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8}}>{Object.entries({"Название":info.name,"Категория":category.category_path,"Цена Ozon":info.price,"Старая цена":info.old_price,"Вес":attrs.weight,"Единица веса":attrs.weight_unit,"Ширина":attrs.width,"Высота":attrs.height,"Глубина":attrs.depth,"Единица размера":attrs.dimension_unit,"Штрихкоды":info.barcodes||attrs.barcodes,"Архивный":info.is_archived,"Модерация":record(info.statuses).moderate_status,"Статус":record(info.statuses).status_name}).map(([k,v])=><div key={k}><small style={{color:"#64748b"}}>{k}</small><div style={{overflowWrap:"anywhere"}}>{display(v)}</div></div>)}</div>
-  {typeof description.description==="string"&&description.description.trim()?<details open={expanded||undefined}><summary>Описание товара Ozon</summary><div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",lineHeight:1.6,paddingTop:8}}>{descriptionText(description.description)}</div></details>:<small>Описание из Ozon не получено.</small>}
+  {!technicalOnly&&(typeof description.description==="string"&&description.description.trim()?<details open={expanded||undefined}><summary>Описание товара Ozon</summary><div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",lineHeight:1.6,paddingTop:8}}>{descriptionText(description.description)}</div></details>:<small>Описание из Ozon не получено.</small>)}
   <details><summary>Характеристики ({attributes.length})</summary>{attributes.map((a,i)=><div key={i} style={{padding:6,borderBottom:"1px solid #e2e8f0"}}><small>{display(definitions.find(d=>String(d.id)===String(a.id))?.name||("ID "+display(a.id)))}</small><div>{Array.isArray(a.values)?a.values.map(v=>display(record(v).value)).join(", "):display(a.values)}</div></div>)}</details>
   <details><summary>Документы качества</summary>{Array.isArray(certs.certificates)?certs.certificates.length?<pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(certs.certificates,null,2)}</pre>:"Ozon вернул пустой список":"Данные не получены"}</details>
   <details><summary>Статусы и ошибки модерации</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify({statuses:info.statuses,errors:info.errors,visibility_details:info.visibility_details},null,2)}</pre></details>
@@ -98,9 +99,31 @@ export function OzonDescriptionDraft({article, snapshot}:{article:string;snapsho
   </div>
  </details>;
 }
-type CardTarget={id:string;article:string|null;kind:"product"|"resale"};
+function ProductOverview({snapshot,description}:{snapshot?:Record<string,unknown>;description?:string|null}){
+ const [image,setImage]=useState(0);
+ const images=Array.isArray(snapshot?.images)?snapshot.images.filter(validImage):[];
+ const selected=images[image]||images[0];
+ const local=description?.trim()||"";
+ const raw=record(snapshot?.description).description;
+ const marketplace=typeof raw==="string"?descriptionText(raw):"";
+ const text=local||marketplace;
+ const summary=text.length>520?text.slice(0,520).replace(/\s+\S*$/,"").trimEnd()+"…":text;
+ const [expanded,setExpanded]=useState(false);
+ return <div className={"erp-product-overview"+(selected?" has-image":"")}>
+   {selected&&<div className="erp-product-gallery">
+    <a className="erp-product-cover" href={selected} target="_blank" rel="noreferrer" aria-label="Открыть фото в полном размере"><img src={selected} alt="Фото товара" referrerPolicy="no-referrer"/></a>
+    {images.length>1&&<div className="erp-product-thumbs" aria-label="Галерея товара">{images.map((url,i)=><button type="button" key={url} aria-label={"Фото "+(i+1)} aria-pressed={url===selected} onClick={()=>setImage(i)}><img src={url} alt="" loading="lazy" referrerPolicy="no-referrer"/></button>)}</div>}
+   </div>}
+   <section className="erp-product-description" aria-label="Описание">
+     <div className="erp-product-description-label"><strong>Описание</strong>{text&&<small>{local?"ERP":"Из Ozon"}</small>}</div>
+     <div className="erp-product-copy">{(expanded?text:summary)||"Описание пока не добавлено."}</div>
+     {text.length>520&&<button type="button" className="erp-product-more" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?"Свернуть":"Читать полностью"}</button>}
+   </section>
+ </div>;
+}
+type CardTarget={id:string;article:string|null;kind:"product"|"resale";description?:string|null};
 type LinkedState={key:string;loading:boolean;error?:string;snapshot?:Record<string,unknown>;importedAt?:string};
-export function LinkedOzonCard({id,article,kind}:CardTarget){
+export function LinkedOzonCard({id,article,kind,description}:CardTarget){
  const key=JSON.stringify([kind,id,article]);
  const [state,setState]=useState<LinkedState>({key:"",loading:true});
  const [revision,setRevision]=useState(0);
@@ -125,10 +148,17 @@ export function LinkedOzonCard({id,article,kind}:CardTarget){
   void load();
   return ()=>{cancelled=true};
  },[id,article,kind,key,revision]);
- if(!article)return null;
- const current=state.key===key?state:{key,loading:true};
- return <section style={{marginTop:12,minWidth:0,display:"grid",gap:8}}>
-  {current.loading?<small role="status">Загрузка карточки Ozon…</small>:current.error?<div role="alert" style={{color:"#b45309"}}>Данные Ozon: {current.error} <button type="button" style={button} onClick={()=>setRevision(v=>v+1)}>Повторить</button></div>:current.snapshot?<><small style={{color:"#15803d"}}>Карточка Ozon импортирована · {new Date(current.importedAt!).toLocaleString("ru-RU")}</small><OzonDescriptionDraft key={key+current.importedAt} article={article} snapshot={current.snapshot}/><OzonSnapshot snapshot={current.snapshot} expanded/></>:<small style={{color:"#64748b"}}>Нет доступной импортированной карточки Ozon для этого артикула.</small>}
+ const current=state.key===key?state:{key,loading:Boolean(article)};
+ return <section className="erp-product-linked">
+  <ProductOverview key={key+current.importedAt} snapshot={current.snapshot} description={description}/>
+  {article&&current.loading&&<small role="status" className="erp-product-muted">Загружаю фото и описание Ozon…</small>}
+  {article&&current.error&&<div role="alert" className="erp-product-muted">Данные Ozon: {current.error} <button type="button" style={button} onClick={()=>setRevision(v=>v+1)}>Повторить</button></div>}
+  {article&&current.snapshot&&<details className="erp-product-disclosure">
+   <summary>Данные и правки Ozon</summary>
+   <small className="erp-product-muted">Карточка Ozon импортирована · {new Date(current.importedAt!).toLocaleString("ru-RU")}</small>
+   <OzonDescriptionDraft key={key+current.importedAt} article={article} snapshot={current.snapshot}/>
+   <OzonSnapshot snapshot={current.snapshot} technicalOnly/>
+  </details>}
  </section>;
 }
 export default function OzonCatalogSync({offers,onImported}:{offers:string[];onImported:()=>Promise<void>}){
