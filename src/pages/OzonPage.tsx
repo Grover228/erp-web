@@ -24,8 +24,8 @@ const ozonSections = [
     "tabs": [
       {
         "id": "overview",
-        "label": "Главная",
-        "description": "Основные показатели продаж и остатков"
+        "label": "Обзор",
+        "description": "Обновления и быстрый доступ к ежедневным задачам"
       }
     ]
   },
@@ -37,11 +37,6 @@ const ozonSections = [
         "id": "fbs",
         "label": "Заказы FBS",
         "description": "Сборка и отгрузка"
-      },
-      {
-        "id": "order-sync",
-        "label": "Синхронизация",
-        "description": "Статусы и история FBS и FBO"
       }
     ]
   },
@@ -52,12 +47,7 @@ const ozonSections = [
       {
         "id": "card-import",
         "label": "Карточки товаров",
-        "description": "Каталог и импорт карточек"
-      },
-      {
-        "id": "matching",
-        "label": "Сопоставление",
-        "description": "Связь товаров Ozon и ERP"
+        "description": "Фото, описание и данные сохранённых карточек"
       },
       {
         "id": "promotions",
@@ -68,43 +58,43 @@ const ozonSections = [
   },
   {
     "id": "warehouse",
-    "label": "Склад и логистика",
+    "label": "Склад",
     "tabs": [
-      {
-        "id": "return-acceptance",
-        "label": "Возвраты и приёмка FBO",
-        "description": "Сверка возвратов и актов без проводок"
-      },
-      {
-        "id": "warehouse-channels",
-        "label": "Три склада ERP",
-        "description": "Основной склад, резерв FBS и склад Ozon FBO"
-      },
       {
         "id": "stocks",
         "label": "Остатки",
         "description": "Текущие остатки FBO и FBS"
       },
       {
-        "id": "packing-test",
-        "label": "Комплектация QR (тест)",
-        "description": "Сборка коробок по готовым пачкам без отправки в Ozon"
-      },
-      {
         "id": "fbo",
         "label": "Поставки FBO",
         "description": "Подготовка и сопровождение поставок"
+      },
+      {
+        "id": "return-acceptance",
+        "label": "Возвраты и приёмка",
+        "description": "Сверка возвратов и актов без проводок"
       }
     ]
   },
   {
-    "id": "analytics",
-    "label": "Аналитика",
+    "id": "finance",
+    "label": "Финансы",
     "tabs": [
+      {
+        "id": "finance-control",
+        "label": "Начисления",
+        "description": "Начисления Ozon и расходы предприятия"
+      },
+      {
+        "id": "settlements",
+        "label": "Выплаты",
+        "description": "Баланс и расчётные периоды"
+      },
       {
         "id": "analytics",
         "label": "Продажи и прибыль",
-        "description": "Выручка, расходы и прибыль по товарам"
+        "description": "Продажи и прибыль по товарам до общих расходов и налогов"
       },
       {
         "id": "locality",
@@ -114,49 +104,33 @@ const ozonSections = [
     ]
   },
   {
-    "id": "finance",
-    "label": "Финансы",
-    "tabs": [
-      {
-        "id": "settlements",
-        "label": "Выплаты",
-        "description": "Баланс и расчётные периоды"
-      },
-      {
-        "id": "finance-control",
-        "label": "Контроль начислений",
-        "description": "Сверка начислений и бонусов"
-      },
-      {
-        "id": "audit",
-        "label": "Аудит расходов",
-        "description": "Расшифровка расходов по артикулам"
-      }
-    ]
-  },
-  {
     "id": "service",
-    "label": "Обслуживание",
+    "label": "Диагностика",
     "tabs": [
       {
-        "id": "cutover-preview",
-        "label": "Переход на автоучёт",
-        "description": "Последний отчёт и контроль переходящих заказов"
+        "id": "diagnostics",
+        "label": "Проверка API",
+        "description": "Подключение и проверка методов"
       },
       {
-        "id": "stock-journal",
-        "label": "Журнал автоучёта (тест)",
-        "description": "Сохранённые события и кандидаты без проводок"
+        "id": "order-sync",
+        "label": "Обмен заказами",
+        "description": "Статусы и история FBS и FBO"
       },
       {
-        "id": "stock-accounting-preview",
-        "label": "Контроль автоучёта",
-        "description": "Расчёт резервов и списаний без проведения"
+        "id": "catalog-diagnostics",
+        "label": "Проверка и импорт карточек",
+        "description": "Сверка связей, пакетный импорт и пробная карточка"
       },
       {
-        "id": "fbs-publication-preview",
-        "label": "Остатки FBS (тест)",
-        "description": "Расчёт публикации и контроль расхождений без отправки"
+        "id": "matching",
+        "label": "Сопоставление",
+        "description": "Связь товаров Ozon и ERP"
+      },
+      {
+        "id": "warehouse-channels",
+        "label": "Три склада ERP",
+        "description": "Основной склад, резерв FBS и склад Ozon FBO"
       },
       {
         "id": "stock-history",
@@ -164,22 +138,53 @@ const ozonSections = [
         "description": "Снимки остатков по складам"
       },
       {
-        "id": "diagnostics",
-        "label": "Диагностика API",
-        "description": "Подключение и проверка методов"
+        "id": "cutover-preview",
+        "label": "Переход на автоучёт",
+        "description": "Последний отчёт и контроль переходящих заказов"
       },
       {
-        "id": "legacy-report",
-        "label": "Отчёт для ERP",
-        "description": "Действующая схема учёта до перехода"
+        "id": "stock-accounting-preview",
+        "label": "Контроль автоучёта",
+        "description": "Расчёт резервов и списаний без проведения"
+      },
+      {
+        "id": "stock-journal",
+        "label": "Журнал автоучёта (тест)",
+        "description": "Сохранённые события и кандидаты без проводок"
+      },
+      {
+        "id": "fbs-publication-preview",
+        "label": "Остатки FBS (тест)",
+        "description": "Расчёт публикации и контроль расхождений без отправки"
+      },
+      {
+        "id": "packing-test",
+        "label": "Комплектация QR (тест)",
+        "description": "Сборка коробок по готовым пачкам без отправки в Ozon"
       },
       {
         "id": "transfer",
         "label": "Перенос (тест)",
         "description": "Подготовка без записи данных"
+      },
+      {
+        "id": "audit",
+        "label": "Аудит расходов",
+        "description": "Расшифровка расходов по артикулам"
+      },
+      {
+        "id": "legacy-report",
+        "label": "Отчёт для ERP",
+        "description": "Действующая схема учёта до перехода"
       }
     ]
   }
+] as const;
+
+const diagnosticGroups = [
+  { label: "Подключение и карточки", tabs: ["diagnostics", "order-sync", "catalog-diagnostics", "matching"] },
+  { label: "Склад: сверка и тесты", tabs: ["warehouse-channels", "stock-history", "cutover-preview", "stock-accounting-preview", "stock-journal", "fbs-publication-preview", "packing-test", "transfer"] },
+  { label: "Финансы: служебные отчёты", tabs: ["audit", "legacy-report"] },
 ] as const;
 
 type Tab = (typeof ozonSections)[number]["tabs"][number]["id"];
@@ -2174,7 +2179,7 @@ export default function OzonPage() {
           {!datesOnly && <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             <button disabled={syncing || !from || !to} onClick={syncOzon}
               style={{ border: 0, background: syncing ? "#94a3b8" : "#0f172a", color: "#fff", borderRadius: 11, padding: "11px 17px", fontWeight: 800, cursor: syncing ? "wait" : "pointer" }}>
-              {syncing ? "Загружаю…" : "Загрузить данные Ozon"}
+              {syncing ? "Загружаю…" : "Обновить начисления и остатки"}
             </button>
             {legacy && <button disabled={reportCreating || syncing || loading || !from || !to} onClick={createErpReport}
               style={{ border: 0, background: reportCreating ? "#94a3b8" : "#005bff", color: "#fff", borderRadius: 11, padding: "11px 17px", fontWeight: 850, cursor: reportCreating ? "wait" : "pointer" }}>
@@ -2192,58 +2197,37 @@ export default function OzonPage() {
   }
 
   function Overview() {
-    const topAnalytics = articleAnalytics.slice(0, 5);
-    const topStocks = visibleStocks.slice(0, 5);
+    const lastManualRun = runs.find(run => run.status === "completed");
+    const missingCost = articleAllocation?.missingCostQty ?? 0;
+    const needsAttention = Boolean(stocksError || summary.unmatched || missingCost || runs[0]?.status === "failed");
     return (
       <>
-        <PeriodControls />
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 12 }}>
-          <SummaryCard title="Продажи" value={money(summary.gross)} />
-          <SummaryCard title="Комиссии Ozon" value={money(summary.ozon)} color={summary.ozon < 0 ? "#b91c1c" : "#0f172a"} />
-          <SummaryCard title="К выплате" value={money(summary.net)} color="#005bff" />
-          <SummaryCard title="Себестоимость" value={money(summary.cost)} />
-          <SummaryCard title="Прибыль" value={money(summary.profit)} color={summary.profit >= 0 ? "#15803d" : "#b91c1c"} />
-          <SummaryCard title="Неподключенные товары" value={String(summary.unmatched)} color={summary.unmatched ? "#c2410c" : "#15803d"} />
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,420px),1fr))", gap: 14 }}>
-          <section style={{ ...panelStyle, overflow: "hidden" }}>
-            <div style={{ padding: 18, display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-              <div><div style={{ fontWeight: 850, fontSize: 18 }}>Аналитика товаров</div><div style={{ color: "#64748b", fontSize: 13, marginTop: 4 }}>Бестселлеры, комиссии и прибыль.</div></div>
-              <button onClick={() => setActiveTab("analytics")} style={{ border: 0, background: "#eff6ff", color: "#005bff", borderRadius: 10, padding: "9px 12px", fontWeight: 800, cursor: "pointer" }}>Открыть аналитику →</button>
-            </div>
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 620 }}>
-                <thead><tr style={{ background: "#f8fafc", color: "#475569", textAlign: "left" }}>{["Артикул", "Товар", "Продажи", "Выручка", "Прибыль"].map((title) => <th key={title} style={{ padding: 11, fontSize: 12 }}>{title}</th>)}</tr></thead>
-                <tbody>{topAnalytics.map((row) => <tr key={row.article} style={{ borderTop: "1px solid #eef2f7" }}>
-                  <td style={{ padding: 11, fontWeight: 800 }}>{row.article}</td><td style={{ padding: 11 }}>{row.name}</td><td style={{ padding: 11 }}>{row.soldQty}</td><td style={{ padding: 11 }}>{money(row.gross)}</td><td style={{ padding: 11, fontWeight: 800, color: row.profit >= 0 ? "#15803d" : "#b91c1c" }}>{money(row.profit)}</td>
-                </tr>)}</tbody>
-              </table>
-            </div>
-          </section>
-
-          <section style={{ ...panelStyle, overflow: "hidden" }}>
-            <div style={{ padding: 18, display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-              <div><div style={{ fontWeight: 850, fontSize: 18 }}>Остатки на Ozon</div><div style={{ color: "#64748b", fontSize: 13, marginTop: 4 }}>Актуальные остатки FBO и FBS.</div></div>
-              <button onClick={() => setActiveTab("stocks")} style={{ border: 0, background: "#eff6ff", color: "#005bff", borderRadius: 10, padding: "9px 12px", fontWeight: 800, cursor: "pointer" }}>Открыть остатки →</button>
-            </div>
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 620 }}>
-                <thead><tr style={{ background: "#f8fafc", color: "#475569", textAlign: "left" }}>{["Артикул", "Товар", "FBO", "Резерв", "FBS", "Всего"].map((title) => <th key={title} style={{ padding: 11, fontSize: 12 }}>{title}</th>)}</tr></thead>
-                <tbody>{topStocks.map((row) => <tr key={row.productId || row.article} style={{ borderTop: "1px solid #eef2f7" }}>
-                  <td style={{ padding: 11, fontWeight: 800 }}>{row.article}</td><td style={{ padding: 11 }}>{row.name}</td><td style={{ padding: 11, fontWeight: 800, color: "#005bff" }}>{row.fboPresent}</td><td style={{ padding: 11 }}>{row.fboReserved}</td><td style={{ padding: 11 }}>{row.fbsPresent}</td><td style={{ padding: 11, fontWeight: 800 }}>{row.totalPresent}</td>
-                </tr>)}</tbody>
-              </table>
-            </div>
-          </section>
-        </div>
-
-        <section style={{ ...panelStyle, padding: 16, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
-          <b style={{ color: "#334155", marginRight: 6 }}>Быстрый доступ</b>
-          {(["fbs", "fbo", "settlements", "finance-control"] as const).map(id => (
-            <button key={id} type="button" onClick={() => setActiveTab(id)} style={{ border: "1px solid #cbd5e1", borderRadius: 10, background: "#fff", color: "#005bff", padding: "10px 12px", fontWeight: 750, cursor: "pointer" }}>{allOzonTabs.find(tab => tab.id === id)?.label}</button>
-          ))}
+        <section style={{ ...panelStyle, padding: 16, display: "grid", gap: 10 }}>
+          <b style={{ color: "#0f172a" }}>Быстрый доступ</b>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {(["fbs", "stocks", "card-import", "finance-control"] as const).map(id => (
+              <button key={id} type="button" onClick={() => setActiveTab(id)}
+                style={{ border: "1px solid #cbd5e1", borderRadius: 10, background: "#fff", color: "#005bff", padding: "8px 12px", minHeight: 44, fontWeight: 750, cursor: "pointer" }}>
+                {allOzonTabs.find(tab => tab.id === id)?.label}
+              </button>
+            ))}
+          </div>
+          <div style={{ color: "#475569", fontSize: 13 }}>Остатки Ozon: {stocksFetchedAt ? new Date(stocksFetchedAt).toLocaleString("ru-RU") : "время обновления пока неизвестно"}.</div>
+          {lastManualRun && <div style={{ color: "#475569", fontSize: 13 }}>Последняя успешная ручная загрузка началась {new Date(lastManualRun.started_at).toLocaleString("ru-RU")}.</div>}
+          {needsAttention && <div style={{ color: "#92400e", background: "#fffbeb", padding: 10, borderRadius: 8 }}>
+            <b>Что проверить</b>
+            {stocksError && <div>Не удалось обновить остатки Ozon.</div>}
+            {runs[0]?.status === "failed" && <div>Последняя ручная загрузка завершилась ошибкой.</div>}
+            {summary.unmatched > 0 && <div>Финансовых операций без связи с товаром: {number(summary.unmatched)}.</div>}
+            {missingCost > 0 && <div>Проданных единиц без себестоимости: {number(missingCost)}.</div>}
+          </div>}
         </section>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,150px),1fr))", gap: 10 }}>
+          <SummaryCard title="Продажи за период" value={loading ? "…" : money(summary.gross)} />
+          <SummaryCard title="Начислено Ozon за период" value={loading ? "…" : money(summary.net)} color="#005bff" />
+          <SummaryCard title="Расчётная прибыль до общих расходов" value={loading ? "…" : money(summary.profit)} color={summary.profit >= 0 ? "#15803d" : "#b91c1c"} />
+        </div>
+        <PeriodControls />
       </>
     );
   }
@@ -2887,7 +2871,7 @@ export default function OzonPage() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <div>
                 <div style={{ fontWeight: 900, fontSize: 22 }}>🚚 Канбан поставок FBO</div>
-                <button type="button" onClick={()=>setActiveTab("packing-test")} style={{border:"1px solid #cbd5e1",background:"#fff",borderRadius:10,padding:10,marginTop:8,fontWeight:750}}>Комплектация QR и проверка поставки (тест)</button>
+                <small style={{ display: "block", color: "#64748b", marginTop: 8 }}>Пробная комплектация QR доступна в диагностике.</small>
                 <div style={{ color: "#64748b", marginTop: 5 }}>
                   Подготовительные этапы ведёт ERP, после отгрузки статус приходит из Ozon.
                 </div>
@@ -3780,7 +3764,7 @@ export default function OzonPage() {
         </div>
 
         <nav aria-label="Разделы Ozon" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 18 }}>
-          {ozonSections.map(section => {
+          {ozonSections.filter(section => section.id !== "service").map(section => {
             const selected = section.id === activeSection.id;
             return <button key={section.id} type="button" onClick={() => { if (!selected) setActiveTab(section.tabs[0].id); }}
               aria-current={selected ? "true" : undefined}
@@ -3788,8 +3772,24 @@ export default function OzonPage() {
               {section.label}
             </button>;
           })}
+          <details key={activeSection.id} style={{ position: "relative", marginLeft: "auto" }}>
+            <summary aria-label="Дополнительные действия Ozon" title="Дополнительные действия" style={{ listStyle: "none", display: "grid", placeItems: "center", width: 44, height: 44, boxSizing: "border-box", border: "1px solid #e2e8f0", borderRadius: 10, background: activeSection.id === "service" ? "#eff6ff" : "#fff", cursor: "pointer", fontSize: 22, fontWeight: 800 }}>⋯</summary>
+            <button type="button" onClick={() => setActiveTab("diagnostics")} style={{ position: "absolute", zIndex: 5, right: 0, top: 48, minHeight: 44, padding: "8px 16px", fontWeight: 750, background: "#fff", color: "#334155", border: "1px solid #cbd5e1", borderRadius: 10, boxShadow: "0 4px 12px #0f172a20", cursor: "pointer" }}>Диагностика</button>
+          </details>
         </nav>
-        {activeSection.tabs.length > 1 && <nav aria-label={`Подразделы: ${activeSection.label}`} style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 12, paddingTop: 12, borderTop: "1px solid #e2e8f0" }}>
+        {activeSection.id === "service" && <nav aria-label="Инструменты диагностики" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12, borderTop: "1px solid #e2e8f0", paddingTop: 12 }}>
+          {diagnosticGroups.map(group => <label key={group.label} style={{ display: "grid", gap: 4, color: "#475569", fontSize: 12, minWidth: 0, maxWidth: "100%" }}>
+            {group.label}
+            <select value={group.tabs.some(id => id === activeTab) ? activeTab : ""} onChange={event => {
+              const id = group.tabs.find(tab => tab === event.currentTarget.value);
+              if (id) setActiveTab(id);
+            }} style={{ ...inputStyle, minHeight: 44, maxWidth: "100%" }}>
+              <option value="" disabled>Выбрать инструмент</option>
+              {group.tabs.map(id => <option key={id} value={id}>{allOzonTabs.find(tab => tab.id === id)?.label}</option>)}
+            </select>
+          </label>)}
+        </nav>}
+        {activeSection.id !== "service" && activeSection.tabs.length > 1 && <nav aria-label={`Подразделы: ${activeSection.label}`} style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 12, paddingTop: 12, borderTop: "1px solid #e2e8f0" }}>
           {activeSection.tabs.map(tab => <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} aria-current={activeTab === tab.id ? "page" : undefined}
             style={{ border: activeTab === tab.id ? "1px solid #93c5fd" : "1px solid #e2e8f0", borderRadius: 10, background: activeTab === tab.id ? "#eff6ff" : "#fff", color: activeTab === tab.id ? "#005bff" : "#475569", padding: "10px 12px", minHeight: 44, fontWeight: 750, cursor: "pointer" }}>{tab.label}</button>)}
         </nav>}
@@ -3821,7 +3821,8 @@ export default function OzonPage() {
       {activeTab === "stocks" && <Stocks />}
       {activeTab === "matching" && <Matching />}
       {activeTab === "promotions" && <Promotions />}
-      {activeTab === "card-import" && <OzonCatalogPilot />}
+      {activeTab === "card-import" && <OzonCatalogPilot key="catalog" />}
+      {activeTab === "catalog-diagnostics" && <OzonCatalogPilot key="catalog-diagnostics" diagnostics />}
       {activeTab === "fbo" && <FboSupply />}
       {activeTab === "fbs" && <OzonFbsOrders />}
       {activeTab === "order-sync" && <OzonOrderSync />}
