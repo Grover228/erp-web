@@ -114,7 +114,8 @@ BEGIN
    IF v_n<>1 OR v_own_reserve<>v_qty THEN RAISE EXCEPTION 'reserve_mismatch'; END IF;
   END IF;
   IF v_action<>'release' AND (v_on_hand<v_qty OR v_available+v_own_reserve<v_qty OR v_available<0) THEN RAISE EXCEPTION 'insufficient_channel_stock'; END IF;
-  -- A pilot is accepted only if the expected AFTER balances exactly match fresh Ozon stock.
+  -- Reconcile available stock with fresh Ozon evidence. For reserve, the exact
+  -- current posting proves the commitment; Ozon may omit it from aggregate reserved.
   -- No other pending order or historical reserve for this article is allowed.
   IF EXISTS (
    SELECT 1 FROM public.ozon_order_mirror q
@@ -144,8 +145,10 @@ BEGIN
   v_expected_hand:=v_on_hand-CASE WHEN v_action='debit' THEN v_qty ELSE 0 END;
   v_expected_reserve:=CASE WHEN v_action='reserve' THEN v_qty ELSE 0 END;
   v_expected_free:=v_expected_hand-v_expected_reserve;
-  IF v_expected_free<0 OR rr.remote_free IS DISTINCT FROM v_expected_free OR rr.remote_reserved IS DISTINCT FROM v_expected_reserve THEN RAISE EXCEPTION 'pilot_remote_balance_mismatch';END IF;
-  v_lines:=v_lines||jsonb_build_array(jsonb_build_object('kind',v_kind,'product',v_product,'item',v_item,'quantity',v_qty,'article',v_article,'beforeHand',v_on_hand,'beforeReserved',v_own_reserve,'beforeFree',v_available,'afterHand',v_expected_hand,'afterReserved',v_expected_reserve,'afterFree',v_expected_free));
+  IF v_expected_free<0 OR rr.remote_free IS DISTINCT FROM v_expected_free OR (rr.remote_reserved IS DISTINCT FROM v_expected_reserve
+      AND NOT (v_action='reserve' AND rr.remote_reserved IS NOT DISTINCT FROM 0))
+  THEN RAISE EXCEPTION 'pilot_remote_balance_mismatch';END IF;
+  v_lines:=v_lines||jsonb_build_array(jsonb_build_object('kind',v_kind,'product',v_product,'item',v_item,'quantity',v_qty,'article',v_article,'beforeHand',v_on_hand,'beforeReserved',v_own_reserve,'beforeFree',v_available,'afterHand',v_expected_hand,'afterReserved',v_expected_reserve,'afterFree',v_expected_free,'ozonFree',rr.remote_free,'ozonReserved',rr.remote_reserved));
  END LOOP;
  IF (SELECT count(DISTINCT coalesce(x->>'product',x->>'item')) FROM jsonb_array_elements(v_lines)x)<>jsonb_array_length(v_lines) THEN RAISE EXCEPTION 'duplicate_inventory_target'; END IF;
  IF reserved_op.id IS NOT NULL AND (SELECT count(*) FROM public.stock_reservations WHERE source_document_type='ozon_auto_stock' AND source_document_id=reserved_op.id AND status='active')<>jsonb_array_length(v_lines) THEN RAISE EXCEPTION 'extra_reservation'; END IF;
