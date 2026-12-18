@@ -1,3 +1,4 @@
+import ChzCardDraftWizard from "./ChzCardDraftWizard";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import { getCryptoProCertificates, signChallengeWithCryptoPro, verifyDetachedSignatureWithCryptoPro, verifyAttachedSignatureWithCryptoPro, type CryptoProCertificateInfo, type CryptoProDetachedVerification } from "../integrations/cryptopro";
@@ -872,6 +873,8 @@ export default function ChestnyZnakPage() {
               ERP читает только ваши карточки Национального каталога. Ничего в Честном ЗНАКе на этом этапе не создаётся и не изменяется.
             </div>
           </div>
+
+          <ChzCardDraftWizard mappedProductIds={catalogLoaded ? productMappings.map((row) => row.product_id) : undefined} />
 
           <button
             type="button"
