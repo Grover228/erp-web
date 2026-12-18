@@ -1233,22 +1233,25 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose }: {
       )}
       {viewProduct && (
         <div onClick={closeProductCard} style={modalOverlayStyle}>
-          <div onClick={(e) => e.stopPropagation()} style={modalBoxStyle}>
-            <div style={modalHeaderStyle}>
-              <div>
-                <div style={modalTitleStyle}>Карточка изделия</div>
-                <div style={{ color: "#64748b", marginTop: 4 }}>
-                  {viewProduct.name}
-                </div>
+          <div onClick={(e) => e.stopPropagation()} style={modalBoxStyle} className="erp-product-panel" role="dialog" aria-modal="true" aria-labelledby="erp-product-name">
+            <div style={modalHeaderStyle} className="erp-product-header">
+              <div className="erp-product-heading">
+                <div className="erp-product-kicker">{isEditMode?"Редактирование · ERP":"Изделие"}</div>
+                <h2 id="erp-product-name">{viewProduct.name}</h2>
+                <div className="erp-product-chips">{[viewProduct.article,viewProduct.color_name,viewProduct.size_name&&"Размер "+viewProduct.size_name,viewProduct.composition].filter(Boolean).map((value,i)=><span key={i}>{value}</span>)}</div>
               </div>
+              {!isEditMode&&<button type="button" className="erp-product-edit" onClick={()=>{fillEditForm(viewProduct);setIsEditMode(true);}} style={primaryButtonStyle}>Редактировать</button>}
 
-              <button onClick={closeProductCard} style={closeButtonStyle}>
+              <button type="button" onClick={closeProductCard} style={closeButtonStyle} aria-label="Закрыть карточку">
                 ×
               </button>
             </div>
 
             {!isEditMode && (
               <>
+                <LinkedOzonCard key={viewProduct.id} id={viewProduct.id} article={viewProduct.article} kind="product" description={viewProduct.description}/>
+                <details className="erp-product-disclosure">
+                  <summary>Учётные данные</summary>
                 <div
                   style={{
                     display: "grid",
@@ -1256,16 +1259,12 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose }: {
                     gap: 12,
                   }}
                 >
-                  <Info label="Название" value={viewProduct.name} />
                   <Info label="Артикул" value={viewProduct.article || "—"} />
                   <Info label="Штрихкод" value={viewProduct.barcode || "—"} />
                   <Info label="GTIN" value={viewProduct.gtin || "—"} />
                   <Info label="ТН ВЭД" value={viewProduct.tnved || "—"} />
                   <Info label="Бренд на этикетке" value={viewProduct.brand || "—"} />
                   <Info label="Изделие на этикетке" value={viewProduct.label_name || "—"} />
-                  <Info label="Цвет" value={viewProduct.color_name || "—"} />
-                  <Info label="Размер" value={viewProduct.size_name || "—"} />
-                  <Info label="Состав" value={viewProduct.composition || "—"} />
                   <Info
                     label="Единица измерения"
                     value={getUnitLabel(viewProduct.unit_id)}
@@ -1298,9 +1297,8 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose }: {
                   />
                 </div>
 
-                <TextBlock label="Описание" value={viewProduct.description || "—"} />
-                <TextBlock label="Комментарий" value={viewProduct.comment || "—"} />
-                <LinkedOzonCard key={viewProduct.id} id={viewProduct.id} article={viewProduct.article} kind="product" />
+                {viewProduct.comment&&<TextBlock label="Комментарий" value={viewProduct.comment}/>}
+                </details>
 
                 <div
                   style={{
@@ -1352,15 +1350,7 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose }: {
                     {movingId ? "Перенос..." : "Перенести в имущество"}
                   </button>
 
-                  <button
-                    onClick={() => {
-                      fillEditForm(viewProduct);
-                      setIsEditMode(true);
-                    }}
-                    style={primaryButtonStyle}
-                  >
-                    Редактировать
-                  </button>
+
                 </div>
               </>
             )}
@@ -1593,7 +1583,7 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose }: {
                       background: updating ? "#a5b4fc" : "#4f46e5",
                     }}
                   >
-                    {updating ? "Сохранение..." : "Сохранить изменения"}
+                    {updating ? "Сохранение..." : "Сохранить в ERP"}
                   </button>
                 </div>
               </form>
