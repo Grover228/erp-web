@@ -7,6 +7,46 @@ DO $$ DECLARE e jsonb;r jsonb;BEGIN
 END$$;
 RESET ROLE;
 INSERT INTO public.ozon_stock_pilots(seller_client_id,baseline_id,expires_at) SELECT seller_client_id,id,now()+interval '1 day' FROM public.ozon_stock_cutover_baselines;
+
+-- Previous handoff recorded in the exact opening baseline must not block the next order.
+WITH b AS (SELECT * FROM public.ozon_stock_cutover_baselines WHERE seller_client_id='seller')
+INSERT INTO public.ozon_order_mirror(seller_client_id,scheme,posting_number,status,order_at,first_seen_at,products,last_seen_at)
+SELECT 'seller','FBS','old-at-carrier','delivering',b.legacy_end::timestamptz-interval '1 day',b.legacy_end::timestamptz-interval '1 day',
+ '[{"sku":"1","offer_id":"a","quantity":1}]'::jsonb,s.refreshed_at
+FROM b JOIN public.ozon_order_sync_state s ON s.seller_client_id=b.seller_client_id AND s.scheme='FBS';
+INSERT INTO public.ozon_stock_cutover_orders(baseline_id,scheme,posting_number,observed_status,order_at,first_seen_at,products)
+SELECT b.id,o.scheme,o.posting_number,o.status,o.order_at,o.first_seen_at,o.products
+FROM public.ozon_stock_cutover_baselines b JOIN public.ozon_order_mirror o ON o.seller_client_id=b.seller_client_id
+WHERE o.posting_number='old-at-carrier';
+-- Boundary exception is narrow: a different unresolved order, with no opening proof, still blocks.
+INSERT INTO public.ozon_order_mirror(seller_client_id,scheme,posting_number,status,order_at,first_seen_at,products,last_seen_at)
+SELECT seller_client_id,scheme,'unproven-at-carrier',status,order_at,first_seen_at,products,last_seen_at
+FROM public.ozon_order_mirror WHERE posting_number='old-at-carrier';
+UPDATE public.ozon_stock_pilots p SET state='selected',posting_number=o.posting_number,products=public.ozon_preview_canonical_products(o.products)
+FROM public.ozon_order_mirror o WHERE p.seller_client_id=o.seller_client_id AND o.posting_number='new-after';
+SET ROLE service_role;
+DO $$ DECLARE r jsonb;
+BEGIN
+ r:=public.ozon_fbs_publish_preview('seller',jsonb_build_object('complete',true,'warehouse',jsonb_build_object('id','123','isRfbs',false),'fetchedAt',now(),'stocks','[{"article":"a","sku":"1","free":5,"reserved":1,"present":6}]'::jsonb));
+ BEGIN
+  PERFORM public.ozon_post_pilot_operation('seller','FBS','new-after',(r->>'runId')::uuid);
+  RAISE EXCEPTION 'unproven old order was ignored';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'pilot_other_open_order' THEN RAISE; END IF; END;
+END$$;
+RESET ROLE;
+DELETE FROM public.ozon_order_mirror WHERE posting_number='unproven-at-carrier';
+-- Do not infer the current reserve from free quantity alone.
+SET ROLE service_role;
+DO $$ DECLARE r jsonb;
+BEGIN
+ r:=public.ozon_fbs_publish_preview('seller',jsonb_build_object('complete',true,'warehouse',jsonb_build_object('id','123','isRfbs',false),'fetchedAt',now(),'stocks','[{"article":"a","sku":"1","free":5,"reserved":0,"present":5}]'::jsonb));
+ BEGIN
+  PERFORM public.ozon_post_pilot_operation('seller','FBS','new-after',(r->>'runId')::uuid);
+  RAISE EXCEPTION 'reserve without remote evidence';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'pilot_remote_balance_mismatch' THEN RAISE; END IF; END;
+END$$;
+RESET ROLE;
+
 SET ROLE service_role;
 DO $$ DECLARE e jsonb;r jsonb;BEGIN
  e:=jsonb_build_object('complete',true,'warehouse',jsonb_build_object('id','123','isRfbs',false),'fetchedAt',now(),'stocks','[{"article":"a","sku":"1","free":5,"reserved":1,"present":6}]'::jsonb);
