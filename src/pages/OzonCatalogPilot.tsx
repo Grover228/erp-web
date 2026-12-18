@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import OzonProductCardImport from "./OzonProductCardImport";
-import OzonCatalogSync, { OzonSnapshot } from "./OzonCatalogSync";
+import OzonCatalogSync, { OzonDescriptionDraft, OzonSnapshot } from "./OzonCatalogSync";
 
 type Product = {id:string;article:string|null;name:string;description:string|null;brand:string|null;barcode:string|null;gtin:string|null;tnved:string|null;color_name:string|null;size_name:string|null;composition:string|null};
 type Resale = {id:string;article:string|null;name:string;barcode:string|null;gtin:string|null;tnved:string|null};
@@ -73,6 +73,7 @@ export default function OzonCatalogPilot({ diagnostics = false }: { diagnostics?
    <div style={{color:colors[active.state]}}>{active.state}</div><small>Последнее обновление сопоставления Ozon: {active.mapping?.updated_at||"нет данных"}</small>
    {active.product&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:8}}>{Object.entries({"Артикул":active.product.article,"Бренд":active.product.brand,"Штрихкод":active.product.barcode,"GTIN":active.product.gtin,"ТН ВЭД":active.product.tnved,"Цвет":active.product.color_name,"Размер":active.product.size_name,"Состав":active.product.composition,"Описание":active.product.description}).map(([k,v])=><div key={k}><small style={{color:"#64748b"}}>{k}</small><div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{v||"—"}</div></div>)}</div>}
    {active.resale&&<div>Товар на перепродажу · {active.resale.article} · Штрихкод: {active.resale.barcode||"—"} · GTIN: {active.resale.gtin||"—"} · ТН ВЭД: {active.resale.tnved||"—"}</div>}
+   {active.state==="Связь совпадает"&&active.card?.imported_at&&active.card.offer_id===active.article&&active.card.ozon_product_id===active.mapping?.ozon_product_id&&<OzonDescriptionDraft key={active.key+active.card.imported_at} article={active.article} snapshot={active.card.remote_snapshot}/>}
    {active.card?.remote_snapshot?.info!=null&&<OzonSnapshot snapshot={active.card.remote_snapshot}/>}
    <div>Сохранённая карточка: {active.card?active.card.sync_status:"ещё не загружена"}</div>{diagnostics&&active.card&&<details><summary>Данные, полученные из Ozon</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(active.card.remote_snapshot,null,2)}</pre></details>}
    <small>Редактирование учётных полей — в справочниках ERP. Импорт сохраняет данные Ozon отдельно; публикация в Ozon не подключена.</small>
