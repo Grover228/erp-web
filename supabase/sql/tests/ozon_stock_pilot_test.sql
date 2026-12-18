@@ -25,26 +25,26 @@ FROM public.ozon_order_mirror WHERE posting_number='old-at-carrier';
 UPDATE public.ozon_stock_pilots p SET state='selected',posting_number=o.posting_number,products=public.ozon_preview_canonical_products(o.products)
 FROM public.ozon_order_mirror o WHERE p.seller_client_id=o.seller_client_id AND o.posting_number='new-after';
 SET ROLE service_role;
-DO $ DECLARE r jsonb;
+DO $$ DECLARE r jsonb;
 BEGIN
  r:=public.ozon_fbs_publish_preview('seller',jsonb_build_object('complete',true,'warehouse',jsonb_build_object('id','123','isRfbs',false),'fetchedAt',now(),'stocks','[{"article":"a","sku":"1","free":5,"reserved":1,"present":6}]'::jsonb));
  BEGIN
   PERFORM public.ozon_post_pilot_operation('seller','FBS','new-after',(r->>'runId')::uuid);
   RAISE EXCEPTION 'unproven old order was ignored';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'pilot_other_open_order' THEN RAISE; END IF; END;
-END$;
+END$$;
 RESET ROLE;
 DELETE FROM public.ozon_order_mirror WHERE posting_number='unproven-at-carrier';
 -- Do not infer the current reserve from free quantity alone.
 SET ROLE service_role;
-DO $ DECLARE r jsonb;
+DO $$ DECLARE r jsonb;
 BEGIN
  r:=public.ozon_fbs_publish_preview('seller',jsonb_build_object('complete',true,'warehouse',jsonb_build_object('id','123','isRfbs',false),'fetchedAt',now(),'stocks','[{"article":"a","sku":"1","free":5,"reserved":0,"present":5}]'::jsonb));
  BEGIN
   PERFORM public.ozon_post_pilot_operation('seller','FBS','new-after',(r->>'runId')::uuid);
   RAISE EXCEPTION 'reserve without remote evidence';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'pilot_remote_balance_mismatch' THEN RAISE; END IF; END;
-END$;
+END$$;
 RESET ROLE;
 
 SET ROLE service_role;
