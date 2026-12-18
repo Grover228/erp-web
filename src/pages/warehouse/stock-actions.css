@@ -45,3 +45,20 @@
 .stock-quantity-action:hover { background: #eff6ff; border-color: #bfdbfe; }
 .stock-quantity-action:focus-visible,
 .stock-name-action:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+
+.stock-compact-toolbar {display:grid; grid-template-columns:minmax(140px,.8fr) minmax(180px,1fr) auto; gap:10px; align-items:end}
+.stock-compact-toolbar label {display:grid; gap:4px; min-width:0}
+.stock-compact-toolbar label>span {color:#475569;font-size:12px;font-weight:700}
+.stock-compact-toolbar input,.stock-compact-toolbar select,.stock-compact-filters select {min-width:0;max-width:100%;border:1px solid #cbd5e1;border-radius:9px;background:white;color:#0f172a;padding:8px;font-size:14px}
+.stock-compact-tools {display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.stock-compact-actions summary,.stock-compact-filters summary {cursor:pointer;color:#334155;font-weight:700;padding:7px 0}
+.stock-compact-actions summary {white-space:nowrap}
+.stock-compact-article {display:block;color:#64748b;font-size:11px;overflow-wrap:anywhere;margin-top:3px}
+@media(max-width:760px) {
+ .stock-compact-toolbar {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .stock-compact-tools {grid-column:1/-1}
+}
+@media(max-width:480px) {
+ .stock-compact-table[style*="min-width: 0"] :is(th,td) {padding:7px 5px!important;font-size:12px!important}
+ .stock-compact-table .stock-name-action {font-size:inherit}
+}
