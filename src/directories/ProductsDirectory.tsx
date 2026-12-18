@@ -1361,6 +1361,7 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose, sto
 
             {isEditMode && (
               <>
+              {viewProduct.article === "sal-001" && <OzonCardEditPilot key={viewProduct.id} localId={viewProduct.id} />}
               <form
                 onSubmit={handleUpdateProduct}
                 style={{
@@ -1592,7 +1593,6 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose, sto
                   </button>
                 </div>
               </form>
-              {viewProduct.article === "sal-001" && <OzonCardEditPilot key={viewProduct.id} localId={viewProduct.id} />}
               </>
             )}
           </div>
