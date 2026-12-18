@@ -1,3 +1,4 @@
+import "../../../src/lib/ozon-bank-statement.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { reconcilePayouts } from "./payout-reconciliation.mjs";
