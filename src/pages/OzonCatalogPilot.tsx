@@ -51,6 +51,32 @@ export default function OzonCatalogPilot({ diagnostics = false }: { diagnostics?
   return result;
  },[products,mappings,cards,resale]);
  const visible=rows.filter(r=>(filter==="Все"||r.state===filter)&&[r.article,r.product?.name,r.resale?.name,r.mapping?.name,r.mapping?.ozon_product_id,r.product?.barcode,r.resale?.barcode].some(v=>text(v).toLowerCase().includes(search.trim().toLowerCase())));
+ const [photoBusy,setPhotoBusy]=useState(false);
+ const [photoReport,setPhotoReport]=useState("");
+ const [photoIssues,setPhotoIssues]=useState<Array<{offer:string;error:string}>>([]);
+ async function syncPhotos(action:"preview"|"apply"){
+  if(photoBusy)return;
+  const offers=[...new Set(cards.filter(c=>c.imported_at).map(c=>c.offer_id))];
+  setPhotoBusy(true);setPhotoIssues([]);
+  let same=0,changed=0;
+  const issues:Array<{offer:string;error:string}>=[];
+  try{
+   for(let i=0;i<offers.length;i+=20){
+    const batch=offers.slice(i,i+20);
+    setPhotoReport("Сверяю фото: "+(i+1)+"–"+(i+batch.length)+" из "+offers.length);
+    const {data,error}=await supabase.functions.invoke("ozon-card-photo-reconcile",{body:{action,offers:batch}});
+    if(error||!Array.isArray(data?.results)){for(const offer of batch)issues.push({offer,error:error?.message||"Нет результата"});continue;}
+    for(const result of data.results){
+     if(result.state==="same")same++;
+     else if(result.state==="different"||result.state==="updated")changed++;
+     else issues.push({offer:result.offer,error:result.error||"Нет результата"});
+    }
+   }
+   if(action==="apply")await load();
+   setPhotoReport("Сверено: "+offers.length+" · Совпало: "+same+" · "+(action==="apply"?"Обновлено в ERP: ":"Различается: ")+changed+" · Пропущено: "+issues.length);
+  }catch(e){setPhotoReport(e instanceof Error?e.message:"Ошибка сверки");}
+  finally{setPhotoIssues(issues);setPhotoBusy(false);}
+ }
  const active=rows.find(r=>r.key===selected);
  const detailsRef=useRef<HTMLDialogElement>(null);
  const activeKey=active?.key;
@@ -65,6 +91,12 @@ export default function OzonCatalogPilot({ diagnostics = false }: { diagnostics?
   {showCreate&&<OzonProductCardImport/>}
   <OzonCatalogSync offers={mappings.map(m=>m.offer_id)} onImported={load}/>
   </> : <small style={{color:"#64748b"}}>Здесь показана сохранённая копия карточки. Последние правки на Ozon появятся после импорта.</small>}
+  <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+   <button type="button" style={button} disabled={busy||photoBusy||!cards.length} onClick={()=>void syncPhotos("preview")}>Сверить фото с Ozon</button>
+   <button type="button" style={button} disabled={busy||photoBusy||!cards.length} onClick={()=>void syncPhotos("apply")}>Обновить фото в ERP из Ozon</button>
+  </div>
+  {photoReport&&<div role="status">{photoReport}</div>}
+  {!!photoIssues.length&&<details><summary>Пропущенные карточки</summary><ul>{photoIssues.map(v=><li key={v.offer}>{v.offer}: {v.error}</li>)}</ul></details>}
   {error&&<div role="alert" style={{color:"#b91c1c"}}>{error}</div>}
   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><input aria-label="Поиск товаров" placeholder="Название, артикул, штрихкод или ID" value={search} onChange={e=>setSearch(e.target.value)} style={{padding:8,border:"1px solid #cbd5e1",borderRadius:8,minWidth:220}}/><select aria-label="Статус связи" value={filter} onChange={e=>setFilter(e.target.value)}>{["Все",...Object.keys(colors)].map(s=><option key={s}>{s}</option>)}</select></div>
   <small>{busy?"Загрузка…":visible.length+" из "+rows.length+" позиций"}</small>
