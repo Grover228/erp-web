@@ -102,5 +102,47 @@ function CostCoverage({from,to,net}:{from:string;to:string;net:number}){
  </details>;
 }
 export default function OzonAccrualBySku(props:{from:string;to:string;net:number;loadedDays:number}){
- return <><SkuBreakdown {...props}/><CostCoverage key={props.from+":"+props.to+":"+props.net+":"+props.loadedDays} {...props}/></>;
+ return <><AccrualHistory/><SkuBreakdown {...props}/><CostCoverage key={props.from+":"+props.to+":"+props.net+":"+props.loadedDays} {...props}/></>;
+}
+
+type HistoryMonth={month:string;through:string;archive_days:number;api_days:number;missing_days:number;net_cents:number|null};
+type HistoryReport={source:"ozon_finance_history";as_of:string;months:HistoryMonth[];net_cents:number|null;missing_days:number};
+const historyMonth=new Intl.DateTimeFormat("ru-RU",{month:"long",year:"numeric",timeZone:"UTC"});
+function AccrualHistory(){
+ const [open,setOpen]=useState(false);
+ const [result,setResult]=useState<HistoryReport|null>(null);
+ const [failed,setFailed]=useState(false);
+ const [revision,setRevision]=useState(0);
+ useEffect(()=>{
+  if(!open)return;
+  let active=true;
+  void (async()=>{
+   try{
+    const {data,error}=await supabase.rpc("ozon_finance_history_months");
+    if(!active)return;
+    if(error||data?.source!=="ozon_finance_history"||!Array.isArray(data.months)){setFailed(true);return;}
+    setResult(data as HistoryReport);
+   }catch{if(active)setFailed(true);}
+  })();
+  return()=>{active=false;};
+ },[open,revision]);
+ return <details onToggle={e=>{const next=e.currentTarget.open;if(next){setResult(null);setFailed(false);}setOpen(next);}}>
+  <summary style={{cursor:"pointer",fontWeight:600}}>История начислений с мая 2026</summary>
+  {open&&<div style={{display:"grid",gap:8,paddingTop:8}}>
+   <div style={{fontSize:12,color:"#475569"}}>До 28 июля 2026: исходный отчёт Ozon. С 28 июля: автоматическая загрузка. Возвраты, комиссии и услуги уже учтены. Это не прибыль и не зачисления на счёт.</div>
+   {failed?<div role="status">Не удалось загрузить историю. <button type="button" onClick={()=>{setFailed(false);setRevision(v=>v+1);}}>Повторить</button></div>:!result?
+    <div role="status">Загружаю историю…</div>:<>
+    {result.net_cents!==null?<div><b>Начислено по {new Date(result.as_of+"T00:00:00Z").toLocaleDateString("ru-RU",{timeZone:"UTC"})}: {money(result.net_cents)}</b></div>:
+      <div role="status">Пропущено дней: {result.missing_days}. Общий итог появится, когда загрузятся все дни.</div>}
+    <div style={{maxWidth:"100%",overflowX:"auto"}} tabIndex={0} aria-label="История начислений по месяцам"><table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
+     <thead><tr><th scope="col" style={{textAlign:"left"}}>Месяц</th><th scope="col" style={{textAlign:"left"}}>Источник</th><th scope="col" style={{textAlign:"right"}}>Начислено</th></tr></thead>
+     <tbody>{result.months.map(m=><tr key={m.month} style={{borderTop:"1px solid #e2e8f0"}}>
+      <th scope="row" style={{textAlign:"left",padding:"6px 4px",fontWeight:500}}>{historyMonth.format(new Date(m.month+"T00:00:00Z"))}</th>
+      <td style={{padding:"6px 4px"}}>{m.missing_days?"Не хватает дней":m.archive_days&&m.api_days?"Excel и API":m.archive_days?"Excel":"API"}</td>
+      <td style={{textAlign:"right",padding:"6px 4px",whiteSpace:"nowrap"}}>{m.net_cents===null?"—":money(m.net_cents)}</td>
+     </tr>)}</tbody>
+    </table></div>
+   </>}
+  </div>}
+ </details>;
 }
