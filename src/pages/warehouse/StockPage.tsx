@@ -105,6 +105,10 @@ type ColorCatalogItem = {
   hex: string | null;
 };
 
+type StockCover = {offer_id:string; product_id:string|null; snapshot_id:string|null; snapshot_kind:string|null; cover:string|null};
+function safeStockCover(cover:unknown):cover is string {
+  return typeof cover==="string"&&/^https:\/\/(?:[a-z0-9-]+\.)*(?:ozon\.ru|ozone\.ru|ozonusercontent\.com|ozoncdn\.com)(?::443)?\/[^\s\\]*$/i.test(cover);
+}
 type StockMovementRow = {
   id?: string;
   warehouse_id?: string | null;
@@ -218,6 +222,25 @@ export default function StockPage() {
   const [selectedHatSize, setSelectedHatSize] = useState("");
   const [availability, setAvailability] = useState<Availability>("all");
   const [showColumns, setShowColumns] = useState(false);
+  const [stockCovers, setStockCovers] = useState<Map<string,StockCover>>(new Map());
+  const [failedCovers, setFailedCovers] = useState<Set<string>>(new Set());
+  useEffect(()=>{
+    let cancelled=false;
+    async function loadCovers(){
+      try{
+        const {data,error}=await supabase.from("ozon_product_cards")
+          .select("offer_id,product_id,snapshot_id:remote_snapshot->>local_id,snapshot_kind:remote_snapshot->>local_kind,cover:remote_snapshot->images->>0")
+          .not("imported_at","is",null).limit(1000);
+        if(!cancelled&&!error&&data){
+          setStockCovers(new Map((data as StockCover[]).filter(row=>safeStockCover(row.cover)).map(row=>[row.offer_id,row])));
+          setFailedCovers(new Set());
+        }
+      }catch{ /* Photos are optional: never block warehouse accounting. */ }
+    }
+    void loadCovers();
+    window.addEventListener("focus",loadCovers);
+    return ()=>{cancelled=true;window.removeEventListener("focus",loadCovers);};
+  },[]);
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
   const [fullCard, setFullCard] = useState<{itemType: "product" | "resale_product"; itemId: string} | null>(null);
 
@@ -1158,6 +1181,7 @@ export default function StockPage() {
             <table className="stock-compact-table" style={{...tableStyle,minWidth:showColumns?980:0}}>
               <thead>
                 <tr>
+                  <th scope="col" className="stock-cover-cell">Фото</th>
                   {showColumns&&<th style={thStyle}>Тип</th>}
                   <th style={thStyle}>Товар</th>
                   {showColumns&&<th style={thStyle}>Артикул</th>}
@@ -1173,12 +1197,24 @@ export default function StockPage() {
               </thead>
 
               <tbody>
-                {filteredRows.map((row) => (
+                {filteredRows.map((row) => {
+                  const matched=stockCovers.get(row.article);
+                  const matchesId=matched?.snapshot_id===row.itemId&&(
+                    (row.itemType==="product"&&matched.snapshot_kind==="product"&&matched.product_id===row.itemId)||
+                    (row.itemType==="resale_product"&&matched.snapshot_kind==="resale"&&matched.product_id===null)
+                  );
+                  const cover=matchesId&&matched&&safeStockCover(matched.cover)&&!failedCovers.has(matched.cover)?matched.cover:null;
+                  return (
                   <tr
                     key={row.key}
                     onClick={() => setSelectedRowKey(row.key)}
                     style={clickableRowStyle}
                   >
+                    <td className="stock-cover-cell">
+                      {cover?<button className="stock-cover-button" type="button" aria-label={"Открыть карточку: "+row.name} onClick={e=>{e.stopPropagation();openFullCard(row);}}>
+                        <img src={cover} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={()=>setFailedCovers(prev=>new Set(prev).add(cover))}/>
+                      </button>:<span className="stock-cover-empty" aria-label="Нет фото">·</span>}
+                    </td>
                     {showColumns&&<td style={tdStyle}>
                       <span style={typeBadgeStyle(row.itemType)}>
                         {getItemTypeLabel(row.itemType)}
@@ -1239,7 +1275,8 @@ export default function StockPage() {
                       </div>
                     </td>}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -19,31 +19,45 @@
     <title>Стритстрим ERP</title>
 
     <style>
-      #app-splash {
+      .stream-startup {
         position: fixed;
         inset: 0;
-        z-index: 999999;
-        background: #111827 url('/splash-1080x1920.png') center center / cover no-repeat;
-        opacity: 1;
-        transition: opacity 220ms ease;
-        pointer-events: none;
+        z-index: 1200;
+        display: grid;
+        place-items: center;
+        box-sizing: border-box;
+        padding: 24px;
+        background: #111827;
+        color: #f6f8ff;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       }
-
-      #app-splash.app-splash--hide {
-        opacity: 0;
+      .stream-startup__wordmark {
+        display: inline-block;
+        font-size: clamp(25px, 7.4vw, 76px);
+        font-weight: 850;
+        line-height: 1.06;
+        letter-spacing: .105em;
+        text-indent: .105em;
+        white-space: nowrap;
+        text-align: center;
       }
-
-      @media (min-width: 900px) {
-        #app-splash {
-          background-size: contain;
-          background-color: #111827;
-        }
+      .stream-startup__wordmark::after {
+        content: "";
+        display: block;
+        width: clamp(36px, 10vw, 76px);
+        height: 3px;
+        margin: clamp(14px, 3vw, 23px) auto 0;
+        border-radius: 999px;
+        background: #6b8fff;
       }
+      #app-splash {z-index: 999999; pointer-events: none; opacity: 1; transition: opacity 220ms ease;}
+      #app-splash.app-splash--hide {opacity: 0;}
+      @media (prefers-reduced-motion: reduce) {#app-splash {transition: none;}}
     </style>
   </head>
 
   <body>
-    <div id="app-splash" aria-hidden="true"></div>
+    <div id="app-splash" class="stream-startup" aria-hidden="true"><span class="stream-startup__wordmark">СТРИТСТРИМ</span></div>
     <div id="root"></div>
     <script src="/cadesplugin_api.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.7.0/dist/bwip-js-min.js"></script>
