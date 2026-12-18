@@ -42,6 +42,31 @@ export function OzonSnapshot({snapshot,expanded=false}:{snapshot:Record<string,u
   <small>Фотографии отображаются по исходным ссылкам Ozon; файлы отдельно не копируются. Штрихкоды, GTIN и ТН ВЭД требуют ручной проверки.</small>
  </section>;
 }
+export function OzonDescriptionDraft({article, snapshot}:{article:string;snapshot:Record<string,unknown>}){
+ const raw=record(snapshot.description).description;
+ const original=typeof raw==="string"?descriptionText(raw):"";
+ const [draft,setDraft]=useState(original);
+ const [reviewed,setReviewed]=useState(false);
+ if(!original)return null;
+ const changed=Boolean(draft.trim())&&draft.trim()!==original.trim();
+ return <details style={{border:"1px solid #e2e8f0",borderRadius:8,padding:10}}>
+  <summary>Черновик описания для Ozon</summary>
+  <div style={{display:"grid",gap:8,marginTop:8}}>
+   <small>Артикул {article}. Черновик хранится, пока открыта карточка. На Ozon ничего не отправляется.</small>
+   <label style={{display:"grid",gap:4}}>Новое описание
+    <textarea rows={5} value={draft} onChange={e=>{setDraft(e.currentTarget.value);setReviewed(false);}} style={{width:"100%",boxSizing:"border-box"}}/>
+   </label>
+   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+    <button type="button" style={button} disabled={!changed} onClick={()=>setReviewed(true)}>Посмотреть изменения</button>
+    <button type="button" style={button} disabled={draft===original} onClick={()=>{setDraft(original);setReviewed(false);}}>Сбросить</button>
+   </div>
+   {reviewed&&changed&&<div role="region" aria-label="Сравнение описаний" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(220px, 100%),1fr))",gap:8}}>
+    <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><strong>В импортированной карточке</strong><p>{original}</p></div>
+    <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><strong>В черновике</strong><p>{draft.trim()}</p></div>
+   </div>}
+  </div>
+ </details>;
+}
 type CardTarget={id:string;article:string|null;kind:"product"|"resale"};
 type LinkedState={key:string;loading:boolean;error?:string;snapshot?:Record<string,unknown>;importedAt?:string};
 export function LinkedOzonCard({id,article,kind}:CardTarget){
@@ -72,7 +97,7 @@ export function LinkedOzonCard({id,article,kind}:CardTarget){
  if(!article)return null;
  const current=state.key===key?state:{key,loading:true};
  return <section style={{marginTop:12,minWidth:0,display:"grid",gap:8}}>
-  {current.loading?<small role="status">Загрузка карточки Ozon…</small>:current.error?<div role="alert" style={{color:"#b45309"}}>Данные Ozon: {current.error} <button type="button" style={button} onClick={()=>setRevision(v=>v+1)}>Повторить</button></div>:current.snapshot?<><small style={{color:"#15803d"}}>Карточка Ozon импортирована · {new Date(current.importedAt!).toLocaleString("ru-RU")}</small><OzonSnapshot snapshot={current.snapshot} expanded/></>:<small style={{color:"#64748b"}}>Нет доступной импортированной карточки Ozon для этого артикула.</small>}
+  {current.loading?<small role="status">Загрузка карточки Ozon…</small>:current.error?<div role="alert" style={{color:"#b45309"}}>Данные Ozon: {current.error} <button type="button" style={button} onClick={()=>setRevision(v=>v+1)}>Повторить</button></div>:current.snapshot?<><small style={{color:"#15803d"}}>Карточка Ozon импортирована · {new Date(current.importedAt!).toLocaleString("ru-RU")}</small><OzonDescriptionDraft key={key+current.importedAt} article={article} snapshot={current.snapshot}/><OzonSnapshot snapshot={current.snapshot} expanded/></>:<small style={{color:"#64748b"}}>Нет доступной импортированной карточки Ozon для этого артикула.</small>}
  </section>;
 }
 export default function OzonCatalogSync({offers,onImported}:{offers:string[];onImported:()=>Promise<void>}){
