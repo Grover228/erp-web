@@ -1,3 +1,4 @@
+import OzonCardEditPilot from "../pages/OzonCardEditPilot";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import { LinkedOzonCard, type ProductCardStock } from "../pages/OzonCatalogSync";
@@ -1359,6 +1360,7 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose, sto
             )}
 
             {isEditMode && (
+              <>
               <form
                 onSubmit={handleUpdateProduct}
                 style={{
@@ -1590,6 +1592,8 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose, sto
                   </button>
                 </div>
               </form>
+              {viewProduct.article === "sal-001" && <OzonCardEditPilot key={viewProduct.id} localId={viewProduct.id} />}
+              </>
             )}
           </div>
         </div>
