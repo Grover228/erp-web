@@ -1,5 +1,6 @@
 import {useEffect,useState} from "react";
 import {supabase} from "../supabase";
+import OzonAccrualBySku from "./OzonAccrualBySku";
 
 type Report={
  from:string;to:string;expected_days:number;loaded_days:number;missing_days:string[];latest_import:string|null;
@@ -58,6 +59,7 @@ export default function OzonIndependentAccruals(){
     </div>
     <div style={{fontSize:12,color:"#475569"}}>Операций: {t.operation_count}{r.fees.length>0? " · услуги и корректировки не прибавляются к итогу повторно":""}.</div>
     {warnings&&<div role="status" style={{color:"#92400e"}}>Требует сверки: несопоставленные строки {t.unclassified_rows}, расхождения сумм {t.differing_rows}, пропуски комиссии {t.missing_commission}, конфликты комиссии {t.commission_conflicts}. Неразложенная сумма по дням: {money(t.abs_daily_residual_cents)}.</div>}
+    <OzonAccrualBySku key={month+":"+refresh} from={r.from} to={r.to} net={t.net_cents} loadedDays={r.loaded_days}/>
     {r.fees.length>0&&<details><summary>Услуги по кодам Ozon</summary>{r.fees.map(f=><div key={f.type_id}>{f.type_id==="unclassified"?"Без кода": "Код "+f.type_id}: <b>{money(f.amount_cents)}</b> · строк {f.entry_count}</div>)}</details>}
    </>}
   </>}
