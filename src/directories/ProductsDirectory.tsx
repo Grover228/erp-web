@@ -1298,28 +1298,9 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose }: {
                 </div>
 
                 {viewProduct.comment&&<TextBlock label="Комментарий" value={viewProduct.comment}/>}
-                </details>
-
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "flex-end",
-                    gap: 10,
-                    marginTop: 16,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <button
-                    onClick={() => handleOpenTechCard(viewProduct)}
-                    style={{
-                      ...secondaryButtonStyle,
-                      borderColor: "#4f46e5",
-                      color: "#4338ca",
-                    }}
-                  >
-                    Техкарта изделия
-                  </button>
-
+                  <details className="erp-product-disclosure">
+                    <summary>Переклассификация товара</summary>
+                    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
                   <button
                     onClick={() => handleMoveToResaleProduct(viewProduct)}
                     disabled={Boolean(movingId)}
@@ -1349,7 +1330,29 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose }: {
                   >
                     {movingId ? "Перенос..." : "Перенести в имущество"}
                   </button>
+                    </div>
+                  </details>
+                </details>
 
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    gap: 10,
+                    marginTop: 16,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <button
+                    onClick={() => handleOpenTechCard(viewProduct)}
+                    style={{
+                      ...secondaryButtonStyle,
+                      borderColor: "#4f46e5",
+                      color: "#4338ca",
+                    }}
+                  >
+                    Техкарта изделия
+                  </button>
 
                 </div>
               </>
