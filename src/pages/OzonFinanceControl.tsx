@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {supabase} from "../supabase";
 import OzonPayoutReconciliation from "./OzonPayoutReconciliation";
+import OzonIndependentAccruals from "./OzonIndependentAccruals";
 type Summary={count:number;net:number;sales:number;commission:number;services:number;bonus?:number;residual:number;missing_commission:number;commission_conflicts:number;unclassified_rows:number;differing_rows:number;fees:{type_id:string;amount:number;count:number}[]};
 type Day={day:string;refreshed_at:string;summary:Summary;ledger_count:number;ledger_net:number|string;ledger_commission:number|string;missing_in_erp:number;changed_in_erp:number;absent_from_api:number};
 type State={status:string;attempt_at:string|null;refreshed_at:string|null;error_summary:string|null};
@@ -53,6 +54,7 @@ export default function OzonFinanceControl(){
 
  const total=days.reduce((a,d)=>({count:a.count+d.summary.count,net:a.net+d.summary.net,commission:a.commission+d.summary.commission,services:a.services+d.summary.services,bonus:a.bonus+(d.summary.bonus??0),residual:a.residual+d.summary.residual,missing:a.missing+d.missing_in_erp,changed:a.changed+d.changed_in_erp,absent:a.absent+d.absent_from_api}),{count:0,net:0,commission:0,services:0,bonus:0,residual:0,missing:0,changed:0,absent:0});
  return <section style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:14,padding:16,display:"grid",gap:10}}>
+ <OzonIndependentAccruals/>
  <strong>Контроль финансов Ozon · последние 7 завершённых дней</strong>
  <div style={{fontSize:13,color:"#64748b"}}>Независимый регистр начислений API. Сверяется с действующим учётом по идентификаторам, не изменяет себестоимость, остатки и финансовые операции ERP. Сумма начислений не равна прибыли или поступлению в банк.</div>
  <button type="button" disabled={busy} onClick={()=>void load(true)} style={{border:0,borderRadius:10,padding:12,background:"#005bff",color:"#fff",fontWeight:700}}>{busy?"Загрузка…":"Обновить финансовую сверку"}</button>
