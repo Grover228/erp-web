@@ -831,6 +831,15 @@ export default function StockPage() {
       .sort((a, b) => a.name.localeCompare(b.name, "ru"));
   }, [stockAvailable, incomingStock, products, resaleProducts, materials, consumables, colors, movements, productionCosts]);
 
+  const fullCardRow = fullCard && !loading && !error ? stockRows.find(
+    (row) => row.itemType === fullCard.itemType && row.itemId === fullCard.itemId,
+  ) : undefined;
+  const fullCardStock = fullCardRow ? {
+    scope: selectedWarehouseId === "all" ? "Сумма по складам" : warehouses.find((row) => row.id === selectedWarehouseId)?.name || "Выбранный склад",
+    onHand: fullCardRow.quantityOnHand,
+    reserved: fullCardRow.quantityReserved,
+    available: fullCardRow.quantityAvailable,
+  } : undefined;
   const hatSizes = useMemo(() => [...new Set(stockRows.map(hatSize).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ru",{numeric:true})),[stockRows]);
   const filtersCount = Number(activeTab !== "all") + Number(availability !== "all") + Number(Boolean(selectedHatSize));
   const filteredRows = useMemo(() => {
@@ -1485,8 +1494,8 @@ export default function StockPage() {
         </div>
       )}
 
-      {fullCard?.itemType === "product" && <ProductsDirectory key={fullCard.itemId} standaloneId={fullCard.itemId} onStandaloneClose={() => setFullCard(null)} />}
-      {fullCard?.itemType === "resale_product" && <ResaleProductsDirectory key={fullCard.itemId} standaloneId={fullCard.itemId} onStandaloneClose={() => setFullCard(null)} />}
+      {fullCard?.itemType === "product" && <ProductsDirectory key={fullCard.itemId} standaloneId={fullCard.itemId} stock={fullCardStock} onStandaloneClose={() => setFullCard(null)} />}
+      {fullCard?.itemType === "resale_product" && <ResaleProductsDirectory key={fullCard.itemId} standaloneId={fullCard.itemId} stock={fullCardStock} onStandaloneClose={() => setFullCard(null)} />}
 
       <BulkEditModal
         open={bulkEditOpen}

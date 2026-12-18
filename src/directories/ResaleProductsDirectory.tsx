@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
-import { LinkedOzonCard } from "../pages/OzonCatalogSync";
+import { LinkedOzonCard, type ProductCardStock } from "../pages/OzonCatalogSync";
 
 type ResaleProductItem = {
   id: string;
@@ -23,7 +23,7 @@ type UnitItem = {
   short_name: string;
 };
 
-export default function ResaleProductsDirectory({ standaloneId, onStandaloneClose }: { standaloneId?: string; onStandaloneClose?: () => void } = {}) {
+export default function ResaleProductsDirectory({ standaloneId, onStandaloneClose, stock }: { standaloneId?: string; onStandaloneClose?: () => void; stock?: ProductCardStock } = {}) {
   const [items, setItems] = useState<ResaleProductItem[]>([]);
   const [units, setUnits] = useState<UnitItem[]>([]);
 
@@ -688,7 +688,7 @@ export default function ResaleProductsDirectory({ standaloneId, onStandaloneClos
 
             {!isEditMode && (
               <>
-                <LinkedOzonCard key={viewItem.id} id={viewItem.id} article={viewItem.article} kind="resale" />
+                <LinkedOzonCard key={viewItem.id} id={viewItem.id} article={viewItem.article} kind="resale" stock={stock} />
                 <details className="erp-product-disclosure"><summary>Учётные данные</summary>
                 <div style={cardGridStyle}>
                   <InfoCard label="Артикул" value={viewItem.article || "—"} />
