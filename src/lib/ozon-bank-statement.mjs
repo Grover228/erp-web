@@ -47,7 +47,7 @@ export function parseOzonBankStatement(rows){
   seen.add(id);
   const ozon=credit>0&&/(?:^|\D)7704217370(?:\D|$)/.test(payer)&&/интернет решения/i.test(payer);
   const own=debit>0&&/перевод собственных средств|пополнение накопительного сч[её]та/i.test(description);
-  const refs=(/(?:\bсогл\.\s*)?сч[её]т?\s*\.?\s*№+\s*([\d ,;]+)/i.exec(description)?.[1]??"").match(/\b\d{6,20}\b/g)??[];
+  const refs=(/сч(?:[её]т(?:а|у)?)?\.?\s*№+[\s:]*(\d{6,20}(?:[\s,;]+\d{6,20})*)/i.exec(description)?.[1]??"").match(/\b\d{6,20}\b/g)??[];
   entries.push({id,posted,doc,amount,kind:ozon?"ozon":own?"own":credit?"otherIncome":"expense",refs});
  }
  if(incoming<0||outgoing<0||entries.reduce((a,r)=>a+Math.max(0,r.amount),0)!==incoming||entries.reduce((a,r)=>a+Math.max(0,-r.amount),0)!==outgoing||open+incoming-outgoing!==close)throw Error("Обороты выписки не сходятся с остатком. Файл не принят.");
