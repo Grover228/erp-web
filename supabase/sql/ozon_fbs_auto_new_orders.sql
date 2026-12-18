@@ -28,7 +28,7 @@ BEGIN
  IF coalesce(trim(p_seller),'')='' OR coalesce(trim(p_posting),'')='' THEN RAISE EXCEPTION 'invalid_identity'; END IF;
  -- Shared with existing legacy report RPC; no posting in 139 even if invoked.
  PERFORM pg_advisory_xact_lock(hashtext('ozon_erp_report_generation'));
- SELECT * INTO c FROM public.ozon_fbs_auto_control WHERE seller_client_id=p_seller FOR SHARE;
+ SELECT * INTO c FROM public.ozon_fbs_auto_control WHERE seller_client_id=p_seller;
  IF NOT FOUND OR NOT c.enabled THEN RAISE EXCEPTION 'posting_disabled'; END IF;
  IF EXISTS(SELECT 1 FROM public.ozon_stock_posting_control WHERE enabled)
  OR EXISTS(SELECT 1 FROM public.ozon_stock_pilots WHERE seller_client_id=p_seller AND state IN ('waiting','selected','reserved'))
@@ -131,7 +131,7 @@ CREATE FUNCTION public.ozon_run_new_fbs_auto(p_seller text) RETURNS jsonb
 DECLARE c public.ozon_fbs_auto_control%ROWTYPE; r record; v_run uuid; v_reply jsonb; v_operation uuid; v_result text; v_detail text; v_errors int:=0; v_processed int:=0; v_gate text;
 BEGIN
  IF NOT pg_try_advisory_xact_lock(hashtext('ozon_erp_report_generation')::bigint) THEN RETURN jsonb_build_object('status','busy');END IF;
- SELECT * INTO c FROM public.ozon_fbs_auto_control WHERE seller_client_id=p_seller FOR SHARE;
+ SELECT * INTO c FROM public.ozon_fbs_auto_control WHERE seller_client_id=p_seller;
  IF NOT FOUND OR NOT c.enabled THEN RETURN jsonb_build_object('status','disabled');END IF;
  INSERT INTO public.ozon_stock_worker_runs(seller_client_id,mode,status,summary)
  VALUES(p_seller,'live','running',jsonb_build_object('scope','new_fbs')) RETURNING id INTO v_run;
