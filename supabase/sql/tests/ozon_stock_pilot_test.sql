@@ -35,24 +35,29 @@ BEGIN
 END$$;
 RESET ROLE;
 DELETE FROM public.ozon_order_mirror WHERE posting_number='unproven-at-carrier';
--- Do not infer the current reserve from free quantity alone.
+-- An unknown nonzero Ozon reserve is still a discrepancy, even with matching available stock.
 SET ROLE service_role;
 DO $$ DECLARE r jsonb;
 BEGIN
- r:=public.ozon_fbs_publish_preview('seller',jsonb_build_object('complete',true,'warehouse',jsonb_build_object('id','123','isRfbs',false),'fetchedAt',now(),'stocks','[{"article":"a","sku":"1","free":5,"reserved":0,"present":5}]'::jsonb));
+ r:=public.ozon_fbs_publish_preview('seller',jsonb_build_object('complete',true,'warehouse',jsonb_build_object('id','123','isRfbs',false),'fetchedAt',now(),'stocks','[{"article":"a","sku":"1","free":5,"reserved":2,"present":7}]'::jsonb));
  BEGIN
   PERFORM public.ozon_post_pilot_operation('seller','FBS','new-after',(r->>'runId')::uuid);
-  RAISE EXCEPTION 'reserve without remote evidence';
+  RAISE EXCEPTION 'unexplained Ozon reserve';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'pilot_remote_balance_mismatch' THEN RAISE; END IF; END;
 END$$;
 RESET ROLE;
 
+-- Reproduce the Mitsubishi case: exact active posting, matched availability, zero aggregate Ozon reserve.
+UPDATE public.ozon_order_mirror SET status='awaiting_deliver',substatus='posting_transferring_to_delivery' WHERE posting_number='new-after';
 SET ROLE service_role;
 DO $$ DECLARE e jsonb;r jsonb;BEGIN
- e:=jsonb_build_object('complete',true,'warehouse',jsonb_build_object('id','123','isRfbs',false),'fetchedAt',now(),'stocks','[{"article":"a","sku":"1","free":5,"reserved":1,"present":6}]'::jsonb);
+ e:=jsonb_build_object('complete',true,'warehouse',jsonb_build_object('id','123','isRfbs',false),'fetchedAt',now(),'stocks','[{"article":"a","sku":"1","free":5,"reserved":0,"present":5}]'::jsonb);
  r:=public.ozon_fbs_publish_preview('seller',e);
  r:=public.ozon_run_stock_pilot('seller',(r->>'runId')::uuid);
- IF r->>'state'<>'reserved' OR (SELECT count(*) FROM public.ozon_stock_pilot_checks)<>1 OR (SELECT count(*) FROM public.stock_movements)<>3 THEN RAISE EXCEPTION 'reserve failed %',r;END IF;
+ IF r->>'state'<>'reserved' OR NOT EXISTS(
+   SELECT 1 FROM public.ozon_stock_pilot_checks WHERE action='reserve'
+     AND balances->0 @> '{"beforeHand":6,"afterHand":6,"beforeFree":6,"afterFree":5,"afterReserved":1,"ozonReserved":0}'::jsonb
+ ) OR (SELECT count(*) FROM public.ozon_stock_pilot_checks)<>1 OR (SELECT count(*) FROM public.stock_movements)<>3 THEN RAISE EXCEPTION 'reserve failed %',r;END IF;
 END$$;
 RESET ROLE;
 UPDATE public.ozon_order_mirror SET status='delivering' WHERE posting_number='new-after';
