@@ -39,7 +39,7 @@ export function parseOzonBankStatement(rows){
   }
   const posted=date(raw),doc=text(get(r,"Номер документа"));
   if(!doc||posted<from||posted>to)throw Error("Строка вне периода или без номера документа.");
-  const debit=statementMoney(get(r,"Дебет")??0),credit=statementMoney(get(r,"Кредит")??0);
+  const debit=statementMoney(text(get(r,"Дебет"))||0),credit=statementMoney(text(get(r,"Кредит"))||0);
   if(debit<0||credit<0||Boolean(debit)===Boolean(credit))throw Error("В строке должна быть одна сумма: приход или расход.");
   const amount=credit-debit,payer=text(get(r,"Контрагент")),description=text(get(r,"Назначение платежа"));
   const id=JSON.stringify([posted,doc,amount]);
