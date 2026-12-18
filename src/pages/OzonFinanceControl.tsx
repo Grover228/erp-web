@@ -76,7 +76,7 @@ export default function OzonFinanceControl(){
  <div>Дни с разницей комиссий: {history.days.filter(d=>d.summary.commission!==Math.round(Number(d.ledger_commission)*100)).length} · проблемные начисления API: {history.days.reduce((n,d)=>n+d.summary.differing_rows+d.summary.unclassified_rows+d.summary.missing_commission+d.summary.commission_conflicts,0)} (сумма признаков)</div>
  </div>}
  </div>
- <OzonPayoutReconciliation key={month} month={month}/>
+ <OzonPayoutReconciliation month={month}/>
  {state?.refreshed_at&&<div>Последний сохранённый пакет: {new Date(state.refreshed_at).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})} МСК</div>}
  {state?.status==="failed"&&<div role="alert" style={{color:"#b91c1c"}}>Последняя попытка: {state.error_summary}. Предыдущие данные сохранены.</div>}
  {error&&<div role="alert" style={{color:"#b91c1c"}}>{error}</div>}
