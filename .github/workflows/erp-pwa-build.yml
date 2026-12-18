@@ -334,4 +334,6 @@ jobs:
         run: |
           psql -h localhost -U postgres -d accrual_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_independent_accrual_fixture.sql
           psql -h localhost -U postgres -d accrual_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_independent_accrual_report.sql
+          psql -h localhost -U postgres -d accrual_test -v ON_ERROR_STOP=1 -f supabase/sql/ozon_independent_accrual_by_sku.sql
+          psql -h localhost -U postgres -d accrual_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_independent_sku_test.sql
           psql -h localhost -U postgres -d accrual_test -v ON_ERROR_STOP=1 -f supabase/sql/tests/ozon_independent_accrual_test.sql
