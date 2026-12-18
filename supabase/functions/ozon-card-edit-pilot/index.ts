@@ -43,15 +43,18 @@ Deno.serve(async req=>{
   if(body.action==="load")return reply({base,prior});
   if(body.action==="retry_photo"){
     const previousGallery=prior?.preview?.gallery;
-    if(prior?.state!=="requires_check"||prior.retry_started_at||prior.photo_received||!prior.photo_attempted||
-       !String(prior.issue).startsWith("Ozon HTTP 400: Request validation error: invalid ProductImportPicturesV2Request.Items")||!previousGallery)
+    const issueText=String(prior?.issue);
+    const oldListFailure=!prior?.retry_started_at&&issueText.startsWith("Ozon HTTP 400: Request validation error: invalid ProductImportPicturesV2Request.Items");
+    const offerFailure=Boolean(prior?.retry_started_at)&&issueText.startsWith("Ozon HTTP 400: Request validation error:")&&issueText.includes("ProductImportPicturesV2Request_Item.OfferId");
+    if(prior?.state!=="requires_check"||prior.retry_offer_started_at||prior.photo_received||!prior.photo_attempted||
+       (!oldListFailure&&!offerFailure)||!previousGallery)
       return reply({error:"Безопасный повтор фото недоступен."},409);
     const image=previousGallery.after?.at(-1);
     const checked=plan(base,[],image,new URL(url).origin).gallery;
     if(!samePreview(checked,previousGallery))return reply({error:"Галерея изменилась после предпросмотра. Повтор остановлен."},409);
     const payload=picturesRequest(checked);
     const at=new Date().toISOString();
-    const lock={...prior,state:"submitting",retry_started_at:at};
+    const lock={...prior,state:"submitting",retry_offer_started_at:at,previous_photo_issue:prior.issue};
     const {data:locked,error:lockError}=await db.from("ozon_product_cards").update({draft_payload:{...drafts,card_edit_pilot:lock},updated_at:at}).eq("offer_id",OFFER).eq("updated_at",card.updated_at).select("offer_id");
     if(lockError||locked?.length!==1)return reply({error:"Запись изменилась. Повтора не было."},409);
     let issue:null|string=null;
