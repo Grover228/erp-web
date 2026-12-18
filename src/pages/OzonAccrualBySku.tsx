@@ -13,7 +13,7 @@ type Breakdown={
 };
 const currency=new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB"});
 const money=(n:number)=>currency.format(n/100);
-export default function OzonAccrualBySku({from,to,net,loadedDays}:{from:string;to:string;net:number;loadedDays:number}){
+function SkuBreakdown({from,to,net,loadedDays}:{from:string;to:string;net:number;loadedDays:number}){
  const [open,setOpen]=useState(false);
  const [filter,setFilter]=useState("");
  const [result,setResult]=useState<Breakdown|null>(null);
@@ -61,4 +61,46 @@ export default function OzonAccrualBySku({from,to,net,loadedDays}:{from:string;t
    </>}
   </div>}
  </details>;
+}
+
+type CostGap={sku:string|null;article:string|null;operations:number;sold:number|null;returned:number|null};
+type CostReport={source:"ozon_cost_coverage";from:string;to:string;reconciles:boolean;net_cents:number;
+ recorded_cents:number;receipt_cents:number;receipt_operations:number;missing_operations:number;gaps:CostGap[]};
+function CostCoverage({from,to,net}:{from:string;to:string;net:number}){
+ const [open,setOpen]=useState(false);
+ const [report,setReport]=useState<CostReport|null>(null);
+ const [failed,setFailed]=useState(false);
+ useEffect(()=>{
+  if(!open)return;
+  let current=true;
+  void (async()=>{
+   try{
+    const {data,error}=await supabase.rpc("ozon_cost_coverage_report",{p_from:from,p_to:to});
+    if(!current)return;
+    if(error||data?.source!=="ozon_cost_coverage"||!Array.isArray(data.gaps)){setFailed(true);return;}
+    setReport(data as CostReport);
+   }catch{if(current)setFailed(true);}
+  })();
+  return()=>{current=false;};
+ },[open,from,to]);
+ const r=report;
+ const valid=r?.reconciles&&r.from===from&&r.to===to&&r.net_cents===net;
+ return <details onToggle={e=>{if(e.currentTarget.open){setReport(null);setFailed(false);}setOpen(e.currentTarget.open);}}>
+  <summary style={{cursor:"pointer",fontWeight:600}}>Себестоимость продаж Ozon</summary>
+  {open&&<div style={{display:"grid",gap:8,paddingTop:8}}>
+   <div style={{color:"#475569",fontSize:12}}>Себестоимость проданного за вычетом возвратов. Без аренды, налогов и других расходов предприятия. Данные учёта не меняются.</div>
+   {failed?<div role="status">Не удалось загрузить расчёт. Закройте и откройте раздел ещё раз.</div>:!r?
+    <div role="status">Загружаю расчёт…</div>:!valid?
+    <div role="status">Данные за выбранный период неполные или не сверились с начислениями.</div>:<>
+     <div>Из учёта ERP: <b>{money(r.recorded_cents)}</b> · Восстановлено по приходам: <b>{money(r.receipt_cents)}</b> ({r.receipt_operations} операций)</div>
+     <div><b>Подтверждённая себестоимость: {money(r.recorded_cents+r.receipt_cents)}</b></div>
+     {r.missing_operations>0?<><div role="status" style={{color:"#92400e"}}>Без подтверждённой себестоимости: операций {r.missing_operations}. Не считаем их бесплатными, промежуточный результат не выводим.</div>
+      <ul style={{margin:0,paddingLeft:20}}>{r.gaps.map((g,i)=><li key={g.sku??i}>{g.article|| (g.sku?"SKU "+g.sku:"Операции без однозначного товара")} · операций: {g.operations}{g.sold?" · продано: "+g.sold:""}{g.returned?" · возвращено: "+g.returned:""}</li>)}</ul></>:
+      <div>После себестоимости, до расходов предприятия: <b>{money(r.net_cents-r.recorded_cents-r.receipt_cents)}</b></div>}
+    </>}
+  </div>}
+ </details>;
+}
+export default function OzonAccrualBySku(props:{from:string;to:string;net:number;loadedDays:number}){
+ return <><SkuBreakdown {...props}/><CostCoverage key={props.from+":"+props.to+":"+props.net+":"+props.loadedDays} {...props}/></>;
 }
