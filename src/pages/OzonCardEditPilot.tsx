@@ -36,7 +36,16 @@ export default function OzonCardEditPilot({ localId }:{localId:string}) {
   const draftCount=changes.length+(newImage?1:0);
   const gallery=status?.photos?.find(x=>Number(x.product_id)===7376136612);
   const expectedPhoto=prior?.preview?.gallery?.after.at(-1);
-  const photoInGallery=Boolean(expectedPhoto&&gallery?.photo?.includes(expectedPhoto));
+  const plannedGallery=prior?.preview?.gallery;
+  const seenPhoto=expectedPhoto&&gallery?.photo?.includes(expectedPhoto);
+  // Ozon replaces the original URL after ingest. The approved cover and
+  // every earlier link must still match before we report the new slot.
+  const receivedAdditional=(gallery?.photo??[]).filter(url=>url!==plannedGallery?.primary);
+  const confirmedNewSlot=Boolean(prior?.photo_received&&plannedGallery&&
+    gallery?.primary_photo?.[0]===plannedGallery.primary&&receivedAdditional.length===plannedGallery.after.length&&
+    plannedGallery.images.every((url,i)=>receivedAdditional[i]===url)&&
+    /^https:\/\/ir\.ozone\.ru\//i.test(receivedAdditional.at(-1)??""));
+  const photoInGallery=Boolean(seenPhoto||confirmedNewSlot);
   const photoLabel=gallery?.errors?.length?"Ozon вернул замечания":
     photoInGallery?"Добавлено в галерею Ozon":
     prior?.photo_received?"Отправлено, ждём появления в галерее":"Не добавлено";
