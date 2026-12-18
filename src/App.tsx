@@ -73,11 +73,11 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.18-169";
+const APP_BUILD = "2026.12.18-170";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
-    <span aria-hidden="true" className="stream-startup__wordmark">СТРИТСТРИМ</span>
+    <span aria-hidden="true" className="stream-startup__brand" />
   </div>;
 }
 

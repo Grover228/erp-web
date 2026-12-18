@@ -27,28 +27,17 @@
         place-items: center;
         box-sizing: border-box;
         padding: 24px;
-        background: #111827;
+        background: #090b0c;
         color: #f6f8ff;
         font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       }
-      .stream-startup__wordmark {
-        display: inline-block;
-        font-size: clamp(25px, 7.4vw, 76px);
-        font-weight: 850;
-        line-height: 1.06;
-        letter-spacing: .105em;
-        text-indent: .105em;
-        white-space: nowrap;
-        text-align: center;
-      }
-      .stream-startup__wordmark::after {
-        content: "";
+      /* Show only the original logo panel, not the blurred artwork around it. */
+      .stream-startup__brand {
         display: block;
-        width: clamp(36px, 10vw, 76px);
-        height: 3px;
-        margin: clamp(14px, 3vw, 23px) auto 0;
-        border-radius: 999px;
-        background: #6b8fff;
+        width: min(94vw, 600px, calc(100dvh * 1.24));
+        aspect-ratio: 940 / 566;
+        border-radius: clamp(8px, 2vw, 18px);
+        background: #111416 url('/splash-1080x1920.png') 50% 36.8538% / 114.8936% 339.2226% no-repeat;
       }
       #app-splash {z-index: 999999; pointer-events: none; opacity: 1; transition: opacity 220ms ease;}
       #app-splash.app-splash--hide {opacity: 0;}
@@ -57,7 +46,7 @@
   </head>
 
   <body>
-    <div id="app-splash" class="stream-startup" aria-hidden="true"><span class="stream-startup__wordmark">СТРИТСТРИМ</span></div>
+    <div id="app-splash" class="stream-startup" aria-hidden="true"><span class="stream-startup__brand"></span></div>
     <div id="root"></div>
     <script src="/cadesplugin_api.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bwip-js@4.7.0/dist/bwip-js-min.js"></script>
