@@ -73,7 +73,7 @@ function OzonSalDescriptionPilot(){
   {status&&<div role="status">{status}</div>}
  </div>;
 }
-export function OzonDescriptionDraft({article, snapshot}:{article:string;snapshot:Record<string,unknown>}){
+export function OzonDescriptionDraft({article, snapshot, showLegacyTest=false}:{article:string;snapshot:Record<string,unknown>;showLegacyTest?:boolean}){
  const raw=record(snapshot.description).description;
  const original=typeof raw==="string"?descriptionText(raw):"";
  const [draft,setDraft]=useState(original);
@@ -91,7 +91,7 @@ export function OzonDescriptionDraft({article, snapshot}:{article:string;snapsho
     <button type="button" style={button} disabled={!changed} onClick={()=>setReviewed(true)}>Посмотреть изменения</button>
     <button type="button" style={button} disabled={draft===original} onClick={()=>{setDraft(original);setReviewed(false);}}>Сбросить</button>
    </div>
-   {article==="sal-001"&&<OzonSalDescriptionPilot/>}
+   {showLegacyTest&&article==="sal-001"&&<OzonSalDescriptionPilot/>}
    {reviewed&&changed&&<div role="region" aria-label="Сравнение описаний" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(220px, 100%),1fr))",gap:8}}>
     <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><strong>В импортированной карточке</strong><p>{original}</p></div>
     <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><strong>В черновике</strong><p>{draft.trim()}</p></div>
@@ -174,9 +174,9 @@ export function LinkedOzonCard({id,article,kind,description,stock}:CardTarget){
   {article&&current.loading&&<small role="status" className="erp-product-muted">Загружаю фото и описание Ozon…</small>}
   {article&&current.error&&<div role="alert" className="erp-product-muted">Данные Ozon: {current.error} <button type="button" style={button} onClick={()=>setRevision(v=>v+1)}>Повторить</button></div>}
   {article&&current.snapshot&&<details className="erp-product-disclosure">
-   <summary>Данные и правки Ozon</summary>
+   <summary>Данные Ozon</summary>
    <small className="erp-product-muted">Карточка Ozon импортирована · {new Date(current.importedAt!).toLocaleString("ru-RU")}</small>
-   <OzonDescriptionDraft key={key+current.importedAt} article={article} snapshot={current.snapshot}/>
+   {article!=="sal-001"&&<OzonDescriptionDraft key={key+current.importedAt} article={article} snapshot={current.snapshot}/>}
    <OzonSnapshot snapshot={current.snapshot} technicalOnly/>
   </details>}
  </section>;
