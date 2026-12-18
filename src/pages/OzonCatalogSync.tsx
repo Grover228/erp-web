@@ -42,6 +42,36 @@ export function OzonSnapshot({snapshot,expanded=false}:{snapshot:Record<string,u
   <small>Фотографии отображаются по исходным ссылкам Ozon; файлы отдельно не копируются. Штрихкоды, GTIN и ТН ВЭД требуют ручной проверки.</small>
  </section>;
 }
+function OzonSalDescriptionPilot(){
+ const [preview,setPreview]=useState<{before:string;after:string;locked:boolean}|null>(null);
+ const [busy,setBusy]=useState(false);
+ const [status,setStatus]=useState("");
+ async function invoke(action:"preview"|"submit"|"status"){
+  setBusy(true);setStatus("");
+  try{
+   const {data,error}=await supabase.functions.invoke("ozon-card-description-pilot",{body:{action,offer:"sal-001",...(action==="submit"?{before:preview?.before,after:preview?.after}:{})}});
+   if(error){const detail=await error.context?.json?.().catch(()=>null);throw Error(detail?.error||error.message);}
+   if(action==="preview")setPreview(data);
+   else{
+    setPreview(null);
+    const items=Array.isArray(data.items)?data.items.map((x:{status?:string;errors?:unknown[]})=>[x.status,x.errors?.length?JSON.stringify(x.errors):""].filter(Boolean).join(": ")).join("; "):"";
+    setStatus((data.task_id?"Задание Ozon №"+data.task_id:"Состояние: "+data.state)+(data.visible_via_api?" · новое описание уже возвращается API Ozon":"")+(items?" · "+items:"")+(data.recorded===false?" · номер задания не удалось записать в ERP":""));
+   }
+  }catch(e){if(action==="submit")setPreview(null);setStatus(e instanceof Error?e.message:"Ошибка Ozon");}
+  finally{setBusy(false);}
+ }
+ return <div style={{display:"grid",gap:8,borderTop:"1px solid #e2e8f0",paddingTop:8}}>
+  <strong>Пробная отправка описания · sal-001</strong>
+  <small>Только одна согласованная строка. Фото, цены, остатки и другие поля не передаются.</small>
+  <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button type="button" style={button} disabled={busy} onClick={()=>void invoke("preview")}>Сверить описание с Ozon</button><button type="button" style={button} disabled={busy} onClick={()=>void invoke("status")}>Проверить ответ Ozon</button></div>
+  {preview&&<div role="region" aria-label="Сверка с Ozon" style={{display:"grid",gap:8}}>
+   <span style={{whiteSpace:"pre-wrap"}}><b>Сейчас на Ozon</b><br/>{preview.before}</span>
+   {!preview.locked&&<><span style={{whiteSpace:"pre-wrap"}}><b>Будет отправлено</b><br/>{preview.after}</span><button type="button" style={button} disabled={busy} onClick={()=>void invoke("submit")}>Отправить пробное описание на Ozon</button></>}
+   {preview.locked&&<small>Пробная отправка уже была или требует сверки.</small>}
+  </div>}
+  {status&&<div role="status">{status}</div>}
+ </div>;
+}
 export function OzonDescriptionDraft({article, snapshot}:{article:string;snapshot:Record<string,unknown>}){
  const raw=record(snapshot.description).description;
  const original=typeof raw==="string"?descriptionText(raw):"";
@@ -60,6 +90,7 @@ export function OzonDescriptionDraft({article, snapshot}:{article:string;snapsho
     <button type="button" style={button} disabled={!changed} onClick={()=>setReviewed(true)}>Посмотреть изменения</button>
     <button type="button" style={button} disabled={draft===original} onClick={()=>{setDraft(original);setReviewed(false);}}>Сбросить</button>
    </div>
+   {article==="sal-001"&&<OzonSalDescriptionPilot/>}
    {reviewed&&changed&&<div role="region" aria-label="Сравнение описаний" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(220px, 100%),1fr))",gap:8}}>
     <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><strong>В импортированной карточке</strong><p>{original}</p></div>
     <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}><strong>В черновике</strong><p>{draft.trim()}</p></div>
