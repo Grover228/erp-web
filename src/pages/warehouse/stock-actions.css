@@ -62,3 +62,14 @@
  .stock-compact-table[style*="min-width: 0"] :is(th,td) {padding:7px 5px!important;font-size:12px!important}
  .stock-compact-table .stock-name-action {font-size:inherit}
 }
+
+.stock-cover-cell {width:52px;box-sizing:border-box;padding:6px 5px;text-align:center;border-bottom:1px solid #eef2f7;}
+th.stock-cover-cell {background:#f8fafc;color:#475569;font-size:12px}
+.stock-cover-button,.stock-cover-empty {width:36px;height:39px;display:inline-grid;place-items:center;box-sizing:border-box;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;padding:0;vertical-align:middle}
+.stock-cover-button {overflow:hidden;cursor:pointer}
+.stock-cover-button img {display:block;width:100%;height:100%;object-fit:contain}
+.stock-cover-empty {color:#94a3b8}
+@media(max-width:480px) {
+ .stock-cover-cell {width:40px}
+ .stock-cover-button,.stock-cover-empty {width:29px;height:32px}
+}
