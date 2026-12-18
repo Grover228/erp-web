@@ -34,7 +34,7 @@ export function parseOzonBankStatement(rows){
  for(const r of rows.slice(start+1)){
   const raw=text(get(r,"Дата"));
   if(!dayPattern.test(raw)){
-   if(!raw||/^(итого|исходящий остаток)/i.test(raw))continue;
+   if(!raw||/^(всего документов|итого|исходящий остаток)/i.test(raw))continue;
    throw Error("Не удалось прочитать строку банковской операции.");
   }
   const posted=date(raw),doc=text(get(r,"Номер документа"));
