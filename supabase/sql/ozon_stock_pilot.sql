@@ -116,7 +116,28 @@ BEGIN
   IF v_action<>'release' AND (v_on_hand<v_qty OR v_available+v_own_reserve<v_qty OR v_available<0) THEN RAISE EXCEPTION 'insufficient_channel_stock'; END IF;
   -- A pilot is accepted only if the expected AFTER balances exactly match fresh Ozon stock.
   -- No other pending order or historical reserve for this article is allowed.
-  IF EXISTS(SELECT 1 FROM public.ozon_order_mirror q CROSS JOIN LATERAL jsonb_array_elements(q.products) x WHERE q.seller_client_id=p_seller AND q.scheme='FBS' AND q.posting_number<>p_posting AND (q.status IS NULL OR q.status NOT IN ('delivered','cancelled')) AND lower(trim(x->>'offer_id'))=v_article) THEN RAISE EXCEPTION 'pilot_other_open_order';END IF;
+  IF EXISTS (
+   SELECT 1 FROM public.ozon_order_mirror q
+   CROSS JOIN LATERAL jsonb_array_elements(q.products) x
+   WHERE q.seller_client_id=p_seller AND q.scheme='FBS' AND q.posting_number<>p_posting
+     AND (q.status IS NULL OR q.status NOT IN ('delivered','cancelled'))
+     AND lower(trim(x->>'offer_id'))=v_article
+     -- Already in carrier delivery at opening, with unchanged order and quantities:
+     -- the opening FBS balance already uses Ozon's post-handoff stock.
+     AND NOT (
+       q.status IS NOT DISTINCT FROM 'delivering'
+       AND q.order_at IS NOT NULL AND q.first_seen_at IS NOT NULL
+       AND q.order_at<=b.boundary_at AND q.first_seen_at<=b.boundary_at
+       AND (q.order_at AT TIME ZONE 'Europe/Moscow')::date<=b.legacy_end
+       AND EXISTS (
+         SELECT 1 FROM public.ozon_stock_cutover_orders old
+         WHERE old.baseline_id=b.id AND old.scheme='FBS' AND old.posting_number=q.posting_number
+           AND old.observed_status='delivering'
+           AND old.order_at=q.order_at AND old.first_seen_at=q.first_seen_at
+           AND public.ozon_preview_canonical_products(old.products)=public.ozon_preview_canonical_products(q.products)
+       )
+     )
+  ) THEN RAISE EXCEPTION 'pilot_other_open_order'; END IF;
   IF v_on_hand-v_available<>v_own_reserve THEN RAISE EXCEPTION 'pilot_other_reservation';END IF;
   SELECT * INTO STRICT rr FROM public.ozon_fbs_publish_rows WHERE run_id=p_run AND lower(trim(article))=v_article AND sku=v_sku;
   IF rr.kind IS DISTINCT FROM v_kind OR rr.product_id IS DISTINCT FROM v_product OR rr.item_id IS DISTINCT FROM v_item OR rr.local_free IS DISTINCT FROM v_available OR rr.local_reserved IS DISTINCT FROM v_own_reserve THEN RAISE EXCEPTION 'pilot_local_evidence_changed';END IF;
