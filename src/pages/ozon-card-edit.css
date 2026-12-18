@@ -1,0 +1,43 @@
+.oz-card-edit {display:grid;gap:16px;margin:0 0 18px;padding:18px;border:1px solid #dae5f4;border-radius:14px;background:#f8fbff;color:#172945;min-width:0}
+.oz-card-edit h3,.oz-card-edit h4,.oz-card-edit p {margin:0}
+.oz-card-edit h3 {font-size:20px;margin:3px 0 6px}
+.oz-card-edit h4 {font-size:16px}
+.oz-card-edit p {color:#455a73;line-height:1.5;overflow-wrap:anywhere}
+.oz-card-edit__header {display:flex;gap:14px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.oz-card-edit__header small {color:#365c8c;font-weight:690}
+.oz-card-edit__button,.oz-card-edit__picker {display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:40px;border:1px solid #bacce1;border-radius:9px;padding:8px 12px;background:white;color:#1e4679;font:inherit;font-weight:650;cursor:pointer}
+.oz-card-edit__button--primary {color:#fff;background:#215ab2;border-color:#215ab2}
+.oz-card-edit__button:disabled {opacity:.58;cursor:default}
+.oz-card-edit__picker {position:relative}
+.oz-card-edit__picker input {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.oz-card-edit__picker:focus-within,.oz-card-edit button:focus-visible {outline:2px solid #2769c0;outline-offset:2px}
+.oz-card-edit__fields {min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0;padding:8px 0 0;border:0}
+.oz-card-edit__fields legend {font-weight:700}
+.oz-card-edit__fields label {display:grid;gap:5px;font-size:13px;color:#344c6b;min-width:0}
+.oz-card-edit__wide {grid-column:1/-1}
+.oz-card-edit__fields input,.oz-card-edit__fields textarea {font:inherit;background:#fff;border:1px solid #b9cce4;border-radius:8px;box-sizing:border-box;width:100%;padding:9px;color:#132a4a}
+.oz-card-edit__fields textarea {resize:vertical;line-height:1.5}
+.oz-card-edit__gallery,.oz-card-edit__actions,.oz-card-edit__new {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.oz-card-edit__gallery {justify-content:space-between;border-top:1px solid #dde7f4;padding-top:12px}
+.oz-card-edit__gallery p {font-size:13px}
+.oz-card-edit__new {grid-column:1/-1}
+.oz-card-edit__new img {width:74px;height:88px;object-fit:cover;border:1px solid #dbe6f4;border-radius:8px}
+.oz-card-edit__preview,.oz-card-edit__result {display:grid;gap:12px;border-top:1px solid #dde7f4;padding-top:14px}
+.oz-card-edit__change {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.oz-card-edit__change>strong {grid-column:1/-1}
+.oz-card-edit__change>div {display:grid;align-content:start;gap:4px;padding:9px;border-radius:8px;background:#fff;border:1px solid #dce6f3}
+.oz-card-edit__change>div:last-child {background:#eef7ff;border-color:#c1dafa}
+.oz-card-edit__change span {font-size:12px;font-weight:700;color:#365777}
+.oz-card-edit__change p {white-space:pre-wrap}
+.oz-card-edit__result ul {margin:0;padding:0;list-style:none}
+.oz-card-edit__result li {display:flex;justify-content:space-between;gap:6px 16px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #e0eaf6}
+.oz-card-edit__technical {font-size:13px;color:#52677f}
+.oz-card-edit__technical summary {cursor:pointer;width:max-content}
+.oz-card-edit__technical pre {max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.oz-card-edit__error {border-left:3px solid #b33b30;padding:8px 10px;background:#fff4ef;color:#8c2820}
+@media(max-width:600px) {
+ .oz-card-edit {padding:13px}
+ .oz-card-edit__fields,.oz-card-edit__change {grid-template-columns:minmax(0,1fr)}
+ .oz-card-edit__actions {align-items:stretch}
+ .oz-card-edit__actions button {flex:1 0 auto}
+}
