@@ -73,7 +73,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.18-161";
+const APP_BUILD = "2026.12.18-162";
 
 function isScreen(value: string | null): value is Screen {
   return value === "dashboard" ||
