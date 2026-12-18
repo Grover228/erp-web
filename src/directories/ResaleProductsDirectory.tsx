@@ -672,22 +672,25 @@ export default function ResaleProductsDirectory({ standaloneId, onStandaloneClos
       )}
       {viewItem && (
         <div style={modalOverlayStyle} onClick={closeItemCard}>
-          <div style={modalStyle} onClick={(e) => e.stopPropagation()}>
-            <div style={modalHeaderStyle}>
-              <div>
-                <div style={modalTitleStyle}>Карточка товара</div>
-                <div style={modalSubtitleStyle}>{viewItem.name}</div>
+          <div style={modalStyle} className="erp-product-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="erp-resale-name">
+            <div style={modalHeaderStyle} className="erp-product-header">
+              <div className="erp-product-heading">
+                <div className="erp-product-kicker">{isEditMode?"Редактирование · ERP":"Товар на перепродажу"}</div>
+                <h2 id="erp-resale-name">{viewItem.name}</h2>
+                {viewItem.article&&<div className="erp-product-chips"><span>{viewItem.article}</span></div>}
               </div>
+              {!isEditMode&&<button type="button" className="erp-product-edit" onClick={()=>setIsEditMode(true)} style={primaryButtonStyle}>Редактировать</button>}
 
-              <button type="button" onClick={closeItemCard} style={closeButtonStyle}>
+              <button type="button" onClick={closeItemCard} style={closeButtonStyle} aria-label="Закрыть карточку">
                 ×
               </button>
             </div>
 
             {!isEditMode && (
               <>
+                <LinkedOzonCard key={viewItem.id} id={viewItem.id} article={viewItem.article} kind="resale" />
+                <details className="erp-product-disclosure"><summary>Учётные данные</summary>
                 <div style={cardGridStyle}>
-                  <InfoCard label="Название" value={viewItem.name} />
                   <InfoCard label="Артикул" value={viewItem.article || "—"} />
                   <InfoCard label="Штрихкод" value={viewItem.barcode || "—"} />
                   <InfoCard label="GTIN" value={viewItem.gtin || "—"} />
@@ -716,27 +719,7 @@ export default function ResaleProductsDirectory({ standaloneId, onStandaloneClos
                   />
                 </div>
 
-                <LinkedOzonCard key={viewItem.id} id={viewItem.id} article={viewItem.article} kind="resale" />
-
-                <div style={infoBannerStyle}>
-                  <div style={{ fontWeight: 800, marginBottom: 6 }}>
-                    Товар на перепродажу
-                  </div>
-                  <div>
-                    Этот товар закупается готовым и продаётся без техкарты,
-                    производственного заказа и операций.
-                  </div>
-                </div>
-
-                <div style={modalFooterStyle}>
-                  <button
-                    type="button"
-                    onClick={() => setIsEditMode(true)}
-                    style={primaryButtonStyle}
-                  >
-                    Редактировать
-                  </button>
-                </div>
+                </details>
               </>
             )}
 
@@ -836,7 +819,7 @@ export default function ResaleProductsDirectory({ standaloneId, onStandaloneClos
                     disabled={updating}
                     style={primaryButtonStyle}
                   >
-                    {updating ? "Сохраняю..." : "Сохранить"}
+                    {updating ? "Сохраняю..." : "Сохранить в ERP"}
                   </button>
                 </div>
               </form>
