@@ -1,13 +1,14 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {supabase} from "../supabase";
 import OzonPayoutReconciliation from "./OzonPayoutReconciliation";
+import type {StatementPreview} from "../components/OzonBankStatement";
 import OzonIndependentAccruals from "./OzonIndependentAccruals";
 import OzonMonthlyResult from "./OzonMonthlyResult";
 type Summary={count:number;net:number;sales:number;commission:number;services:number;bonus?:number;residual:number;missing_commission:number;commission_conflicts:number;unclassified_rows:number;differing_rows:number;fees:{type_id:string;amount:number;count:number}[]};
 type Day={day:string;refreshed_at:string;summary:Summary;ledger_count:number;ledger_net:number|string;ledger_commission:number|string;missing_in_erp:number;changed_in_erp:number;absent_from_api:number};
 type State={status:string;attempt_at:string|null;refreshed_at:string|null;error_summary:string|null};
 const rub=(cents:number)=>new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB"}).format(cents/100);
-export default function OzonFinanceControl(){
+export default function OzonFinanceControl({statement}:{statement:StatementPreview|null}){
  const [state,setState]=useState<State|null>(null),[days,setDays]=useState<Day[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[details,setDetails]=useState(false);
  const [endDay,setEndDay]=useState("");
  const [batchMessage,setBatchMessage]=useState("");
@@ -76,7 +77,7 @@ export default function OzonFinanceControl(){
  <div>Дни с разницей комиссий: {history.days.filter(d=>d.summary.commission!==Math.round(Number(d.ledger_commission)*100)).length} · проблемные начисления API: {history.days.reduce((n,d)=>n+d.summary.differing_rows+d.summary.unclassified_rows+d.summary.missing_commission+d.summary.commission_conflicts,0)} (сумма признаков)</div>
  </div>}
  </div>
- <OzonPayoutReconciliation month={month}/>
+ <OzonPayoutReconciliation month={month} statement={statement}/>
  {state?.refreshed_at&&<div>Последний сохранённый пакет: {new Date(state.refreshed_at).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})} МСК</div>}
  {state?.status==="failed"&&<div role="alert" style={{color:"#b91c1c"}}>Последняя попытка: {state.error_summary}. Предыдущие данные сохранены.</div>}
  {error&&<div role="alert" style={{color:"#b91c1c"}}>{error}</div>}
