@@ -73,7 +73,13 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.18-168";
+const APP_BUILD = "2026.12.18-169";
+
+function StartupScreen({label}:{label:string}) {
+  return <div className="stream-startup" role="status" aria-label={label}>
+    <span aria-hidden="true" className="stream-startup__wordmark">СТРИТСТРИМ</span>
+  </div>;
+}
 
 function isScreen(value: string | null): value is Screen {
   return value === "dashboard" ||
@@ -778,22 +784,7 @@ function App() {
   }
 
   function renderContent() {
-    if (currentEmployeeLoading) {
-      return (
-        <div
-          style={{
-            background: "#ffffff",
-            borderRadius: 20,
-            padding: 24,
-            border: "1px solid #dbe4f0",
-            color: "#64748b",
-            fontWeight: 700,
-          }}
-        >
-          Загружаю профиль сотрудника...
-        </div>
-      );
-    }
+    if (currentEmployeeLoading) return <StartupScreen label="Загружаю профиль сотрудника" />;
 
     if (!currentEmployee) {
       return (
@@ -1032,34 +1023,7 @@ function App() {
     return null;
   }
 
-  if (authLoading) {
-    return (
-      <div
-        style={{
-          minHeight: "100vh",
-          background: "linear-gradient(180deg, #eef4ff 0%, #f8fafc 100%)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontFamily: "Arial, sans-serif",
-        }}
-      >
-        <div
-          style={{
-            background: "#fff",
-            padding: 24,
-            borderRadius: 18,
-            border: "1px solid #dbe4f0",
-            minWidth: 320,
-            textAlign: "center",
-            boxShadow: "0 10px 24px rgba(15, 23, 42, 0.08)",
-          }}
-        >
-          Загрузка...
-        </div>
-      </div>
-    );
-  }
+  if (authLoading) return <StartupScreen label="Загружаю Стритстрим" />;
 
   if (!session) {
     return (
