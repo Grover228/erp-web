@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { OFFER, PRODUCT, makeBase, plan, samePreview } from "./logic.mjs";
+import { OFFER, PRODUCT, makeBase, plan, samePreview, picturesRequest } from "./logic.mjs";
 
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Content-Type":"application/json","Cache-Control":"no-store"};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
@@ -16,7 +16,7 @@ Deno.serve(async req=>{
   const {data:employee,error:roleError}=await db.from("employees").select("app_role,role").eq("auth_user_id",user.id).maybeSingle();
   if(roleError||(employee?.app_role||employee?.role)!=="admin")return reply({error:"Только администратор ERP"},403);
   const body=await req.json();
-  if(body?.offer!==OFFER||!["load","preview","submit","status"].includes(body.action))return reply({error:"Пилот только для sal-001"},400);
+  if(body?.offer!==OFFER||!["load","preview","submit","status","retry_photo"].includes(body.action))return reply({error:"Пилот только для sal-001"},400);
   const {data:card,error}=await db.from("ozon_product_cards").select("ozon_product_id,product_id,imported_at,remote_snapshot,updated_at,draft_payload").eq("offer_id",OFFER).single();
   if(error||!card?.imported_at||Number(card.ozon_product_id)!==PRODUCT||!card.product_id||card.product_id!==body.localId||card.remote_snapshot?.local_id!==card.product_id||card.remote_snapshot?.local_kind!=="product") return reply({error:"Товар не связан с пилотом"},409);
   const drafts=card.draft_payload && typeof card.draft_payload==="object"?card.draft_payload:{};
@@ -41,6 +41,29 @@ Deno.serve(async req=>{
   if(info.items?.length!==1||attrs.result?.length!==1)throw Error("Не удалось подтвердить единственную карточку Ozon");
   const base=makeBase(info.items[0],attrs.result[0],desc.result,defs.result);
   if(body.action==="load")return reply({base,prior});
+  if(body.action==="retry_photo"){
+    const previousGallery=prior?.preview?.gallery;
+    if(prior?.state!=="requires_check"||prior.retry_started_at||prior.photo_received||!prior.photo_attempted||
+       !String(prior.issue).startsWith("Ozon HTTP 400: Request validation error: invalid ProductImportPicturesV2Request.Items")||!previousGallery)
+      return reply({error:"Безопасный повтор фото недоступен."},409);
+    const image=previousGallery.after?.at(-1);
+    const checked=plan(base,[],image,new URL(url).origin).gallery;
+    if(!samePreview(checked,previousGallery))return reply({error:"Галерея изменилась после предпросмотра. Повтор остановлен."},409);
+    const payload=picturesRequest(checked);
+    const at=new Date().toISOString();
+    const lock={...prior,state:"submitting",retry_started_at:at};
+    const {data:locked,error:lockError}=await db.from("ozon_product_cards").update({draft_payload:{...drafts,card_edit_pilot:lock},updated_at:at}).eq("offer_id",OFFER).eq("updated_at",card.updated_at).select("offer_id");
+    if(lockError||locked?.length!==1)return reply({error:"Запись изменилась. Повтора не было."},409);
+    let issue:null|string=null;
+    try{
+      const photoResponse=await api("/v2/product/pictures/import",payload);
+      const rows=photoResponse?.items??photoResponse?.result?.items;
+      if(Array.isArray(rows)&&rows.some(x=>Array.isArray(x?.errors)&&x.errors.length))throw Error("Ozon вернул ошибку фото: "+JSON.stringify(rows.flatMap(x=>x.errors??[])).slice(0,450));
+    }catch(e){issue=e instanceof Error?e.message:"Неизвестный результат";}
+    const outcome={...lock,state:issue?"requires_check":"submitted",photo_received:!issue,issue};
+    const {data:saved,error:saveError}=await db.from("ozon_product_cards").update({draft_payload:{...drafts,card_edit_pilot:outcome},updated_at:new Date().toISOString()}).eq("offer_id",OFFER).eq("updated_at",at).select("offer_id");
+    return reply({prior:outcome,recorded:!saveError&&saved?.length===1});
+  }
   const preview=plan(base,body.changes,body.newImage,new URL(url).origin);
   if(!preview.fields.length&&!preview.gallery)return reply({error:"Изменений нет"},400);
   if(body.action==="preview")return reply({preview,locked:Boolean(prior)});
@@ -60,7 +83,9 @@ Deno.serve(async req=>{
     }
     if(preview.gallery){
       photo_attempted=true;
-      await api("/v2/product/pictures/import",{product_id:PRODUCT,primary_image:preview.gallery.primary,images:preview.gallery.after,...(preview.gallery.color?{color_image:preview.gallery.color}:{})});
+      const photoResponse=await api("/v2/product/pictures/import",picturesRequest(preview.gallery));
+      const rows=photoResponse?.items??photoResponse?.result?.items;
+      if(Array.isArray(rows)&&rows.some(x=>Array.isArray(x?.errors)&&x.errors.length))throw Error("Ozon вернул ошибку фото: "+JSON.stringify(rows.flatMap(x=>x.errors??[])).slice(0,450));
       photo_received=true;
     }
   }catch(e){issue=e instanceof Error?e.message:"Неизвестный результат";}

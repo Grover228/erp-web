@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {OFFER,PRODUCT,makeBase,plan,samePreview} from "./logic.mjs";
+import {OFFER,PRODUCT,makeBase,plan,samePreview,picturesRequest} from "./logic.mjs";
 const a="https://ir.ozone.ru/a.jpg",b="https://ir.ozone.ru/b.jpg";
 const host="https://seller.supabase.co",newImage=host+"/storage/v1/object/public/product-images/ozon/7d736529-29f9-4493-a01a-226d8b5f8f16.jpg";
 const identity={offer_id:OFFER,id:PRODUCT,description_category_id:17028718,type_id:96018};
@@ -35,4 +35,10 @@ test("change in remote title or gallery invalidates previous preview",()=>{
  assert.equal(samePreview(r,plan(base,input,newImage,host)),true);
  assert.equal(samePreview(r,plan(makeBase(info,attrs,{...desc,description:"Изменено на Ozon"},defs),input,newImage,host)),false);
  assert.equal(samePreview(r,plan(makeBase({...info,images:[a,b,"https://ir.ozone.ru/c.jpg"]},attrs,desc,defs),input,newImage,host)),false);
+});
+
+test("V2 sends one item and main photo is first",()=>{
+ const gallery=plan(base,[],newImage,host).gallery;
+ assert.deepEqual(picturesRequest(gallery),{items:[{product_id:PRODUCT,images:[a,b,newImage]}]});
+ assert.throws(()=>picturesRequest({...gallery,after:[a]}));
 });

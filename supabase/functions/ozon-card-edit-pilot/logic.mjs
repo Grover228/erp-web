@@ -45,3 +45,11 @@ export function plan(base, changes, newImage, expectedOrigin) {
   return {fields,gallery};
 }
 export function samePreview(a,b){return same(a,b);}
+
+export function picturesRequest(gallery) {
+  if (!gallery?.primary || !Array.isArray(gallery.after) || gallery.after.length < 1 ||
+      gallery.after.length > 29 || new Set([gallery.primary,...gallery.after]).size !== gallery.after.length+1) {
+    throw Error("Не подтверждён полный порядок фото");
+  }
+  return {items:[{product_id:PRODUCT,images:[gallery.primary,...gallery.after],...(gallery.color?{color_image:gallery.color}:{})}]};
+}
