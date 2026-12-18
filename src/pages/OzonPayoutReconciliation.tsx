@@ -1,6 +1,6 @@
 import {useEffect,useState} from "react";
 import {supabase} from "../supabase";
-import OzonBankStatement,{statementPayoutRows,type StatementPreview} from "../components/OzonBankStatement";
+import {statementPayoutRows,type StatementPreview} from "../components/OzonBankStatement";
 import {reconcilePayouts,type CashFlow,type PayoutResult,type BankRow} from "../../supabase/functions/ozon-finance-control/payout-reconciliation.mjs";
 
 const labels={
@@ -19,8 +19,8 @@ function readRefs(description:string|null){
  const tail=/(?:сч[её]т(?:а|у)?|invoice)\s*(?:№\s*)?([\d\s,;]+)/i.exec(description??"")?.[1];
  return tail?.match(/\b\d{6,20}\b/g)??[];
 }
-export default function OzonPayoutReconciliation({month}:{month:string}){
- const [view,setView]=useState<View|null>(null),[version,refresh]=useState(0),[statement,setStatement]=useState<StatementPreview|null>(null);
+export default function OzonPayoutReconciliation({month,statement}:{month:string;statement:StatementPreview|null}){
+ const [view,setView]=useState<View|null>(null),[version,refresh]=useState(0);
  useEffect(()=>{
   let ignore=false;
   const publish=(v:Omit<View,"month">)=>{if(!ignore)setView({month,...v});};
@@ -62,10 +62,9 @@ export default function OzonPayoutReconciliation({month}:{month:string}){
  const shown=view?.month===month?view:null;
  const currentLabels={...labels,not_seen_in_bank:statement?"Нет в загруженных выписках":labels.not_seen_in_bank};
  return <section aria-label="Сверка выплат с банком" style={{borderTop:"1px solid #e2e8f0",paddingTop:12,display:"grid",gap:8}}>
-  <OzonBankStatement statement={statement} onStatement={v=>{setView(null);setStatement(v);}}/>
   <div style={{display:"flex",gap:8,justifyContent:"space-between",alignItems:"center",flexWrap:"wrap"}}><strong>Выплаты Ozon и банковские поступления</strong>
   <button type="button" onClick={()=>{setView(null);refresh(v=>v+1);}}>Перепроверить выплаты</button></div>
-  <div style={{fontSize:12,color:"#475569"}}>{statement?"Сверяем сохранённый отчёт Ozon только с загруженными выписками. Журнал ERP не смешиваем с ними.":"Сверяем сохранённый отчёт Ozon с проводками на бизнес-счёте ERP."} Не подключаемся к банку и не создаём проводок. Совпадение суммы не подтверждает платёж. Даты слева относятся к строке отчёта, а не к периоду продаж.</div>
+  <div style={{fontSize:12,color:"#475569"}}>{statement?"Сверяем сохранённый отчёт Ozon только с загруженными выписками. Журнал ERP не смешиваем с ними.":"Сверяем отчёт с бизнес-счётом ERP. Можно выбрать банковскую выписку в «Календаре денег»."} Не подключаемся к банку и не создаём проводок. Совпадение суммы не подтверждает платёж. Даты слева относятся к строке отчёта, а не к периоду продаж.</div>
   {!shown&&<div role="status">Проверяем выплаты…</div>}
   {shown?.notice&&<div role="status">{shown.notice}</div>}
   {shown?.result&&<>
