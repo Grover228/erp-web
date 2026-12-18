@@ -42,7 +42,7 @@ export function OzonSnapshot({snapshot,expanded=false}:{snapshot:Record<string,u
   <small>Фотографии отображаются по исходным ссылкам Ozon; файлы отдельно не копируются. Штрихкоды, GTIN и ТН ВЭД требуют ручной проверки.</small>
  </section>;
 }
-function OzonDescriptionDraft({article, snapshot}:{article:string;snapshot:Record<string,unknown>}){
+export function OzonDescriptionDraft({article, snapshot}:{article:string;snapshot:Record<string,unknown>}){
  const raw=record(snapshot.description).description;
  const original=typeof raw==="string"?descriptionText(raw):"";
  const [draft,setDraft]=useState(original);
@@ -52,7 +52,7 @@ function OzonDescriptionDraft({article, snapshot}:{article:string;snapshot:Recor
  return <details style={{border:"1px solid #e2e8f0",borderRadius:8,padding:10}}>
   <summary>Черновик описания для Ozon</summary>
   <div style={{display:"grid",gap:8,marginTop:8}}>
-   <small>Артикул {article}. Правки на этом экране не отправляются на Ozon.</small>
+   <small>Артикул {article}. Черновик хранится, пока открыта карточка. На Ozon ничего не отправляется.</small>
    <label style={{display:"grid",gap:4}}>Новое описание
     <textarea rows={5} value={draft} onChange={e=>{setDraft(e.currentTarget.value);setReviewed(false);}} style={{width:"100%",boxSizing:"border-box"}}/>
    </label>
