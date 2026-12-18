@@ -9,6 +9,20 @@ import ResaleProductsDirectory from "../../directories/ResaleProductsDirectory";
 
 type StockItemType = "product" | "resale_product" | "material" | "consumable";
 type StockTab = "all" | StockItemType;
+type Availability = "all" | "positive" | "zero" | "negative" | "reserved";
+const itemTypes: Array<[StockTab, string]> = [["all","Все типы"],["product","Продукция"],["resale_product","Перепродажа"],["material","Материалы"],["consumable","Расходники"]];
+const availabilityOptions: Array<[Availability,string]> = [["all","Любое наличие"],["positive","Есть в наличии"],["zero","Нет доступного остатка"],["negative","Отрицательный остаток"],["reserved","Есть резерв"]];
+function hatProduct(row: StockRow) {
+  return (row.itemType === "product" || row.itemType === "resale_product") &&
+    (/^шапк[аи]?(?:\s|$)|^шапочк[аи](?:\s|$)/iu.test(row.name.trim()) || /^(?:bini|biny|winter)-(?:[a-z0-9]+-)*\d{2}(?:-\d{2})?$/i.test(row.article));
+}
+function hatSize(row: StockRow) {
+  if (!hatProduct(row)) return "";
+  const clean = (v: string) => v.replace(/[–—]/g, "-").trim();
+  const actual = clean(row.sizeName || "");
+  if (/^\d{2}(?:-\d{2})?$/.test(actual)) return actual;
+  return clean(row.article).match(/(?:^|-)(\d{2}(?:-\d{2})?)$/)?.[1] || "";
+}
 type AdjustmentMode = "receipt" | "write_off";
 
 type BulkEditChange = {
@@ -54,6 +68,9 @@ type IncomingStockRow = {
 
 type ProductCatalogItem = {
   id: string;
+  color_name?: string | null;
+  size_name?: string | null;
+  is_active?: boolean | null;
   name: string | null;
   article: string | null;
 };
@@ -118,6 +135,7 @@ type StockRow = {
   article: string;
   colorName: string;
   colorHex: string;
+  sizeName?: string;
   quantityOnHand: number;
   quantityReserved: number;
   quantityAvailable: number;
@@ -196,6 +214,10 @@ export default function StockPage() {
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState<StockTab>("all");
   const [search, setSearch] = useState("");
+  const [hatsOnly, setHatsOnly] = useState(false);
+  const [selectedHatSize, setSelectedHatSize] = useState("");
+  const [availability, setAvailability] = useState<Availability>("all");
+  const [showColumns, setShowColumns] = useState(false);
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
   const [fullCard, setFullCard] = useState<{itemType: "product" | "resale_product"; itemId: string} | null>(null);
 
@@ -266,7 +288,7 @@ export default function StockPage() {
 
         supabase
           .from("products")
-          .select("id, name, article")
+          .select("id, name, article, color_name, size_name, is_active")
           .order("name", { ascending: true }),
 
         supabase
@@ -535,7 +557,8 @@ export default function StockPage() {
             itemId,
             name: product?.name || "Готовая продукция / товар",
             article: product?.article || "",
-            colorName: "",
+            sizeName: product?.size_name || "",
+            colorName: product?.color_name || "",
             colorHex: "",
             quantityOnHand,
             quantityReserved,
@@ -677,7 +700,8 @@ export default function StockPage() {
           itemId: item.id,
           name: item.name || "Готовая продукция / товар",
           article: item.article || "",
-          colorName: "",
+          sizeName: item.size_name || "",
+          colorName: item.color_name || "",
           colorHex: "",
           quantityOnHand: 0,
           quantityReserved: 0,
@@ -774,9 +798,18 @@ export default function StockPage() {
         ...row,
         quantityInTransit: incomingMap.get(row.key) || 0,
       }))
+      .filter((row) => {
+        // History remains in the ledger. Archived rows with any live quantity remain visible.
+        const archived = row.itemType === "product"
+          ? productMap.get(row.itemId)?.is_active === false
+          : row.itemType === "resale_product" && resaleProductMap.get(row.itemId)?.is_active === false;
+        return !archived || [row.quantityOnHand, row.quantityReserved, row.quantityAvailable, row.quantityInTransit].some(v=>v !== 0);
+      })
       .sort((a, b) => a.name.localeCompare(b.name, "ru"));
   }, [stockAvailable, incomingStock, products, resaleProducts, materials, consumables, colors, movements, productionCosts]);
 
+  const hatSizes = useMemo(() => [...new Set(stockRows.map(hatSize).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ru",{numeric:true})),[stockRows]);
+  const filtersCount = Number(activeTab !== "all") + Number(availability !== "all") + Number(Boolean(selectedHatSize));
   const filteredRows = useMemo(() => {
     const query = search.trim().toLowerCase();
 
@@ -790,9 +823,15 @@ export default function StockPage() {
         row.lastMovementType.toLowerCase().includes(query) ||
         row.lastDocumentType.toLowerCase().includes(query);
 
-      return matchesTab && matchesSearch;
+      const matchesHat = !hatsOnly || (hatProduct(row) && (!selectedHatSize || hatSize(row) === selectedHatSize));
+      const matchesAvailability = availability === "all"
+        || (availability === "positive" && row.quantityAvailable > 0)
+        || (availability === "zero" && row.quantityAvailable === 0)
+        || (availability === "negative" && row.quantityAvailable < 0)
+        || (availability === "reserved" && row.quantityReserved > 0);
+      return matchesTab && matchesSearch && matchesHat && matchesAvailability;
     });
-  }, [stockRows, activeTab, search]);
+  }, [stockRows, activeTab, search, hatsOnly, selectedHatSize, availability]);
 
               
   const selectedRow =
@@ -1042,11 +1081,14 @@ export default function StockPage() {
             </div>
             <div style={sectionSubtitleStyle}>
               {selectedWarehouseId === "all"
-                ? "Общий остаток по всем складам. Перемещения между складами не меняют эту сумму."
+                ? "Суммарный остаток по всем складам"
                 : `Остаток по складу «${warehouses.find((row) => row.id === selectedWarehouseId)?.name || "Склад"}».`}
             </div>
           </div>
 
+          <div style={{display:"flex",gap:8,alignItems:"start"}}>
+          <button type="button" onClick={loadStockItems} style={secondaryButtonStyle}>Обновить</button>
+          <details className="stock-compact-actions"><summary>Действия</summary>
           <div style={headerActionsStyle}>
             <button
               type="button"
@@ -1075,9 +1117,8 @@ export default function StockPage() {
               📤 Выгрузить Excel
             </button>
 
-            <button type="button" onClick={loadStockItems} style={secondaryButtonStyle}>
-              Обновить
-            </button>
+          </div>
+          </details>
           </div>
         </div>
 
@@ -1085,79 +1126,49 @@ export default function StockPage() {
 
         
 
-        <div style={warehouseFilterWrapStyle}>
-          <span style={warehouseFilterLabelStyle}>Склад:</span>
-          <div style={warehouseFilterTabsStyle}>
-            <button
-              type="button"
-              onClick={() => { setSelectedWarehouseId("all"); setSelectedRowKey(null); }}
-              style={warehouseFilterButtonStyle(selectedWarehouseId === "all")}
-            >
-              Все склады
-            </button>
-            {warehouses.map((warehouse) => (
-              <button
-                key={warehouse.id}
-                type="button"
-                onClick={() => { setSelectedWarehouseId(warehouse.id); setSelectedRowKey(null); }}
-                style={warehouseFilterButtonStyle(selectedWarehouseId === warehouse.id)}
-              >
-                {warehouse.name}
-              </button>
-            ))}
+        <div className="stock-compact-toolbar">
+          <label><span>Склад</span><select value={selectedWarehouseId} onChange={event=>{setSelectedWarehouseId(event.target.value);setSelectedRowKey(null);}}>
+            <option value="all">Сумма по складам</option>
+            {warehouses.map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
+          </select></label>
+          <label><span>Поиск</span><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Название или артикул" /></label>
+          <div className="stock-compact-tools">
+            <button type="button" aria-pressed={hatsOnly} onClick={()=>{setHatsOnly(!hatsOnly);setSelectedHatSize("");setActiveTab("all");}} style={filterTabStyle(hatsOnly)}>Шапки</button>
+            {hatsOnly&&<select aria-label="Размер шапки" value={selectedHatSize} onChange={event=>setSelectedHatSize(event.target.value)}><option value="">Все размеры</option>{hatSizes.map(size=><option key={size}>{size}</option>)}</select>}
+            <button type="button" aria-pressed={showColumns} onClick={()=>setShowColumns(!showColumns)} style={filterTabStyle(showColumns)}>{showColumns?"Меньше колонок":"Больше колонок"}</button>
           </div>
         </div>
-
-        <div style={toolbarStyle}>
+        <details className="stock-compact-filters"><summary>Дополнительные фильтры{filtersCount>0?" · "+filtersCount:""}</summary>
           <div style={filterTabsStyle}>
-            <button type="button" onClick={() => setActiveTab("all")} style={filterTabStyle(activeTab === "all")}>
-              Все
-            </button>
-            <button type="button" onClick={() => setActiveTab("product")} style={filterTabStyle(activeTab === "product")}>
-              Товары / продукция
-            </button>
-            <button type="button" onClick={() => setActiveTab("resale_product")} style={filterTabStyle(activeTab === "resale_product")}>
-              Перепродажа
-            </button>
-            <button type="button" onClick={() => setActiveTab("material")} style={filterTabStyle(activeTab === "material")}>
-              Материалы
-            </button>
-            <button type="button" onClick={() => setActiveTab("consumable")} style={filterTabStyle(activeTab === "consumable")}>
-              Расходники
-            </button>
+            <label>Тип позиции <select value={activeTab} onChange={event=>setActiveTab(event.target.value as StockTab)}>{itemTypes.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+            <label>Наличие <select value={availability} onChange={event=>setAvailability(event.target.value as Availability)}>{availabilityOptions.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+            {(filtersCount>0||hatsOnly||search)&&<button type="button" style={secondaryButtonStyle} onClick={()=>{setActiveTab("all");setAvailability("all");setHatsOnly(false);setSelectedHatSize("");setSearch("");}}>Сбросить фильтры</button>}
           </div>
-
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Поиск по названию, артикулу, цвету или движению"
-            style={searchInputStyle}
-          />
-        </div>
+        </details>
+        {!loading&&<small role="status" style={{color:"#64748b"}}>Показано {filteredRows.length} из {stockRows.length}</small>}
 
         {loading ? (
           <div style={loadingStyle}>Загружаю остатки...</div>
         ) : filteredRows.length === 0 ? (
           <div style={emptyStyle}>
-            Остатков пока нет. Создай складское движение: приёмку, выпуск продукции
-            или другой документ движения склада.
+            По выбранным фильтрам ничего не найдено.
           </div>
         ) : (
           <div style={tableWrapStyle}>
-            <table style={tableStyle}>
+            <table className="stock-compact-table" style={{...tableStyle,minWidth:showColumns?980:0}}>
               <thead>
                 <tr>
-                  <th style={thStyle}>Тип</th>
-                  <th style={thStyle}>Номенклатура</th>
-                  <th style={thStyle}>Артикул</th>
-                  <th style={thStyle}>Цвет</th>
-                  <th style={thStyle}>Остаток</th>
+                  {showColumns&&<th style={thStyle}>Тип</th>}
+                  <th style={thStyle}>Товар</th>
+                  {showColumns&&<th style={thStyle}>Артикул</th>}
+                  {showColumns&&<th style={thStyle}>Цвет</th>}
+                  <th style={thStyle}>В наличии</th>
                   <th style={thStyle}>Резерв</th>
-                  <th style={thStyle}>В пути</th>
+                  {showColumns&&<th style={thStyle}>В пути</th>}
                   <th style={thStyle}>Доступно</th>
-                  <th style={thStyle}>Цена</th>
-                  <th style={thStyle}>Стоимость</th>
-                  <th style={thStyle}>Последнее движение</th>
+                  {showColumns&&<th style={thStyle}>Цена</th>}
+                  {showColumns&&<th style={thStyle}>Стоимость</th>}
+                  {showColumns&&<th style={thStyle}>Последнее движение</th>}
                 </tr>
               </thead>
 
@@ -1168,11 +1179,11 @@ export default function StockPage() {
                     onClick={() => setSelectedRowKey(row.key)}
                     style={clickableRowStyle}
                   >
-                    <td style={tdStyle}>
+                    {showColumns&&<td style={tdStyle}>
                       <span style={typeBadgeStyle(row.itemType)}>
                         {getItemTypeLabel(row.itemType)}
                       </span>
-                    </td>
+                    </td>}
                     <td style={tdStrongStyle}>
                       <button
                         type="button"
@@ -1192,9 +1203,10 @@ export default function StockPage() {
                           </svg>
                         )}
                       </button>
+                      {!showColumns&&row.article&&<span className="stock-compact-article">{row.article}</span>}
                     </td>
-                    <td style={tdStyle}>{row.article || "—"}</td>
-                    <td style={tdStyle}>{renderColor(row)}</td>
+                    {showColumns&&<td style={tdStyle}>{row.article || "—"}</td>}
+                    {showColumns&&<td style={tdStyle}>{renderColor(row)}</td>}
                     <td style={tdStrongStyle}>
                       <button
                         type="button"
@@ -1211,21 +1223,21 @@ export default function StockPage() {
                       </button>
                     </td>
                     <td style={tdStyle}>{formatQuantity(row.quantityReserved)}</td>
-                    <td style={row.quantityInTransit > 0 ? tdStrongStyle : tdStyle}>
+                    {showColumns&&<td style={row.quantityInTransit > 0 ? tdStrongStyle : tdStyle}>
                       {formatQuantity(row.quantityInTransit)}
-                    </td>
+                    </td>}
                     <td style={row.quantityAvailable < 0 ? tdDangerStyle : tdStrongStyle}>
                       {formatQuantity(row.quantityAvailable)}
                     </td>
-                    <td style={{...tdStyle, whiteSpace: "nowrap"}}>{formatMoney(row.avgPrice)} ₽</td>
-                    <td style={{...tdStrongStyle, whiteSpace: "nowrap"}}>{formatMoney(row.amount)} ₽</td>
-                    <td style={tdStyle}>
+                    {showColumns&&<td style={{...tdStyle, whiteSpace: "nowrap"}}>{formatMoney(row.avgPrice)} ₽</td>}
+                    {showColumns&&<td style={{...tdStrongStyle, whiteSpace: "nowrap"}}>{formatMoney(row.amount)} ₽</td>}
+                    {showColumns&&<td style={tdStyle}>
                       <div style={{ display: "grid", gap: 3 }}>
                         <span>{row.lastMovementType || "—"}</span>
                         <span style={supplierTextStyle}>{row.lastDocumentType || "—"}</span>
                         <span style={supplierTextStyle}>{row.lastMovementDate ? new Date(row.lastMovementDate).toLocaleString("ru-RU") : "—"}</span>
                       </div>
-                    </td>
+                    </td>}
                   </tr>
                 ))}
               </tbody>
