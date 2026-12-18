@@ -13,6 +13,7 @@ import OzonStockHistory from "./OzonStockHistory";
 import OzonWarehouseChannels from "./OzonWarehouseChannels";
 import OzonFboPackingTest from "./OzonFboPackingTest";
 import OzonFinanceControl from "./OzonFinanceControl";
+import OzonBankStatement,{type StatementPreview} from "../components/OzonBankStatement";
 import OzonLocality from "./OzonLocality";
 import OzonCatalogPilot from "./OzonCatalogPilot";
 import OzonAutoAddOptOut from "./OzonAutoAddOptOut";
@@ -81,6 +82,11 @@ const ozonSections = [
     "id": "finance",
     "label": "Финансы",
     "tabs": [
+      {
+        "id": "money-calendar",
+        "label": "Календарь денег",
+        "description": "Сколько есть, что ожидаем и что нужно оплатить"
+      },
       {
         "id": "finance-control",
         "label": "Начисления",
@@ -504,6 +510,7 @@ function DonutExpenseChart({ rows }: { rows: FeeBreakdown[] }) {
 export default function OzonPage() {
   const today = new Date();
   const [activeTab, setActiveTab] = useState<Tab>(initialOzonTab);
+  const [bankStatement,setBankStatement]=useState<StatementPreview|null>(null);
   useEffect(()=>{const url=new URL(window.location.href);if(url.searchParams.has("ozon_tab")){url.searchParams.delete("ozon_tab");window.history.replaceState(null,"",url.toString());}},[]);
   const [from, setFrom] = useState(dateInput(new Date(today.getFullYear(), today.getMonth(), 1)));
   const [to, setTo] = useState(dateInput(today));
@@ -2205,7 +2212,7 @@ export default function OzonPage() {
         <section style={{ ...panelStyle, padding: 16, display: "grid", gap: 10 }}>
           <b style={{ color: "#0f172a" }}>Быстрый доступ</b>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {(["fbs", "stocks", "card-import", "finance-control"] as const).map(id => (
+            {(["fbs", "stocks", "card-import", "money-calendar"] as const).map(id => (
               <button key={id} type="button" onClick={() => setActiveTab(id)}
                 style={{ border: "1px solid #cbd5e1", borderRadius: 10, background: "#fff", color: "#005bff", padding: "8px 12px", minHeight: 44, fontWeight: 750, cursor: "pointer" }}>
                 {allOzonTabs.find(tab => tab.id === id)?.label}
@@ -3806,7 +3813,8 @@ export default function OzonPage() {
       {activeTab === "analytics" && <Analytics />}
       {activeTab === "audit" && <><PeriodControls datesOnly /><OzonAudit key={from + ":" + to} from={from} to={to} /></>}
       {activeTab === "diagnostics" && <><PeriodControls datesOnly /><OzonApiDiagnostics key={from + ":" + to} from={from} to={to} /></>}
-      {activeTab === "finance-control" && <OzonFinanceControl />}
+      <div hidden={activeTab !== "money-calendar"}><OzonBankStatement statement={bankStatement} onStatement={setBankStatement} onPayouts={()=>setActiveTab("settlements")}/></div>
+      {activeTab === "finance-control" && <OzonFinanceControl statement={bankStatement}/>}
       {activeTab === "locality" && <OzonLocality />}
       {activeTab === "stock-history" && <OzonStockHistory />}
       {activeTab === "legacy-report" && <PeriodControls legacy />}

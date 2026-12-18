@@ -18,7 +18,8 @@ export function statementPayoutRows(s:StatementPreview):BankRow[]{
  }));
 }
 
-export default function OzonBankStatement({statement,onStatement}:{statement:StatementPreview|null;onStatement:(v:StatementPreview|null)=>void}){
+export default function OzonBankStatement({statement,onStatement,onPayouts}:{statement:StatementPreview|null;onStatement:(v:StatementPreview|null)=>void;onPayouts:()=>void}){
+ const [entryOpen,setEntryOpen]=useState(false);
  const [sources,setSources]=useState<Input[]>([]),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
  const [plan,setPlan]=useState<Plan[]>([]),[day,setDay]=useState(moscowDay),[label,setLabel]=useState(""),[sum,setSum]=useState(""),[direction,setDirection]=useState("out"),[planError,setPlanError]=useState("");
  const sequence=useRef(0),today=moscowDay(),calendar=cashCalendar(statement,plan,today);
@@ -49,49 +50,58 @@ export default function OzonBankStatement({statement,onStatement}:{statement:Sta
    if(!calendar||day<calendar.from||day>calendar.until)throw Error("Выберите дату в ближайшие 14 дней.");
    const amount=statementMoney(sum);
    if(amount<=0||!label.trim())throw Error("Укажите сумму больше нуля и назначение.");
-   setPlan(p=>[...p,{id:++sequence.current,day,label:label.trim(),amount:direction==="in"?amount:-amount}]);setLabel("");setSum("");
+   setPlan(p=>[...p,{id:++sequence.current,day,label:label.trim(),amount:direction==="in"?amount:-amount}]);setLabel("");setSum("");setEntryOpen(false);
   }catch(err){setPlanError(err instanceof Error?err.message:"Проверьте данные.");}
  }
- return <section aria-label="Импорт выписки Ozon Банка" style={style}>
-  <strong>Выписка Ozon Банка</strong>
-  <div style={{fontSize:13,color:"#475569"}}>Excel из раздела «Справки и выписки». Файлы читаются в этой вкладке: не отправляются на сервер, проводки не создаются. Повторные строки не учитываются.</div>
-  <label>Добавить выписки <input type="file" accept=".xlsx" multiple disabled={busy} onChange={e=>void load(e)}/></label>
-  {busy&&<div role="status">Читаем выписки…</div>}
+ const stats=calendar?.dates.flatMap(d=>d.entries)??[];
+ const incoming=stats.reduce((s,r)=>s+Math.max(r.amount,0),0),outgoing=stats.reduce((s,r)=>s+Math.max(-r.amount,0),0);
+ const amountBox={...style,background:"#f8fafc",gap:4};
+ const planDays=calendar?.dates.filter(d=>d.entries.length)??[];
+ const openFile=<label style={{display:"grid",gap:5}}>Загрузить выписку Excel<input type="file" accept=".xlsx" multiple disabled={busy} onChange={e=>void load(e)}/></label>;
+ return <section aria-label="Календарь денег" style={{display:"grid",gap:14,color:"#0f172a"}}>
+  <div style={{display:"grid",gap:8,gridTemplateColumns:"repeat(auto-fit,minmax(165px,1fr))"}}>
+   <div style={amountBox}><span>На счёте по выписке</span><b style={{fontSize:22}}>{statement?rub(statement.close):"—"}</b><small>{statement?"На "+show(statement.to):"Загрузите выписку"}</small></div>
+   <div style={amountBox}><span>Ожидаем за 14 дней</span><b style={{fontSize:22}}>{incoming?rub(incoming):"—"}</b><small>{incoming?"По вашему плану":"Нет сумм в плане"}</small></div>
+   <div style={amountBox}><span>Нужно оплатить</span><b style={{fontSize:22}}>{outgoing?rub(outgoing):"—"}</b><small>{outgoing?"По вашему плану":"Нет сумм в плане"}</small></div>
+  </div>
+  {!statement&&<div style={style}>{openFile}<small>Файл из Ozon Банка. Загрузка не меняет учёт.</small></div>}
+  {busy&&<div role="status">Читаем выписку…</div>}
   {message&&<div role="alert">{message}</div>}
-  {statement&&totals&&<>
-   <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}}>
-    <b>Счёт •• {statement.account.slice(-4)} · {show(statement.from)} – {show(statement.to)}</b>
-    <button type="button" disabled={busy} onClick={()=>{setSources([]);onStatement(null);setPlan([]);setMessage("");}}>Очистить</button>
-   </div>
-   <div role="status">Остаток по выписке: <b>{rub(statement.close)}</b>. Строк: {statement.entries.length}. Повторов пропущено: {statement.duplicates}.</div>
-   {statement.gap&&<div role="alert">Между файлами есть пропущенные даты. Итоги только по загруженным строкам.</div>}
-   <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>
-    <span>Поступило от Ozon: <b>{rub(totals.ozon)}</b></span>
-    <span>Другие поступления: <b>{rub(totals.otherIncome)}</b></span>
-    <span>Переводы себе и в накопления: <b>{rub(totals.own)}</b></span>
-    <span>Другие списания: <b>{rub(totals.expense)}</b></span>
-   </div>
-   <details><summary>Операции выписок</summary><ul>
-    {statement.entries.slice(-60).reverse().map(r=><li key={r.id}>{show(r.posted)} · № {r.doc} · {rub(r.amount)} · {{ozon:"Ozon",own:"Собственный перевод",otherIncome:"Прочее поступление",expense:"Прочее списание"}[r.kind]}</li>)}
-   </ul>{statement.entries.length>60&&<div>Показаны 60 последних операций.</div>}</details>
-   {calendar&&<div style={style}>
-    <strong>Календарь денег · 14 дней</strong>
-    <div style={{fontSize:13,color:"#475569"}}>Факт: {rub(statement.close)} на {show(statement.to)}. План ниже не меняет остаток в учёте. Добавляйте ожидаемые выплаты Ozon по дате в Seller и ещё не оплаченные расходы.</div>
-    {statement.to<today&&<div role="alert">Выписка не за сегодня. Движение после {show(statement.to)} не учтено.</div>}
-    <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>
-     <label>Дата <input type="date" value={day} min={calendar.from} max={calendar.until} onChange={e=>setDay(e.target.value)}/></label>
-     <label>Тип <select value={direction} onChange={e=>setDirection(e.target.value)}><option value="out">Расход</option><option value="in">Ожидаемое поступление</option></select></label>
-     <label>Назначение <input value={label} maxLength={90} onChange={e=>setLabel(e.target.value)}/></label>
-     <label>Сумма ₽ <input value={sum} inputMode="decimal" onChange={e=>setSum(e.target.value)}/></label>
-     <button type="button" onClick={addPlan}>В план</button>
+  <div style={style}>
+   <div style={{display:"flex",gap:8,justifyContent:"space-between",alignItems:"center",flexWrap:"wrap"}}>
+    <strong>План на 14 дней</strong>
+    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+     <button type="button" onClick={onPayouts}>Выплаты Ozon</button>
+     <button type="button" disabled={!calendar} aria-expanded={entryOpen} onClick={()=>setEntryOpen(v=>!v)}>{entryOpen?"Закрыть форму":"Добавить в план"}</button>
     </div>
-    {planError&&<div role="alert">{planError}</div>}
-    {plan.length===0?<div>Пока в календаре только остаток по выписке. Плановые суммы добавляются вручную и не сохраняются после закрытия вкладки.</div>:<>
-      <div style={{fontWeight:700}}>Прогноз на {show(calendar.until)}: {rub(calendar.dates.at(-1)?.balance??statement.close)}</div>
-      <ul>{calendar.dates.filter(d=>d.entries.length).map(d=><li key={d.day}>{show(d.day)} · прогноз {rub(d.balance)}
-      <ul>{d.entries.map(p=><li key={p.id}>{p.label} · {rub(p.amount)} <button type="button" aria-label={"Убрать из плана: "+p.label} onClick={()=>setPlan(x=>x.filter(y=>y.id!==p.id))}>Убрать</button></li>)}</ul></li>)}</ul>
-    </>}
+   </div>
+   {statement&&statement.to<today&&<small>Остаток на {show(statement.to)}. Операции после этой даты не учтены.</small>}
+   {!planDays.length&&<div>{!statement?"После загрузки выписки здесь появится прогноз.":"План пока пуст. Добавьте ожидаемую выплату или предстоящий расход."}</div>}
+   {entryOpen&&calendar&&<div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"end"}}>
+    <label style={{display:"grid"}}>Дата<input type="date" value={day} min={calendar.from} max={calendar.until} onChange={e=>setDay(e.target.value)}/></label>
+    <label style={{display:"grid"}}>Тип<select value={direction} onChange={e=>setDirection(e.target.value)}><option value="out">Расход</option><option value="in">Поступление</option></select></label>
+    <label style={{display:"grid"}}>Что за платёж<input value={label} maxLength={90} onChange={e=>setLabel(e.target.value)}/></label>
+    <label style={{display:"grid"}}>Сумма ₽<input value={sum} inputMode="decimal" onChange={e=>setSum(e.target.value)}/></label>
+    <button type="button" onClick={addPlan}>Добавить</button>
    </div>}
-  </>}
+   {planError&&<div role="alert">{planError}</div>}
+   {planDays.length>0&&<>
+    <ul>{planDays.map(d=><li key={d.day}><b>{show(d.day)}</b> · после платежей {rub(d.balance)}
+     <ul>{d.entries.map(r=><li key={r.id}>{r.label} · {rub(r.amount)} <button type="button" aria-label={"Убрать из плана: "+r.label} onClick={()=>setPlan(x=>x.filter(y=>y.id!==r.id))}>Убрать</button></li>)}</ul></li>)}</ul>
+    <div><b>Прогноз остатка: {rub(calendar?.dates.at(-1)?.balance??0)}</b> на {calendar?show(calendar.until):""}</div>
+   </>}
+   <small>План не создаёт платежей и не сохраняется после закрытия вкладки.</small>
+  </div>
+  {statement&&totals&&<details style={style}>
+   <summary style={{cursor:"pointer",fontWeight:650}}>Выписка и операции</summary>
+   <div style={{display:"grid",gap:8,marginTop:10}}>
+    <div>Счёт •• {statement.account.slice(-4)} · {show(statement.from)} – {show(statement.to)}. Операций: {statement.entries.length}. Повторов исключено: {statement.duplicates}.</div>
+    {statement.gap&&<div role="alert">Между выписками есть пропущенные даты.</div>}
+    <div>Ozon: {rub(totals.ozon)} · Прочие поступления: {rub(totals.otherIncome)} · Свои переводы: {rub(totals.own)} · Прочие списания: {rub(totals.expense)}</div>
+    {openFile}
+    <button type="button" disabled={busy} onClick={()=>{setSources([]);onStatement(null);setPlan([]);setMessage("");setEntryOpen(false);}}>Очистить выписки и план</button>
+    <ul>{statement.entries.slice(-60).reverse().map(r=><li key={r.id}>{show(r.posted)} · № {r.doc} · {rub(r.amount)} · {{ozon:"Ozon",own:"Свой перевод",otherIncome:"Прочее поступление",expense:"Прочее списание"}[r.kind]}</li>)}</ul>
+   </div>
+  </details>}
  </section>;
 }
