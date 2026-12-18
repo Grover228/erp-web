@@ -1,7 +1,10 @@
 export const OFFER = "sal-001";
 export const PRODUCT = 7376136612;
 const allowed = new Map([[4191,"String"],[4180,"String"],[10097,"String"],[4384,"String"],[4067,"String"],[22126,"Integer"],[11650,"Integer"]]);
-const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+// Postgres JSONB can reorder object keys, never gallery array elements.
+const canonical = value => Array.isArray(value) ? value.map(canonical) :
+  value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])) : value;
+const same = (a,b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 const safeExisting = value => typeof value === "string" && /^https:\/\/(?:[a-z0-9-]+\.)*(?:ozone\.ru|ozon\.ru|ozoncdn\.com)\/[^\s\\]+$/i.test(value);
 
 export function makeBase(info, attrs, desc, defs) {
@@ -51,5 +54,5 @@ export function picturesRequest(gallery) {
       gallery.after.length > 29 || new Set([gallery.primary,...gallery.after]).size !== gallery.after.length+1) {
     throw Error("Не подтверждён полный порядок фото");
   }
-  return {items:[{product_id:PRODUCT,images:[gallery.primary,...gallery.after],...(gallery.color?{color_image:gallery.color}:{})}]};
+  return {items:[{offer_id:OFFER,images:[gallery.primary,...gallery.after],...(gallery.color?{color_image:gallery.color}:{})}]};
 }

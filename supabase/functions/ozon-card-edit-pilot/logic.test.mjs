@@ -39,6 +39,12 @@ test("change in remote title or gallery invalidates previous preview",()=>{
 
 test("V2 sends one item and main photo is first",()=>{
  const gallery=plan(base,[],newImage,host).gallery;
- assert.deepEqual(picturesRequest(gallery),{items:[{product_id:PRODUCT,images:[a,b,newImage]}]});
+ assert.deepEqual(picturesRequest(gallery),{items:[{offer_id:OFFER,images:[a,b,newImage]}]});
  assert.throws(()=>picturesRequest({...gallery,after:[a]}));
+});
+
+test("stored JSONB key reordering does not invalidate the gallery; changed photo order still does",()=>{
+ const old=plan(base,[],newImage,host).gallery;
+ assert.equal(samePreview(old,{after:old.after,color:old.color,images:old.images,primary:old.primary}),true);
+ assert.equal(samePreview(old,{...old,after:[...old.after].reverse()}),false);
 });
