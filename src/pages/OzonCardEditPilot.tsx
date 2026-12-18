@@ -4,7 +4,7 @@ type Field={id:number;name:string;type:string;value:string};
 type Gallery={primary:string;images:string[];color:string};
 type Base={fields:Field[];gallery:Gallery|null};
 type Preview={fields:(Field&{after:string})[];gallery:(Gallery&{after:string[]})|null};
-type Receipt={state:string;task_id:number|null;photo_attempted:boolean;photo_received:boolean;issue?:string|null};
+type Receipt={state:string;task_id:number|null;photo_attempted:boolean;photo_received:boolean;retry_started_at?:string;issue?:string|null};
 type Status={metadata?:{status?:string;errors?:{message?:string;field?:string}[]}[];photos?:unknown[]};
 export default function OzonCardEditPilot({localId}:{localId:string}){
  const [base,setBase]=useState<Base|null>(null),[values,setValues]=useState<Record<number,string>>({}),
@@ -58,6 +58,8 @@ export default function OzonCardEditPilot({localId}:{localId:string}){
     {prior.task_id&&<span>Характеристики: задание {prior.task_id}</span>}
     {prior.photo_received&&<span>Фото: запрос получен, публикация ещё не подтверждена.</span>}
     {prior.issue&&<span>{prior.issue}</span>}
+    {prior.state==="requires_check"&&!prior.retry_started_at&&prior.photo_attempted&&!prior.photo_received&&prior.issue?.startsWith("Ozon HTTP 400: Request validation error: invalid ProductImportPicturesV2Request.Items")&&
+     <button type="button" disabled={busy} onClick={()=>void run(async()=>{const r=await call("retry_photo");setPrior(r.prior);setStatus(null);if(!r.recorded)setError("Результат не сохранился. Не повторяйте до сверки.");})}>Повторить только фото</button>}
     <button type="button" disabled={busy} onClick={()=>void run(async()=>setStatus(await call("status")))}>Проверить статус Ozon</button>
     {status?.metadata?.map((x,i)=><div key={i}>Характеристики: {x.status||"нет статуса"}{x.errors?.map((e,k)=><p key={k}>{e.field}: {e.message}</p>)}</div>)}
     {status?.photos?.length?<details><summary>Ответ Ozon по галерее</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(status.photos,null,2)}</pre></details>:null}
