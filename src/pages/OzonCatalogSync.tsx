@@ -63,7 +63,7 @@ function OzonSalDescriptionPilot(){
  }
  return <div style={{display:"grid",gap:8,borderTop:"1px solid #e2e8f0",paddingTop:8}}>
   <strong>Пробная отправка описания · sal-001</strong>
-  <small>Только одна согласованная строка. Фото, цены, остатки и другие поля не передаются.</small>
+  <small>Тест убирает повторённую строку из описания. Фото, цены и остатки не передаются.</small>
   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button type="button" style={button} disabled={busy} onClick={()=>void invoke("preview")}>Сверить описание с Ozon</button><button type="button" style={button} disabled={busy} onClick={()=>void invoke("status")}>Проверить ответ Ozon</button></div>
   {preview&&<div role="region" aria-label="Сверка с Ozon" style={{display:"grid",gap:8}}>
    <span style={{whiteSpace:"pre-wrap"}}><b>Сейчас на Ozon</b><br/>{preview.before}</span>
