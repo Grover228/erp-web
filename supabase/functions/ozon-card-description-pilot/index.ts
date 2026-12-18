@@ -24,7 +24,9 @@ Deno.serve(async (req) => {
   const annotation=card.remote_snapshot?.attribute_definitions?.find((d: {id:number;type:string;dictionary_id:number})=>d.id===4191&&d.type==="String"&&!d.dictionary_id);
   if(!annotation) return reply({error:"Не подтверждён атрибут «Аннотация»"},409);
   const drafts=isRecord(card.draft_payload)?card.draft_payload:{};
-  const pilot=isRecord(drafts.description_pilot)?drafts.description_pilot:null;
+  const first=isRecord(drafts.description_pilot)?drafts.description_pilot:null;
+  const cleanup=isRecord(drafts.description_cleanup)?drafts.description_cleanup:null;
+  const pilot=cleanup||first;
   const api=async(path:string,payload:unknown)=>{
     const res=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":clientId,"Api-Key":key,"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});
     const out=await res.json();
@@ -40,16 +42,17 @@ Deno.serve(async (req) => {
    const job=Number.isSafeInteger(accepted)&&accepted>0?await api("/v1/product/import/info",{task_id:accepted}):null;
    return reply({state:pilot.state,task_id:pilot.task_id??null,visible_via_api:typeof pilot.after==="string"&&before.trim()===pilot.after.trim(),items:job?.result?.items??[]});
   }
-  const after=before.trimEnd()+"\n\n"+suffix;
-  if(body.action==="preview") return reply({before,after,locked:!!pilot||before.includes(suffix)});
-  if(pilot||before.includes(suffix)) return reply({error:"Тест уже отправлен или требует сверки. Повтор остановлен."},409);
+  const canClean=!cleanup&&first?.state==="submitted"&&typeof first.before==="string"&&typeof first.after==="string"&&before.trim()===first.after.trim()&&before.trimEnd().endsWith("\n\n"+suffix);
+  const after=canClean?String(first.before):before;
+  if(body.action==="preview") return reply({before,after,locked:!canClean});
+  if(!canClean) return reply({error:"Исходный текст уже изменился или тест завершён. Повтор остановлен."},409);
   if(body.before!==before||body.after!==after||after.length>6000) return reply({error:"Описание изменилось или не совпадает с предпросмотром. Обновите сравнение."},409);
   const lockAt=new Date().toISOString();
   const lock={state:"submitting",before,after,started_at:lockAt};
-  const {data:locked,error:lockErr}=await db.from("ozon_product_cards").update({draft_payload:{...drafts,description_pilot:lock},updated_at:lockAt}).eq("offer_id",offer).eq("updated_at",card.updated_at).select("offer_id");
+  const {data:locked,error:lockErr}=await db.from("ozon_product_cards").update({draft_payload:{...drafts,description_cleanup:lock},updated_at:lockAt}).eq("offer_id",offer).eq("updated_at",card.updated_at).select("offer_id");
   if(lockErr||locked?.length!==1) return reply({error:"Карточка изменилась или запись недоступна. Отправки не было."},409);
   const persist=async (values:Record<string,unknown>)=>{
-   const {data,error}=await db.from("ozon_product_cards").update({draft_payload:{...drafts,description_pilot:{...lock,...values}},updated_at:new Date().toISOString()}).eq("offer_id",offer).eq("updated_at",lockAt).select("offer_id");
+   const {data,error}=await db.from("ozon_product_cards").update({draft_payload:{...drafts,description_cleanup:{...lock,...values}},updated_at:new Date().toISOString()}).eq("offer_id",offer).eq("updated_at",lockAt).select("offer_id");
    return !error&&data?.length===1;
   };
   try{
