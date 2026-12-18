@@ -67,3 +67,45 @@ DO $$ DECLARE e jsonb;r jsonb;BEGIN
 END$$;
 RESET ROLE;
 DO $$ BEGIN IF has_function_privilege('authenticated','public.ozon_run_stock_pilot(text,uuid)','EXECUTE') OR has_table_privilege('service_role','public.ozon_stock_pilots','INSERT') OR has_column_privilege('service_role','public.ozon_stock_pilots','expires_at','UPDATE') THEN RAISE EXCEPTION 'unsafe grants';END IF;END$$;
+
+-- Independent scenario on the fixture: reserve, cancel, replay. Do not mutate
+-- shipped fixture assertions or add a stock movement for the cancellation.
+BEGIN;
+INSERT INTO public.ozon_order_mirror(seller_client_id,scheme,posting_number,status,order_at,first_seen_at,products,last_seen_at)
+SELECT seller_client_id,scheme,'new-cancel-after','awaiting_packaging',order_at,first_seen_at,products,last_seen_at
+FROM public.ozon_order_mirror WHERE posting_number='new-after';
+UPDATE public.ozon_order_mirror SET status='delivered' WHERE posting_number='new-after';
+UPDATE public.ozon_stock_pilots p SET state='selected',posting_number=o.posting_number,products=public.ozon_preview_canonical_products(o.products),last_result=NULL
+FROM public.ozon_order_mirror o WHERE p.seller_client_id=o.seller_client_id AND o.posting_number='new-cancel-after';
+SET ROLE service_role;
+DO $$ DECLARE r jsonb;
+BEGIN
+ r:=public.ozon_fbs_publish_preview('seller',jsonb_build_object('complete',true,'warehouse',jsonb_build_object('id','123','isRfbs',false),'fetchedAt',now(),'stocks','[{"article":"a","sku":"1","free":4,"reserved":1,"present":5}]'::jsonb));
+ r:=public.ozon_run_stock_pilot('seller',(r->>'runId')::uuid);
+ IF r->>'state'<>'reserved' OR (SELECT count(*) FROM public.stock_reservations WHERE status='active')<>1
+    OR (SELECT count(*) FROM public.stock_movements)<>4 THEN RAISE EXCEPTION 'cancel scenario reserve failed %',r; END IF;
+END$$;
+RESET ROLE;
+UPDATE public.ozon_order_mirror SET status='cancelled' WHERE posting_number='new-cancel-after';
+SET ROLE service_role;
+DO $$ DECLARE r jsonb; b jsonb;
+BEGIN
+ r:=public.ozon_fbs_publish_preview('seller',jsonb_build_object('complete',true,'warehouse',jsonb_build_object('id','123','isRfbs',false),'fetchedAt',now(),'stocks','[{"article":"a","sku":"1","free":5,"reserved":0,"present":5}]'::jsonb));
+ r:=public.ozon_run_stock_pilot('seller',(r->>'runId')::uuid);
+ SELECT c.balances->0 INTO b
+ FROM public.ozon_stock_pilot_checks c JOIN public.ozon_stock_posted_operations o ON o.id=c.operation_id
+ WHERE o.posting_number='new-cancel-after' AND c.action='release';
+ IF r->>'state'<>'completed' OR r->'operation'->>'action' IS DISTINCT FROM 'release'
+    OR (SELECT count(*) FROM public.ozon_stock_posted_operations WHERE posting_number='new-cancel-after' AND action='release')<>1
+    OR EXISTS(SELECT 1 FROM public.stock_reservations WHERE status='active')
+    OR (SELECT count(*) FROM public.stock_movements)<>4
+    OR b->>'beforeHand' IS DISTINCT FROM '5' OR b->>'afterHand' IS DISTINCT FROM '5'
+    OR b->>'beforeFree' IS DISTINCT FROM '4' OR b->>'afterFree' IS DISTINCT FROM '5'
+    OR b->>'beforeReserved' IS DISTINCT FROM '1' OR b->>'afterReserved' IS DISTINCT FROM '0'
+ THEN RAISE EXCEPTION 'cancellation did not release without deduction: %, %',r,b; END IF;
+ IF public.ozon_run_stock_pilot('seller',gen_random_uuid())->>'state'<>'completed'
+    OR (SELECT count(*) FROM public.ozon_stock_posted_operations WHERE posting_number='new-cancel-after')<>2
+    OR (SELECT count(*) FROM public.stock_movements)<>4 THEN RAISE EXCEPTION 'cancellation replay produced another action'; END IF;
+END$$;
+RESET ROLE;
+ROLLBACK;
