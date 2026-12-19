@@ -22,6 +22,60 @@ Deno.serve(async(req:Request)=>{
       return data;
     };
     const getCategories=async()=>categories((await api("/v1/description-category/tree",{language:"DEFAULT"})).result);
+    if(body.action==="sal5_preview"||body.action==="sal5_submit"){
+      const offer="sal-005", source="sal-001";
+      if(String(clientId)!=="2755428"||body.productId!=="f7499793-c7ae-47d0-aa3d-94569f7f92ee")
+        return reply({error:"Карточка не относится к согласованному тесту"},400);
+      const {data:local,error:localError}=await db.from("products").select("id,article,name,description,brand,default_price,barcode").eq("id",body.productId).eq("is_active",true).maybeSingle();
+      if(localError||local?.article!==offer||local.brand!=="СТРИТСТРИМ"||Number(local.default_price)!==500||!local.description)
+        return reply({error:"Проверьте карточку и цену sal-005 в ERP"},409);
+      const barcode=String(local.barcode||"").trim();
+      if(!/^\d{13}$/.test(barcode)||[...barcode].reduce((n,v,i)=>n+Number(v)*(i%2?3:1),0)%10!==0)
+        return reply({error:"Нужен выделенный и корректный штрихкод EAN-13 у sal-005 в ERP"},409);
+      const photo=String(body.cover||"");
+      const storagePrefix=url.replace(/\/$/,"")+"/storage/v1/object/public/product-images/ozon/sal-005/";
+      if(!photo.startsWith(storagePrefix)||!(/^[a-z0-9-]+[.]png$/i).test(photo.slice(storagePrefix.length)))return reply({error:"Загрузите зелёную обложку через ERP"},400);
+      const existing=await api("/v3/product/list",{filter:{offer_id:[source,offer],visibility:"ALL"},last_id:"",limit:100});
+      const entries=existing?.result?.items;
+      if(!Array.isArray(entries)||entries.some((x:any)=>x.offer_id===offer)||entries.filter((x:any)=>x.offer_id===source&&String(x.product_id)==="7376136612").length!==1)
+        return reply({error:"Пятёрка уже существует или исходный артикул не подтверждён"},409);
+      const [detail,sourceAttrs,defs]=await Promise.all([
+        api("/v3/product/info/list",{offer_id:[source]}),
+        api("/v4/product/info/attributes",{filter:{offer_id:[source],visibility:"ALL"},limit:100}),
+        api("/v1/description-category/attribute",{description_category_id:17028718,type_id:96018,language:"DEFAULT"}),
+      ]);
+      const info=detail?.items?.find((x:any)=>x.offer_id===source);
+      const raw=sourceAttrs?.result?.find((x:any)=>x.offer_id===source);
+      if(!info||String(info.id)!=="7376136612"||Number(info.description_category_id)!==17028718||Number(info.type_id)!==96018||!["0","0.00"].includes(String(info.vat))||!Array.isArray(raw?.attributes)||!Array.isArray(defs?.result))
+        return reply({error:"Не подтверждены актуальная категория и настройки sal-001"},409);
+      const attr=(id:number,value:string)=>({id,complex_id:0,values:[{value}]});
+      const keep=new Set([85,10097,4067,10096,6383,22232,23536,8229]);
+      const attrs=raw.attributes.filter((a:any)=>keep.has(a.id));
+      if(!attrs.some((a:any)=>a.id===8229)){
+        const d=defs.result.find((a:any)=>a.id===8229);
+        if(d?.is_required&&d.dictionary_id>0){
+          const values=await api("/v1/description-category/attribute/values/search",{description_category_id:17028718,type_id:96018,attribute_id:8229,limit:100,value:"Салфетки для уборки"});
+          const matches=Array.isArray(values?.result)?values.result.filter((v:any)=>String(v.value).toLowerCase()==="салфетки для уборки"):[];
+          if(matches.length===1)attrs.push({id:8229,complex_id:0,values:[{value:matches[0].value,dictionary_value_id:matches[0].id}]});
+        }
+      }
+      const oldModel=raw.attributes.find((a:any)=>a.id===9048)?.values?.[0]?.value;
+      const model=typeof oldModel==="string"&&oldModel.trim()?oldModel.trim():"СТРИТСТРИМ — марлевые салфетки 20×20 см, 4 слоя";
+      attrs.push(attr(22126,"5"),attr(4191,local.description),attr(9048,model),attr(11650,"1"));
+      const accepted=attrs.filter((a:any)=>defs.result.some((d:any)=>d.id===a.id));
+      const missing=requiredMissing(defs.result,accepted);
+      if(missing.length)return reply({error:"Ozon требует дополнительные характеристики",missing},409);
+      if(!accepted.some((a:any)=>a.id===22126)||!accepted.some((a:any)=>a.id===9048))return reply({error:"Не подтверждены поля количества и общей модели"},409);
+      const item=buildItem({offer_id:offer,name:local.name,barcode,price:"500",currency_code:"RUB",depth:300,width:200,height:10,dimension_unit:"mm",weight:60,weight_unit:"g"},
+        {description_category_id:17028718,type_id:96018},normalizeMarking(accepted),[photo],"0");
+      const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(item))))).map(x=>x.toString(16).padStart(2,"0")).join("");
+      if(body.action==="sal5_preview")return reply({item,fingerprint,needsSourceGrouping:!oldModel,read_only:true});
+      if(body.confirm!==offer||body.fingerprint!==fingerprint)return reply({error:"Предпросмотр изменился. Проверьте карточку ещё раз"},409);
+      const result=await api("/v3/product/import",{items:[item]});
+      const task_id=result?.result?.task_id;
+      if(!task_id)return reply({error:"Ozon не подтвердил номер задания. Не повторяйте отправку, пока не проверите список товаров"},502);
+      return reply({task_id,offer_id:offer,needsSourceGrouping:!oldModel,stock_changed:false});
+    }
     if(body.action==="categories"){
       const rows=await getCategories();
       return reply({draft,categories:rows.filter((r:any)=>/салфет|тряпк|ветош|уборк/i.test(r.label))});

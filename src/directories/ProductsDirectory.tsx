@@ -1,3 +1,4 @@
+import OzonSalFiveImport from "../pages/OzonSalFiveImport";
 import OzonCardEditPilot from "../pages/OzonCardEditPilot";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
@@ -1363,6 +1364,7 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose, sto
 
             {isEditMode && (
               <>
+              {viewProduct.article === "sal-005" && <OzonSalFiveImport key={viewProduct.id} productId={viewProduct.id} />}
               {viewProduct.article === "sal-001" && <OzonCardEditPilot key={viewProduct.id} localId={viewProduct.id} />}
               <form
                 onSubmit={handleUpdateProduct}
