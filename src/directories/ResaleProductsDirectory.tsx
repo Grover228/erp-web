@@ -23,7 +23,7 @@ type UnitItem = {
   short_name: string;
 };
 
-export default function ResaleProductsDirectory({ standaloneId, onStandaloneClose, stock }: { standaloneId?: string; onStandaloneClose?: () => void; stock?: ProductCardStock } = {}) {
+export default function ResaleProductsDirectory({ standaloneId, onStandaloneClose, stock, initialViewId }: { initialViewId?: string; standaloneId?: string; onStandaloneClose?: () => void; stock?: ProductCardStock } = {}) {
   const [items, setItems] = useState<ResaleProductItem[]>([]);
   const [units, setUnits] = useState<UnitItem[]>([]);
 
@@ -38,7 +38,7 @@ export default function ResaleProductsDirectory({ standaloneId, onStandaloneClos
   const [search, setSearch] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [viewItemId, setViewItemId] = useState<string | null>(standaloneId ?? null);
+  const [viewItemId, setViewItemId] = useState<string | null>(standaloneId ?? initialViewId ?? null);
   const [isEditMode, setIsEditMode] = useState(false);
 
   const [name, setName] = useState("");
@@ -679,7 +679,7 @@ export default function ResaleProductsDirectory({ standaloneId, onStandaloneClos
                 <h2 id="erp-resale-name">{viewItem.name}</h2>
                 {viewItem.article&&<div className="erp-product-chips"><span>{viewItem.article}</span></div>}
               </div>
-              {!isEditMode&&<button type="button" className="erp-product-edit" onClick={()=>setIsEditMode(true)} style={primaryButtonStyle}>Редактировать</button>}
+              {!isEditMode&&<button type="button" className="erp-product-edit" onClick={() => { fillEditForm(viewItem); setIsEditMode(true); }} style={primaryButtonStyle}>Редактировать</button>}
 
               <button type="button" onClick={closeItemCard} style={closeButtonStyle} aria-label="Закрыть карточку">
                 ×

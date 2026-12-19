@@ -39,7 +39,7 @@ type UnitItem = {
   short_name: string;
 };
 
-export default function MaterialsDirectory() {
+export default function MaterialsDirectory({ initialViewId }: { initialViewId?: string } = {}) {
   const [materials, setMaterials] = useState<MaterialItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [colors, setColors] = useState<ColorItem[]>([]);
@@ -55,7 +55,7 @@ export default function MaterialsDirectory() {
   const [search, setSearch] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(null);
-  const [viewMaterialId, setViewMaterialId] = useState<string | null>(null);
+  const [viewMaterialId, setViewMaterialId] = useState<string | null>(initialViewId ?? null);
   const [isEditMode, setIsEditMode] = useState(false);
 
   const [name, setName] = useState("");

@@ -58,7 +58,7 @@ const emptyColumnFilters: ColumnFilters = {
   activity: [],
 };
 
-export default function ConsumablesDirectory() {
+export default function ConsumablesDirectory({ initialViewId }: { initialViewId?: string } = {}) {
   const [items, setItems] = useState<ConsumableItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [colors, setColors] = useState<ColorItem[]>([]);
@@ -86,7 +86,7 @@ export default function ConsumablesDirectory() {
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [importSaving, setImportSaving] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [viewItemId, setViewItemId] = useState<string | null>(null);
+  const [viewItemId, setViewItemId] = useState<string | null>(initialViewId ?? null);
   const [isEditMode, setIsEditMode] = useState(false);
 
   const [name, setName] = useState("");

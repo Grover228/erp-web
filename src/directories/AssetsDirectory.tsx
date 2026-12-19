@@ -46,7 +46,7 @@ const assetStatuses = [
   { value: "written_off", label: "Списан" },
 ];
 
-export default function AssetsDirectory() {
+export default function AssetsDirectory({ initialViewId }: { initialViewId?: string } = {}) {
   const [assets, setAssets] = useState<AssetItem[]>([]);
   const [employees, setEmployees] = useState<EmployeeItem[]>([]);
 
@@ -61,7 +61,7 @@ export default function AssetsDirectory() {
   const [search, setSearch] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
-  const [viewAssetId, setViewAssetId] = useState<string | null>(null);
+  const [viewAssetId, setViewAssetId] = useState<string | null>(initialViewId ?? null);
   const [isEditMode, setIsEditMode] = useState(false);
   const [qrAsset, setQrAsset] = useState<AssetItem | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState("");
@@ -981,7 +981,7 @@ export default function AssetsDirectory() {
 
                   <button
                     type="button"
-                    onClick={() => setIsEditMode(true)}
+                    onClick={() => { fillEditForm(viewAsset); setIsEditMode(true); }}
                     style={primaryButtonStyle}
                   >
                     Редактировать
