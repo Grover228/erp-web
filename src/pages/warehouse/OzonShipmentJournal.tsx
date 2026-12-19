@@ -24,8 +24,8 @@ type ReturnOzon={id:string;scheme:string;posting:string;article:string;sku:strin
 type Product={sku:string;offer_id:string;name:string;quantity:number};
 type Shipment={
   scheme:"FBS"|"FBO";postingNumber:string;orderNumber:string|null;orderId:string|null;status:string;substatus:string|null;
-  orderedAt:string|null;shipmentDate:string|null;seenAt:string;products:Product[];
-  operations:{action:string;at:string;warehouse:string|null}[];
+  orderedAt:string|null;shipmentDate:string|null;seenAt:string;product:Product;
+  operations:{action:string;at:string;warehouse:string|null;quantity:number|null}[];
   returns:{id:string;at:string;article:string;quantity:number;warehouse:string|null}[];
   history:{status:string;substatus:string|null;observedAt:string}[];
 };
@@ -101,12 +101,12 @@ export default function OzonShipmentJournal(){
  },[scheme,status,query,page,refresh,legacy]);
  const filters=Array.from(new Set(statuses.filter(s=>!scheme||s.scheme===scheme).map(s=>s.status)));
  return <section className="ship-journal">
-  <header className="ship-header"><div><h2>{legacy?"Прямые продажи":"Продажи / Отгрузки Ozon"}</h2><p>{legacy?"Старые ручные документы. Заказы Ozon сюда не дублируются.":"Статусы маркетплейса отдельно от складских движений ERP."}</p></div><button type="button" onClick={()=>setLegacy(!legacy)}>{legacy?"К отгрузкам Ozon":"Прямые продажи"}</button></header>
+  <header className="ship-header"><div><h2>{legacy?"Прямые продажи":"Продажи / Отгрузки Ozon"}</h2><p>{legacy?"Старые ручные документы. Заказы Ozon сюда не дублируются.":"Одна строка на товар в конкретном отправлении."}</p></div><button type="button" onClick={()=>setLegacy(!legacy)}>{legacy?"К отгрузкам Ozon":"Прямые продажи"}</button></header>
   {legacy?<SalesPage />:<>
    <form className="ship-filters" onSubmit={e=>{e.preventDefault();setPage(0);setQuery(input.trim());}}>
     <label>Схема<select value={scheme} onChange={e=>{setPage(0);setStatus("");setScheme(e.target.value);}}><option value="">ФБС и ФБО</option><option value="FBS">ФБС</option><option value="FBO">ФБО</option></select></label>
     <label>Статус Ozon<select value={status} onChange={e=>{setPage(0);setStatus(e.target.value);}}><option value="">Все статусы</option>{filters.map(s=><option value={s} key={s}>{labels[s]||s}</option>)}</select></label>
-    <label className="ship-query">Поиск<input placeholder="Заказ, отправление, артикул" value={input} maxLength={110} onChange={e=>setInput(e.target.value)}/></label>
+    <label className="ship-query">Поиск<input placeholder="Товар, артикул, заказ или отправление" value={input} maxLength={110} onChange={e=>setInput(e.target.value)}/></label>
     <button type="submit">Найти</button>
     <button type="button" disabled={loading} onClick={()=>{setRefresh(x=>x+1);if(returnStatus!=="loading")setReturnStatus("idle");}}>Обновить экран</button>
    </form>
@@ -114,11 +114,11 @@ export default function OzonShipmentJournal(){
    {loading&&<p role="status">Загружаю журнал…</p>}
    {error&&<p role="alert">Не удалось загрузить журнал Ozon. Остатки и документы не изменены.</p>}
    {journal&&<>
-    <div className="ship-meta"><span>Отправлений: {journal.total}</span>{journal.sync.map(x=><span key={x.scheme}>
+    <div className="ship-meta"><span>Позиций: {journal.total}</span>{journal.sync.map(x=><span key={x.scheme}>
      {x.scheme==="FBS"?"ФБС":"ФБО"}: {time(x.refreshedAt)}{x.status!=="completed"?" · обновление не подтверждено":""}
     </span>)}</div>
-    {!journal.rows.length&&<p>По этим условиям отправлений нет.</p>}
-    {journal.rows.map(row=><ShipmentCard key={row.scheme+row.postingNumber} row={row} returnStatus={returnStatus} loadReturns={loadReturns} remoteReturns={remoteReturns.filter(r=>r.scheme===row.scheme&&r.posting===row.postingNumber)}/>)}
+    {!journal.rows.length&&<p>По этим условиям товаров нет.</p>}
+    {journal.rows.map(row=><ShipmentCard key={[row.scheme,row.postingNumber,row.product.sku,row.product.offer_id].join(":")} row={row} returnStatus={returnStatus} loadReturns={loadReturns} remoteReturns={remoteReturns.filter(r=>r.scheme===row.scheme&&r.posting===row.postingNumber&&String(r.sku)===row.product.sku)}/>)}
     {journal.total>PAGE&&<nav className="ship-pagination" aria-label="Страницы журнала">
       <button disabled={page===0||loading} onClick={()=>setPage(x=>x-1)}>Назад</button>
       <span>Страница {page+1} из {Math.ceil(journal.total/PAGE)}</span>
@@ -134,16 +134,15 @@ function ShipmentCard({row,remoteReturns,returnStatus,loadReturns}:{row:Shipment
  const captions={FBS:"ФБС",FBO:"ФБО"};
  return <details className="ship-row" onToggle={e=>{if(e.currentTarget.open&&returnStatus==="idle")loadReturns();}}>
   <summary>
-   <div><b>{row.postingNumber}</b><small>Отправление · {captions[row.scheme]}</small></div>
-   <div><b>{row.orderNumber||"—"}</b><small>Номер заказа Ozon</small></div>
+   <div><b>{row.product.name||row.product.offer_id||row.product.sku}</b><small>{row.product.offer_id||("SKU "+row.product.sku)}</small></div>
+   <div><b>{row.product.quantity} шт. · {captions[row.scheme]}</b><small>{row.postingNumber}</small></div>
    <div><b>{human(row.status,row.substatus)}</b><small>Статус Ozon</small></div>
    <div><b>{row.returns.length?"Возврат принят":last?(operations[last.action]||last.action):"Нет записи о проведении"}</b><small>Складской учёт ERP</small></div>
   </summary>
   <div className="ship-detail">
-   <dl><dt>ID заказа Ozon</dt><dd>{row.orderId||"Не передан"}</dd><dt>Заказ получен</dt><dd>{time(row.orderedAt)}</dd><dt>Дата отгрузки в данных Ozon</dt><dd>{time(row.shipmentDate)}</dd><dt>Коды статуса</dt><dd><code>{row.status}</code>{row.substatus&&<> · <code>{row.substatus}</code></>}</dd></dl>
-   <div><h3>Товары</h3>{row.products.map((p,i)=><p key={p.sku+":"+i}>{p.name||p.offer_id||p.sku} <small>{p.offer_id} · SKU {p.sku}</small> <b>{p.quantity} шт.</b></p>)}
-    <h3>Записи ERP</h3>{!row.operations.length&&!row.returns.length&&<p>По этому отправлению нет подтверждённых складских записей в журнале ERP.</p>}
-    {row.operations.map((m,i)=><p key={m.action+i}>{time(m.at)} · {operations[m.action]||m.action}{m.warehouse&&<> · {warehouse[m.warehouse]||m.warehouse}</>}</p>)}
+   <dl><dt>Номер заказа Ozon</dt><dd>{row.orderNumber||"Не передан"}</dd><dt>Номер отправления</dt><dd>{row.postingNumber}</dd><dt>SKU Ozon</dt><dd>{row.product.sku}</dd><dt>ID заказа Ozon</dt><dd>{row.orderId||"Не передан"}</dd><dt>Заказ получен</dt><dd>{time(row.orderedAt)}</dd><dt>Дата отгрузки в данных Ozon</dt><dd>{time(row.shipmentDate)}</dd><dt>Коды статуса</dt><dd><code>{row.status}</code>{row.substatus&&<> · <code>{row.substatus}</code></>}</dd></dl>
+   <div><h3>Записи ERP по этому товару</h3>{!row.operations.length&&!row.returns.length&&<p>По этой позиции нет подтверждённых складских записей в журнале ERP.</p>}
+    {row.operations.map((m,i)=><p key={m.action+i}>{time(m.at)} · {operations[m.action]||m.action}{m.quantity!=null&&<> · {m.quantity} шт.</>}{m.warehouse&&<> · {warehouse[m.warehouse]||m.warehouse}</>}</p>)}
     {row.returns.map((m,i)=><p key={m.id+i}>{time(m.at)} · Возврат {m.id} принят, {m.article||m.sku} · {m.quantity} шт.{m.warehouse&&<> · {warehouse[m.warehouse]||m.warehouse}</>}</p>)}
    </div>
    <div><h3>Наблюдения Ozon</h3><p className="ship-note">Время, когда ERP увидела статус, не время события. Старые переходы могут отсутствовать.</p>
