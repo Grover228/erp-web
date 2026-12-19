@@ -1,462 +1,84 @@
-import { CSSProperties, useState } from "react";
+import type { ReactNode } from "react";
+import "./directories-page.css";
 
 type DirectoriesPageProps = {
   onOpenDirectory: (directoryKey: string) => void;
 };
 
-type MainDirectoryGroup = {
-  key: string;
-  title: string;
-  subtitle: string;
-  description: string;
-  accent: string;
-  softBg: string;
-  items: {
-    key: string;
-    title: string;
-    subtitle: string;
-  }[];
+type IconName = "catalog" | "sheet" | "equipment" | "people";
+const iconPaths: Record<IconName, ReactNode> = {
+  catalog: <><path d="m3 7 9-4 9 4v10l-9 4-9-4z"/><path d="m3 7 9 5 9-5M12 12v9m-4.5-16L17 10"/></>,
+  sheet: <><rect x="5.5" y="3" width="13" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></>,
+  equipment: <><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18m-10 0v2h2v-2"/></>,
+  people: <><circle cx="9" cy="7" r="3"/><path d="M2.5 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M17 4a3 3 0 0 1 0 6m1 3a5 5 0 0 1 3.5 5v2"/></>,
 };
+const catalog = [
+  ["products", "Изделия"],
+  ["resale-products", "Товары на перепродажу"],
+  ["materials", "Материалы"],
+  ["consumables", "Расходники"],
+] as const;
+const settings = [
+  ["variants", "Цвета и размеры"],
+  ["units", "Единицы измерения"],
+  ["procurement-statuses", "Статусы закупок"],
+  ["warehouse-statuses", "Статусы склада"],
+] as const;
 
-export default function DirectoriesPage({
-  onOpenDirectory,
-}: DirectoriesPageProps) {
-  const [activeGroupKey, setActiveGroupKey] = useState<string | null>(null);
-
-  const groups: MainDirectoryGroup[] = [
-    {
-      key: "counterparties",
-      title: "Контрагенты",
-      subtitle: "Покупатели, поставщики, аренда",
-      description:
-        "Все люди и компании, с которыми работает производство: клиенты, поставщики, арендодатели, партнёры.",
-      accent: "#2563eb",
-      softBg: "#eff6ff",
-      items: [
-        {
-          key: "counterparties",
-          title: "Контрагенты",
-          subtitle: "Покупатели, поставщики, арендодатели и партнёры",
-        },
-        {
-          key: "employees",
-          title: "Сотрудники",
-          subtitle: "Персонал, роли, доступ и исполнители операций",
-        },
-      ],
-    },
-    {
-      key: "nomenclature",
-      title: "Номенклатура",
-      subtitle: "Изделия, материалы, расходники",
-      description:
-        "Всё, что производится, закупается, хранится на складе и используется в техкартах.",
-      accent: "#4f46e5",
-      softBg: "#eef2ff",
-      items: [
-        {
-          key: "products",
-          title: "Изделия",
-          subtitle: "Готовая продукция, которую производим и продаём",
-        },
-        {
-          key: "resale-products",
-          title: "Товары на перепродажу",
-          subtitle: "Покупные товары, которые продаются без производства",
-        },
-        {
-          key: "materials",
-          title: "Материалы",
-          subtitle: "Ткани, полотна, сырьё и основные материалы",
-        },
-        {
-          key: "consumables",
-          title: "Расходники",
-          subtitle: "Нитки, бирки, упаковка, скотч и прочие расходники",
-        },
-        {
-          key: "units",
-          title: "Единицы измерения",
-          subtitle: "Шт, м, кг, рулон и другие единицы учёта",
-        },
-        {
-          key: "variants",
-          title: "Цвета и размеры",
-          subtitle: "Цветовые варианты, размеры и размерные сетки",
-        },
-        {
-          key: "assets",
-          title: "Имущество и оборудование",
-          subtitle: "Станки, принтеры, инструменты, мебель и прочее имущество",
-        },
-      ],
-    },
-    {
-      key: "production",
-      title: "Производство",
-      subtitle: "Операции и техкарты",
-      description:
-        "Базовые справочники, которые описывают процесс производства и используются в техкартах.",
-      accent: "#d97706",
-      softBg: "#fffbeb",
-      items: [
-        {
-          key: "operations",
-          title: "Операции",
-          subtitle: "Крой, пошив, ВТО, контроль, упаковка и другие этапы",
-        },
-        {
-          key: "products",
-          title: "Изделия с техкартами",
-          subtitle: "Временный вход к техкартам, пока они находятся в изделиях",
-        },
-      ],
-    },
-    {
-      key: "statuses",
-      title: "Статусы",
-      subtitle: "Статусы заказов и процессов",
-      description:
-        "Сквозные статусы для заказов, производства, склада, документов и внутренних процессов.",
-      accent: "#16a34a",
-      softBg: "#f0fdf4",
-      items: [
-        {
-          key: "statuses",
-          title: "Статусы",
-          subtitle: "Статусы заявок, заказов, производства и этапов",
-        },
-      ],
-    },
-  ];
-
-  const activeGroup = groups.find((group) => group.key === activeGroupKey);
-
-  const openDirectory = (directoryKey: string) => {
-    setActiveGroupKey(null);
-    onOpenDirectory(directoryKey);
-  };
-
-  return (
-    <div style={styles.wrapper}>
-      <div style={styles.hero}>
-        <div>
-          <div style={styles.eyebrow}>ERP справочники</div>
-          <div style={styles.heroTitle}>Центр настройки системы</div>
-          <div style={styles.heroText}>
-            Все основные сущности собраны в 4 раздела. Внутри каждого раздела —
-            нужные справочники без лишней простыни на экране.
-          </div>
-        </div>
-      </div>
-
-      <div style={styles.grid}>
-        {groups.map((group) => (
-          <button
-            key={group.key}
-            type="button"
-            onClick={() => setActiveGroupKey(group.key)}
-            style={{
-              ...styles.mainCard,
-              borderTop: `5px solid ${group.accent}`,
-              background: `linear-gradient(180deg, #ffffff 0%, ${group.softBg} 100%)`,
-            }}
-            onMouseEnter={(event) => {
-              event.currentTarget.style.transform = "translateY(-4px)";
-              event.currentTarget.style.boxShadow =
-                "0 18px 36px rgba(15, 23, 42, 0.12)";
-            }}
-            onMouseLeave={(event) => {
-              event.currentTarget.style.transform = "translateY(0)";
-              event.currentTarget.style.boxShadow =
-                "0 10px 24px rgba(15, 23, 42, 0.07)";
-            }}
-          >
-            <div
-              style={{
-                ...styles.iconCircle,
-                background: group.accent,
-              }}
-            >
-              {group.title.slice(0, 1)}
-            </div>
-
-            <div style={styles.cardContent}>
-              <div style={styles.cardTitle}>{group.title}</div>
-              <div style={styles.cardSubtitle}>{group.subtitle}</div>
-              <div style={styles.cardDescription}>{group.description}</div>
-            </div>
-
-            <div style={styles.cardFooter}>
-              <span>Открыть раздел</span>
-              <span style={styles.arrow}>→</span>
-            </div>
-          </button>
-        ))}
-      </div>
-
-      {activeGroup && (
-        <div style={styles.modalOverlay} onClick={() => setActiveGroupKey(null)}>
-          <div style={styles.modal} onClick={(event) => event.stopPropagation()}>
-            <div style={styles.modalHeader}>
-              <div>
-                <div style={styles.modalTitle}>{activeGroup.title}</div>
-                <div style={styles.modalSubtitle}>{activeGroup.description}</div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setActiveGroupKey(null)}
-                style={styles.closeButton}
-              >
-                ×
-              </button>
-            </div>
-
-            <div style={styles.modalList}>
-              {activeGroup.items.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => openDirectory(item.key)}
-                  style={styles.modalItem}
-                  onMouseEnter={(event) => {
-                    event.currentTarget.style.transform = "translateX(3px)";
-                    event.currentTarget.style.borderColor = activeGroup.accent;
-                  }}
-                  onMouseLeave={(event) => {
-                    event.currentTarget.style.transform = "translateX(0)";
-                    event.currentTarget.style.borderColor = "#e2e8f0";
-                  }}
-                >
-                  <div>
-                    <div style={styles.modalItemTitle}>{item.title}</div>
-                    <div style={styles.modalItemSubtitle}>{item.subtitle}</div>
-                  </div>
-                  <div
-                    style={{
-                      ...styles.modalItemArrow,
-                      color: activeGroup.accent,
-                    }}
-                  >
-                    →
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+function Chevron() {
+  return <svg aria-hidden="true" className="dir-chevron" viewBox="0 0 16 16" fill="none"><path d="m6 3.5 4.5 4.5L6 12.5" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 }
 
-const styles: Record<string, CSSProperties> = {
-  wrapper: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 24,
-  },
+function CardHeader({ icon, title, subtitle, id }: { icon: IconName; title: string; subtitle: string; id: string }) {
+  return <header className="dir-card-header">
+    <span className="dir-icon">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">{iconPaths[icon]}</svg>
+    </span>
+    <div><h2 id={id}>{title}</h2><p>{subtitle}</p></div>
+  </header>;
+}
 
-  hero: {
-    background:
-      "radial-gradient(circle at top left, #dbeafe 0%, transparent 32%), linear-gradient(180deg, #ffffff 0%, #f8fbff 100%)",
-    borderRadius: 24,
-    padding: "28px 30px",
-    border: "1px solid #dbe4f0",
-    boxShadow: "0 14px 34px rgba(15, 23, 42, 0.06)",
-  },
+export default function DirectoriesPage({ onOpenDirectory }: DirectoriesPageProps) {
+  function row(key: string, label: string, detail?: string) {
+    return <button key={key} type="button" className="dir-row" onClick={() => onOpenDirectory(key)}>
+      <span className="dir-row-copy"><span className="dir-row-label">{label}</span>{detail && <small>{detail}</small>}</span>
+      <Chevron />
+    </button>;
+  }
 
-  eyebrow: {
-    fontSize: 13,
-    fontWeight: 800,
-    color: "#2563eb",
-    textTransform: "uppercase",
-    letterSpacing: "0.08em",
-    marginBottom: 8,
-  },
-
-  heroTitle: {
-    fontSize: 30,
-    fontWeight: 800,
-    color: "#0f172a",
-    marginBottom: 10,
-  },
-
-  heroText: {
-    maxWidth: 760,
-    color: "#64748b",
-    fontSize: 15,
-    lineHeight: 1.65,
-  },
-
-  grid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-    gap: 18,
-  },
-
-  mainCard: {
-    minHeight: 250,
-    border: "1px solid #dbe4f0",
-    borderRadius: 24,
-    padding: 22,
-    cursor: "pointer",
-    textAlign: "left",
-    boxShadow: "0 10px 24px rgba(15, 23, 42, 0.07)",
-    transition: "all 0.2s ease",
-    display: "flex",
-    flexDirection: "column",
-    justifyContent: "space-between",
-  },
-
-  iconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    color: "#ffffff",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    fontSize: 22,
-    fontWeight: 800,
-    boxShadow: "0 10px 20px rgba(15, 23, 42, 0.16)",
-    marginBottom: 18,
-  },
-
-  cardContent: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 8,
-  },
-
-  cardTitle: {
-    color: "#0f172a",
-    fontSize: 23,
-    fontWeight: 800,
-  },
-
-  cardSubtitle: {
-    color: "#334155",
-    fontSize: 15,
-    fontWeight: 700,
-    lineHeight: 1.45,
-  },
-
-  cardDescription: {
-    color: "#64748b",
-    fontSize: 14,
-    lineHeight: 1.55,
-  },
-
-  cardFooter: {
-    marginTop: 22,
-    paddingTop: 16,
-    borderTop: "1px solid rgba(148, 163, 184, 0.35)",
-    color: "#475569",
-    fontSize: 14,
-    fontWeight: 700,
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-
-  arrow: {
-    fontSize: 20,
-    lineHeight: 1,
-  },
-
-  modalOverlay: {
-    position: "fixed",
-    inset: 0,
-    background: "rgba(15, 23, 42, 0.42)",
-    backdropFilter: "blur(5px)",
-    zIndex: 50,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 20,
-  },
-
-  modal: {
-    width: "min(620px, 100%)",
-    background: "#ffffff",
-    borderRadius: 26,
-    padding: 22,
-    border: "1px solid #e2e8f0",
-    boxShadow: "0 28px 70px rgba(15, 23, 42, 0.25)",
-  },
-
-  modalHeader: {
-    display: "flex",
-    justifyContent: "space-between",
-    gap: 18,
-    marginBottom: 18,
-    paddingBottom: 18,
-    borderBottom: "1px solid #e2e8f0",
-  },
-
-  modalTitle: {
-    fontSize: 24,
-    fontWeight: 800,
-    color: "#0f172a",
-    marginBottom: 6,
-  },
-
-  modalSubtitle: {
-    color: "#64748b",
-    fontSize: 14,
-    lineHeight: 1.55,
-  },
-
-  closeButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    border: "1px solid #dbe4f0",
-    background: "#f8fafc",
-    color: "#0f172a",
-    fontSize: 26,
-    lineHeight: "38px",
-    cursor: "pointer",
-  },
-
-  modalList: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 10,
-  },
-
-  modalItem: {
-    width: "100%",
-    border: "1px solid #e2e8f0",
-    borderRadius: 18,
-    background: "#f8fafc",
-    padding: "16px 18px",
-    cursor: "pointer",
-    textAlign: "left",
-    transition: "all 0.18s ease",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 16,
-  },
-
-  modalItemTitle: {
-    fontSize: 17,
-    fontWeight: 800,
-    color: "#0f172a",
-    marginBottom: 5,
-  },
-
-  modalItemSubtitle: {
-    fontSize: 14,
-    color: "#64748b",
-    lineHeight: 1.45,
-  },
-
-  modalItemArrow: {
-    fontSize: 22,
-    fontWeight: 800,
-  },
-};
+  return <div className="dir-home">
+    <header className="dir-intro">
+      <h1>Справочники</h1>
+      <p>Начните с того, что хотите найти или изменить</p>
+    </header>
+    <div className="dir-grid">
+      <section className="dir-card dir-catalog" aria-labelledby="dir-catalog-title">
+        <CardHeader icon="catalog" title="Изделия и материалы" subtitle="Что производим, закупаем и храним" id="dir-catalog-title"/>
+        <div className="dir-card-rows">{catalog.map(([key,label])=>row(key,label))}</div>
+      </section>
+      <section className="dir-card dir-tech" aria-labelledby="dir-tech-title">
+        <CardHeader icon="sheet" title="Техкарты" subtitle="Технология, материалы и операции по изделию" id="dir-tech-title"/>
+        <div className="dir-card-rows">{row("products","Открыть список изделий")}</div>
+      </section>
+      <section className="dir-card dir-assets" aria-labelledby="dir-assets-title">
+        <CardHeader icon="equipment" title="Имущество" subtitle="Оборудование, принтеры и мебель" id="dir-assets-title"/>
+        <div className="dir-card-rows">{row("assets","Открыть реестр имущества")}</div>
+      </section>
+      <section className="dir-card dir-people" aria-labelledby="dir-people-title">
+        <CardHeader icon="people" title="Люди и компании" subtitle="Два отдельных справочника" id="dir-people-title"/>
+        <div className="dir-people-rows">
+          {row("employees","Сотрудники","Команда, роли и доступ")}
+          {row("counterparties","Контрагенты","Поставщики, покупатели, партнёры")}
+        </div>
+      </section>
+    </div>
+    <section className="dir-settings" aria-labelledby="dir-settings-title">
+      <h2 id="dir-settings-title">Настройки справочников</h2>
+      <div className="dir-settings-links">
+        {settings.map(([key,label])=><button type="button" key={key} onClick={()=>onOpenDirectory(key)}>
+          {label}<Chevron />
+        </button>)}
+      </div>
+    </section>
+  </div>;
+}
