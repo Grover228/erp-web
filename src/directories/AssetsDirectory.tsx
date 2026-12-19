@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import { supabase } from "../supabase";
+import AssetAssessmentPanel from "./AssetAssessmentPanel";
 
 type AssetItem = {
   id: string;
@@ -946,6 +947,8 @@ export default function AssetsDirectory({ initialViewId }: { initialViewId?: str
                     value={viewAsset.is_active ? "Активен" : "Неактивен"}
                   />
                 </div>
+
+                <AssetAssessmentPanel key={viewAsset.id} assetId={viewAsset.id} />
 
                 {viewAsset.comment && (
                   <div style={infoBannerStyle}>

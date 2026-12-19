@@ -1,0 +1,15 @@
+.erp-product-docs { color: #172337; }
+.erp-product-docs p, .erp-product-docs small { color: #50627b; }
+.erp-product-docs [role="alert"] { color: #991b1b; }
+.erp-product-docs-list { list-style: none; padding: 0; margin: 8px 0; }
+.erp-product-docs-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 16px; align-items: center; border-top: 1px solid #e3ebf6; padding: 10px 0; }
+.erp-product-docs-list li strong { overflow-wrap: anywhere; }
+.erp-product-docs-list li span, .erp-product-docs-list li small { display: block; margin-top: 3px; }
+.erp-product-docs-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.erp-product-docs button, .erp-product-docs a { border: 1px solid #dce6f1; border-radius: 8px; color: #2459bc; background: #f5f9ff; padding: 7px 10px; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; text-decoration: none; }
+.erp-product-docs button[aria-pressed="true"] { background: #eaf1ff; border-color: #a3baf0; }
+.erp-product-docs button:disabled { cursor: default; opacity: .65; }
+.erp-product-docs-form, .erp-product-docs-lookup { margin-top: 12px; display: grid; gap: 10px; }
+.erp-product-docs-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); }
+.erp-product-docs label { display: grid; gap: 4px; font-size: 13px; }
+.erp-product-docs input, .erp-product-docs select { box-sizing: border-box; width: 100%; min-width: 0; border: 1px solid #dce6f1; border-radius: 8px; padding: 8px; font: inherit; background: white; color: #172337; }

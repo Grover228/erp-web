@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../../supabase";
 import LinkedDocumentsModal from "../purchases/LinkedDocumentsModal";
+import { makeReceiptSupplierPatch, type ReceiptSupplierChoice } from "./receiptSupplier";
 
 export type PurchaseItemType = "material" | "consumable" | "product" | "resale_product";
 
@@ -102,7 +103,9 @@ export default function ReceiptModal({
   const [items, setItems] = useState<SupplierReceiptItem[]>([]);
   const [draftItems, setDraftItems] = useState<ReceiptItemDraft[]>([]);
   const [receiptDate, setReceiptDate] = useState(receipt.receipt_date || "");
-  const [supplierName, setSupplierName] = useState(receipt.supplier_name || "");
+  const [supplierChoice, setSupplierChoice] = useState<ReceiptSupplierChoice>({ mode: "unchanged" });
+  const [counterparties, setCounterparties] = useState<{ id: string; name: string }[]>([]);
+  const [supplierListStatus, setSupplierListStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [comment, setComment] = useState(receipt.comment || "");
   const [deliveryCost, setDeliveryCost] = useState(String(receipt.delivery_cost || 0));
   const [deliveryDistribution, setDeliveryDistribution] = useState<"amount" | "quantity">(
@@ -122,7 +125,7 @@ export default function ReceiptModal({
   useEffect(() => {
     setCurrentReceipt(receipt);
     setReceiptDate(receipt.receipt_date || "");
-    setSupplierName(receipt.supplier_name || "");
+    setSupplierChoice({ mode: "unchanged" });
     setComment(receipt.comment || "");
     setDeliveryCost(String(receipt.delivery_cost || 0));
     setDeliveryDistribution(
@@ -130,6 +133,35 @@ export default function ReceiptModal({
     );
     loadItems();
   }, [receipt.id]);
+
+  // Linked receipts inherit their supplier from the original order. A standalone
+  // draft can pick an active counterparty or retain its historical free-text name.
+  useEffect(() => {
+    if (!isEditing || currentReceipt.supplier_order_id) return;
+    let ignored = false;
+    setSupplierListStatus("loading");
+    void (async () => {
+      try {
+        const { data, error } = await supabase.from("counterparties")
+          .select("id,name,group_name,type")
+          .eq("is_active", true)
+          .order("name");
+        if (error) throw error;
+        if (!ignored) {
+          const all = (data || []).filter((item) => item.name?.trim());
+          const supplierRoles = new Set(["supplier", "поставщик"]);
+          const rank = (item: { group_name: string | null; type: string | null }) =>
+            supplierRoles.has((item.group_name || item.type || "").trim().toLowerCase()) ? 0 : 1;
+          setCounterparties(all.sort((a, b) => rank(a) - rank(b)
+            || a.name.localeCompare(b.name, "ru", { sensitivity: "base" })));
+          setSupplierListStatus("ready");
+        }
+      } catch {
+        if (!ignored) setSupplierListStatus("error");
+      }
+    })();
+    return () => { ignored = true; };
+  }, [isEditing, currentReceipt.id, currentReceipt.supplier_order_id]);
 
   async function loadItems() {
     try {
@@ -169,7 +201,7 @@ export default function ReceiptModal({
 
   function startEdit() {
     setReceiptDate(currentReceipt.receipt_date || "");
-    setSupplierName(currentReceipt.supplier_name || "");
+    setSupplierChoice({ mode: "unchanged" });
     setComment(currentReceipt.comment || "");
     setDeliveryCost(String(currentReceipt.delivery_cost || 0));
     setDeliveryDistribution(
@@ -214,12 +246,31 @@ export default function ReceiptModal({
       // A posted receipt must never be edited without a stock-safe reversal.
       const { data: latestReceipt, error: statusError } = await supabase
         .from("supplier_receipts")
-        .select("status")
+        .select("status,supplier_order_id")
         .eq("id", receipt.id)
         .single();
       if (statusError) throw statusError;
       if (latestReceipt.status !== "draft") {
         throw new Error("Проведённую приёмку нельзя редактировать. Для исправления требуется безопасное сторнирование.");
+      }
+
+      const linkedOrderId = latestReceipt.supplier_order_id as string | null;
+      if (supplierChoice.mode !== "unchanged" && linkedOrderId !== currentReceipt.supplier_order_id) {
+        throw new Error("Связь приёмки с заказом изменилась. Откройте приёмку заново.");
+      }
+      let supplierPatch: ReturnType<typeof makeReceiptSupplierPatch>;
+      if (supplierChoice.mode === "order" && linkedOrderId) {
+        const { data: sourceOrder, error } = await supabase.from("supplier_orders")
+          .select("supplier_id,supplier_name").eq("id", linkedOrderId).single();
+        if (error) throw error;
+        supplierPatch = makeReceiptSupplierPatch(supplierChoice, linkedOrderId, sourceOrder);
+      } else if (supplierChoice.mode === "counterparty" && !linkedOrderId) {
+        const { data: supplier, error } = await supabase.from("counterparties")
+          .select("id,name").eq("id", supplierChoice.id).eq("is_active", true).maybeSingle();
+        if (error) throw error;
+        supplierPatch = makeReceiptSupplierPatch(supplierChoice, linkedOrderId, undefined, supplier ?? undefined);
+      } else {
+        supplierPatch = makeReceiptSupplierPatch(supplierChoice, linkedOrderId);
       }
 
       for (const item of draftItems) {
@@ -233,11 +284,11 @@ export default function ReceiptModal({
       const totalAmount = getDraftTotalAmount();
       const deliveryCostValue = getDeliveryCostValue();
 
-      const { error: receiptError } = await supabase
+      let updateReceipt = supabase
         .from("supplier_receipts")
         .update({
           receipt_date: receiptDate,
-          supplier_name: supplierName.trim() || null,
+          ...supplierPatch,
           comment: comment.trim() || null,
           total_amount: totalAmount,
           delivery_cost: deliveryCostValue,
@@ -247,8 +298,14 @@ export default function ReceiptModal({
         })
         .eq("id", receipt.id)
         .eq("status", "draft");
-
+      if (supplierChoice.mode !== "unchanged") {
+        updateReceipt = linkedOrderId
+          ? updateReceipt.eq("supplier_order_id", linkedOrderId)
+          : updateReceipt.is("supplier_order_id", null);
+      }
+      const { data: savedReceipt, error: receiptError } = await updateReceipt.select("id").maybeSingle();
       if (receiptError) throw receiptError;
+      if (!savedReceipt) throw new Error("Черновик приёмки изменился или недоступен. Откройте его заново.");
 
       for (const item of draftItems) {
         const { error: itemError } = await supabase
@@ -264,7 +321,7 @@ export default function ReceiptModal({
       setCurrentReceipt((prev) => ({
         ...prev,
         receipt_date: receiptDate,
-        supplier_name: supplierName.trim() || null,
+        ...supplierPatch,
         comment: comment.trim() || null,
         total_amount: totalAmount,
         delivery_cost: deliveryCostValue,
@@ -527,15 +584,50 @@ export default function ReceiptModal({
                 />
               </label>
 
-              <label style={labelStyle}>
+              <div style={labelStyle}>
                 <span style={labelTextStyle}>Поставщик</span>
-                <input
-                  value={supplierName}
-                  onChange={(event) => setSupplierName(event.target.value)}
-                  placeholder="Поставщик"
-                  style={inputStyle}
-                />
-              </label>
+                {currentReceipt.supplier_order_id ? (
+                  <>
+                    <input aria-label="Поставщик в приёмке" value={currentReceipt.supplier_name || ""} placeholder="Не указан" readOnly style={inputStyle} />
+                    <small style={{ color: "#475569" }}>
+                      {supplierChoice.mode === "order"
+                        ? "При сохранении возьмём поставщика из связанного заказа."
+                        : "В связанной приёмке поставщик берётся из заказа. Без выбора прежняя запись сохранится."}
+                    </small>
+                    <button type="button" disabled={saving}
+                      onClick={() => setSupplierChoice(supplierChoice.mode === "order" ? { mode: "unchanged" } : { mode: "order" })}
+                      style={{ ...inputStyle, cursor: "pointer", justifySelf: "start" }}>
+                      {supplierChoice.mode === "order" ? "Не менять поставщика" : "Взять поставщика из заказа"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <select aria-label="Выбрать поставщика из контрагентов"
+                      value={supplierChoice.mode === "counterparty" ? supplierChoice.id : ""}
+                      disabled={saving || supplierListStatus !== "ready"}
+                      onChange={(event) => {
+                        const supplier = counterparties.find((item) => item.id === event.target.value);
+                        setSupplierChoice(supplier ? { mode: "counterparty", ...supplier } : { mode: "unchanged" });
+                      }} style={inputStyle}>
+                      <option value="">{supplierListStatus === "loading" ? "Загружаю контрагентов…" : "Выбрать из контрагентов"}</option>
+                      {counterparties.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                    {supplierListStatus === "error" && <small role="status">Не удалось загрузить контрагентов. Доступен ручной ввод.</small>}
+                    <input aria-label="Название поставщика"
+                      value={supplierChoice.mode === "manual" || supplierChoice.mode === "counterparty" ? supplierChoice.name : currentReceipt.supplier_name || ""}
+                      readOnly={supplierChoice.mode === "counterparty" || (supplierChoice.mode === "unchanged" && !!currentReceipt.supplier_id)}
+                      onChange={(event) => setSupplierChoice({ mode: "manual", name: event.target.value })}
+                      placeholder="Не указан" style={inputStyle} />
+                    {(supplierChoice.mode === "counterparty" || (supplierChoice.mode === "unchanged" && currentReceipt.supplier_id)) && (
+                      <button type="button" disabled={saving}
+                        onClick={() => setSupplierChoice({ mode: "manual", name: supplierChoice.mode === "counterparty" ? supplierChoice.name : currentReceipt.supplier_name || "" })}
+                        style={{ ...inputStyle, cursor: "pointer", justifySelf: "start" }}>Ввести вручную без связи</button>
+                    )}
+                    {supplierChoice.mode !== "unchanged" && <button type="button" disabled={saving}
+                      onClick={() => setSupplierChoice({ mode: "unchanged" })} style={{ ...inputStyle, cursor: "pointer", justifySelf: "start" }}>Не менять поставщика</button>}
+                  </>
+                )}
+              </div>
             </div>
 
             <div style={itemsBlockStyle}>

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import { LinkedOzonCard, type ProductCardStock } from "../pages/OzonCatalogSync";
 import ProductTechCardModal from "./ProductTechCardModal";
+import ProductDocuments from "./ProductDocuments";
 
 type ProductItem = {
   id: string;
@@ -1251,6 +1252,7 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose, sto
             {!isEditMode && (
               <>
                 <LinkedOzonCard key={viewProduct.id} id={viewProduct.id} article={viewProduct.article} kind="product" description={viewProduct.description} stock={stock}/>
+                <ProductDocuments key={viewProduct.id} productId={viewProduct.id} />
                 <details className="erp-product-disclosure">
                   <summary>Учётные данные</summary>
                 <div

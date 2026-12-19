@@ -847,14 +847,17 @@ export default function SupplierOrderModal({
   }
 
   function getAvailableSuppliers() {
-    const supplierList = counterparties.filter(
-      (counterparty) =>
-        !counterparty.type ||
-        counterparty.type === "supplier" ||
-        counterparty.type === "поставщик",
-    );
+    // Any active counterparty can be the source of a purchase.
+    const rank = (entry: Counterparty) =>
+      ["supplier", "поставщик"].includes((entry.type || "").toLowerCase()) ? 0 : 1;
+    return [...counterparties].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "ru"));
+  }
 
-    return supplierList.length > 0 ? supplierList : counterparties;
+  function clearSupplier() {
+    setSupplierId("");
+    setSupplierName("");
+    setSupplierSearch("");
+    setIsSupplierPickerOpen(false);
   }
 
   function selectSupplier(counterparty: Counterparty) {
@@ -895,11 +898,9 @@ export default function SupplierOrderModal({
   }
 
   function getSelectedSupplierName() {
-    if (!supplierId) return supplierSearch.trim();
-    return (
-      counterparties.find((counterparty) => counterparty.id === supplierId)
-        ?.name || supplierSearch.trim()
-    );
+    // Keep the displayed name on existing documents when the directory entry is renamed.
+    return supplierName.trim() || supplierSearch.trim() ||
+      counterparties.find((counterparty) => counterparty.id === supplierId)?.name || "";
   }
 
   function getColorById(colorId: string | null | undefined) {
@@ -2044,12 +2045,12 @@ export default function SupplierOrderModal({
               </label>
 
               <label style={labelStyle}>
-                <span style={labelTextStyle}>Поставщик</span>
+                <span style={labelTextStyle}>Поставщик (необязательно)</span>
                 <div style={supplierSelectRowStyle}>
                   <input
                     value={supplierSearch}
                     readOnly
-                    placeholder="Выбери поставщика"
+                    placeholder="Выберите контрагента или оставьте пустым"
                     style={inputStyle}
                   />
                   <button
@@ -2757,8 +2758,11 @@ export default function SupplierOrderModal({
               </div>
 
               <div style={supplierListStyle}>
+                <button type="button" onClick={clearSupplier} style={supplierRowStyle(!supplierId && !supplierSearch)}>
+                  Не указывать поставщика
+                </button>
                 {getFilteredSuppliers().length === 0 ? (
-                  <div style={emptyStyle}>Поставщики не найдены.</div>
+                  <div style={emptyStyle}>Контрагенты не найдены.</div>
                 ) : (
                   getFilteredSuppliers().map((counterparty) => (
                     <button
