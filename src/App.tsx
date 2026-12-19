@@ -73,7 +73,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.19-180";
+const APP_BUILD = "2026.12.19-181";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -142,6 +142,7 @@ function App() {
   const [productionInitialTab, setProductionInitialTab] =
     useState<ProductionTab>("jobs");
   const [ozonVisited, setOzonVisited] = useState(false);
+  const [ozonFbsRequest, setOzonFbsRequest] = useState(0);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const [session, setSession] = useState<any>(null);
@@ -860,6 +861,10 @@ function App() {
 
       return (
         <DashboardPage
+          onOpenFbs={canViewOzon ? () => {
+            setOzonFbsRequest(previous => previous + 1);
+            setCurrentScreen("ozon");
+          } : undefined}
           alerts={alerts}
           alertsOpen={alertsOpen}
           setAlertsOpen={setAlertsOpen}
@@ -893,7 +898,10 @@ function App() {
     if (currentScreen === "finance") {
       if (!canViewFinance) return renderAccessDenied();
 
-      return <FinancePage />;
+      return <FinancePage payroll={
+        <DashboardPage view="payroll" employees={employees}
+          employeesLoading={employeesLoading} employeesError={employeesError} />
+      } />;
     }
 
     if (currentScreen === "ozon") {
@@ -1672,7 +1680,7 @@ function App() {
 
           {canViewOzon && ozonVisited && (
             <div style={{ display: currentScreen === "ozon" ? "block" : "none", minWidth: 0 }}>
-              <OzonPage />
+              <OzonPage openFbsRequest={ozonFbsRequest} />
             </div>
           )}
 

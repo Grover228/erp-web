@@ -148,3 +148,119 @@ tr:hover td {
     font-size: 13px;
   }
 }
+
+/* Dashboard: matching order on desktop and narrow screens. */
+.production-dashboard,
+.production-dashboard-details-body {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+
+.production-dashboard-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 10px;
+}
+
+.production-dashboard-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.production-dashboard-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.production-dashboard-panel-header h2 {
+  color: #111827;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.production-dashboard-details {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #e5edf7;
+  border-radius: 16px;
+}
+
+.production-dashboard-details > summary {
+  padding: 14px 16px;
+  color: #111827;
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.production-dashboard-details > summary small {
+  color: #64748b;
+}
+
+.production-dashboard-details-body {
+  padding: 0 12px 12px;
+}
+
+@media (max-width: 860px) {
+  .production-dashboard-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.production-fbs-tasks {
+  padding: 14px 16px;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #dbeafe;
+  border-radius: 16px;
+}
+
+.production-fbs-open {
+  padding: 8px 12px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  cursor: pointer;
+  font-weight: 750;
+}
+
+.production-fbs-list {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+
+.production-fbs-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, 0.38fr);
+  gap: 6px 16px;
+  padding: 8px 0;
+  border-top: 1px solid #e5edf7;
+  overflow-wrap: anywhere;
+}
+
+.production-fbs-list small {
+  display: block;
+  margin-top: 2px;
+}
+
+.production-fbs-meta,
+.production-fbs-list small {
+  color: #64748b;
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .production-fbs-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
