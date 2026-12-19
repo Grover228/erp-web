@@ -264,3 +264,22 @@ tr:hover td {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.production-fbs-print,
+.production-fbs-task-product {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.production-fbs-print {
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.production-fbs-task-product input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+}

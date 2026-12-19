@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
+import { openFbsLabelPreview } from "./ozonFbsLabelPreview";
 
 type Posting = { postingNumber: string; status: string; substatus: string; shipmentDate: string; products: { name: string; offerId: string; quantity: number }[] };
 type Mirror = { rows: { posting_number: string; status: string; substatus: string; shipment_at: string; products: { name?: string; offer_id?: string; quantity?: number }[] }[]; total: number; refreshedAt: string | null; fresh: boolean };
@@ -9,6 +10,11 @@ const deadline = (posting: Posting) => Date.parse(posting.shipmentDate) || Infin
 
 export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrders: () => void; refreshed: string | null }) {
   const [state, setState] = useState<{ data: Mirror | null; loading: boolean; failed: boolean }>({ data: null, loading: true, failed: false });
+  const [selected, setSelected] = useState<string[]>([]);
+  const [printing, setPrinting] = useState(false);
+  const [printNotice, setPrintNotice] = useState("");
+  const [printError, setPrintError] = useState("");
+
 
   useEffect(() => {
     let cancelled = false;
@@ -17,7 +23,12 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
       try {
         const result = await supabase.functions.invoke("ozon-order-sync", { body: { action: "dashboard_fbs" } });
         if (result.error || !Array.isArray(result.data?.rows) || !Number.isInteger(result.data?.total)) throw new Error("Не удалось обновить заказы ФБС.");
-        if (!cancelled) setState({ data: result.data as Mirror, loading: false, failed: false });
+        if (!cancelled) {
+          const data = result.data as Mirror;
+          setState({ data, loading: false, failed: false });
+          const eligibleNumbers = new Set(data.rows.filter(row => row.status === "awaiting_deliver").map(row => row.posting_number));
+          setSelected(previous => previous.filter(number => eligibleNumbers.has(number)));
+        }
       } catch {
         if (!cancelled) setState(previous => ({ ...previous, loading: false, failed: true }));
       }
@@ -33,6 +44,21 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
   }));
   const fetched = state.data?.refreshedAt;
   const stale = !!state.data && !state.data.fresh;
+  const eligible = rows.filter(row => row.status === "awaiting_deliver");
+  const numbers = eligible.filter(row => selected.includes(row.postingNumber)).map(row => row.postingNumber);
+  const canPrint = !!state.data?.fresh && !state.loading && !state.failed && !printing;
+  async function printLabels() {
+    if (!canPrint || numbers.length === 0) return;
+    setPrinting(true);
+    setPrintError("");
+    setPrintNotice("");
+    try {
+      setPrintNotice(await openFbsLabelPreview(numbers));
+    } catch (cause) {
+      setPrintError(cause instanceof Error ? cause.message : "Не удалось подготовить комплект.");
+    } finally { setPrinting(false); }
+  }
+
   return <section className="production-fbs-tasks" aria-label="Текущие дела Ozon ФБС">
     <header className="production-dashboard-panel-header">
       <h2>К сборке и отгрузке · Ozon ФБС</h2>
@@ -44,9 +70,25 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
       {stale ? "Данные могут быть устаревшими. Проверьте заказы перед отгрузкой." : "По последней синхронизации Ozon"}
     </p>}
     {!state.loading && !state.failed && state.data?.fresh && !rows.length && <p>Нет заказов к сборке и передаче.</p>}
+    {eligible.length > 0 && <div className="production-fbs-print">
+      <button type="button" className="production-fbs-open" disabled={!canPrint || numbers.length === 0} onClick={() => void printLabels()}>
+        {printing ? "Готовлю комплект…" : `Печать комплекта 58×40${numbers.length ? ` · ${numbers.length}` : ""}`}
+      </button>
+      {!numbers.length && <small>Отметь отправления, для которых нужны штрихкоды и QR Ozon.</small>}
+    </div>}
+    {printNotice && <p role="status">{printNotice}</p>}
+    {printError && <p role="alert">{printError}</p>}
     {rows.length > 0 && <ul className="production-fbs-list">
       {rows.slice(0, 6).map(row => <li key={row.postingNumber}>
-        <div><strong>{row.products.map(p => `${p.name || p.offerId} × ${p.quantity}`).join(", ") || row.postingNumber}</strong><small>{row.postingNumber}</small></div>
+        <div className="production-fbs-task-product">
+          {row.status === "awaiting_deliver" && <input type="checkbox" aria-label={`Выбрать для печати ${row.postingNumber}`}
+            checked={selected.includes(row.postingNumber)} disabled={!canPrint}
+            onChange={event => {
+              const checked = event.target.checked;
+              setSelected(previous => checked ? [...previous, row.postingNumber] : previous.filter(number => number !== row.postingNumber));
+            }} />}
+          <div><strong>{row.products.map(p => `${p.name || p.offerId} × ${p.quantity}`).join(", ") || row.postingNumber}</strong><small>{row.postingNumber}</small></div>
+        </div>
         <div>
           <strong>{row.status === "awaiting_packaging" ? "Собрать" : row.substatus === "posting_transferring_to_delivery" ? "Передаётся в доставку" : "Передать в доставку"}</strong>
           <small>{Number.isFinite(deadline(row)) ? `Срок: ${format(row.shipmentDate)} МСК` : "Срок не указан"}</small>

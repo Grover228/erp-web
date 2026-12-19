@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
+import { openFbsLabelPreview } from "./ozonFbsLabelPreview";
 
 type FbsProduct = {
   offerId: string;
@@ -132,30 +133,12 @@ export default function OzonFbsOrders() {
     if (printing || loading || !selected.length) return;
     const numbers = eligible.filter(row => selected.includes(row.postingNumber)).map(row => row.postingNumber);
     if (numbers.length !== selected.length || numbers.length > 10) return;
-    const popup = window.open("", "_blank", "width=900,height=700");
-    if (!popup) { setError("Разрешите открытие окна предпросмотра."); return; }
-    popup.document.body.textContent = "Подготовка этикеток…";
     setPrinting(true); setError(""); setPrintMessage("");
     try {
-      const {data,error:invokeError} = await supabase.functions.invoke("ozon-fbs-orders", {
-        body: {action:"print_labels",postingNumbers:numbers},
-      });
-      if (invokeError) {
-        const detail = await (invokeError as {context?:Response}).context?.json().catch(()=>null);
-        throw new Error(String(detail?.error || invokeError.message));
-      }
-      if (data?.error || typeof data?.pdfBase64 !== "string") throw new Error(String(data?.error || "Не получен PDF."));
-      const bytes = Uint8Array.from(atob(data.pdfBase64), ch=>ch.charCodeAt(0));
-      const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
-      if (popup.closed) {URL.revokeObjectURL(url);throw new Error("Окно предпросмотра закрыто.");}
-      popup.location.replace(url);
-      // Keep the URL alive while the PDF viewer is open.
-      const cleanup=window.setInterval(()=>{if(popup.closed){window.clearInterval(cleanup);URL.revokeObjectURL(url);}},2000);
-      setPrintMessage("Подготовлено: товарных этикеток "+data.productCount+", отправлений "+data.shipmentCount+". Печатайте PDF в масштабе 100%. Физическая печать не подтверждена.");
+      setPrintMessage(await openFbsLabelPreview(numbers));
     } catch (cause) {
-      if (!popup.closed) popup.close();
       setError(cause instanceof Error ? cause.message : "Ошибка подготовки этикеток.");
-    } finally {setPrinting(false);}
+    } finally { setPrinting(false); }
   }
 
   const units = rows.reduce(
