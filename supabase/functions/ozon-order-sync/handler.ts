@@ -35,7 +35,7 @@ export async function handle(req:Request,scheduled=false){
   if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
   const body=await req.json().catch(()=>null);
-  if(!body||Object.keys(body).length!==1||!["status","sync","stock_preview","journal_status","journal_capture","cutover_preview","worker_status","worker_preview","activation_readiness","pilot_status"].includes(body.action))return reply({error:"invalid_action"},400);
+  if(!body||Object.keys(body).length!==1||!["status","dashboard_fbs","sync","stock_preview","journal_status","journal_capture","cutover_preview","worker_status","worker_preview","activation_readiness","pilot_status"].includes(body.action))return reply({error:"invalid_action"},400);
   if(scheduled){
    const candidate=isCronToken(req.headers.get("Authorization"));
    if(!candidate)return reply({error:"authentication_required"},401);
@@ -64,6 +64,20 @@ export async function handle(req:Request,scheduled=false){
    return {states:s,recent:list.flat(),pushAccepted:count??0};
   }
   if(body.action==="status")return reply(await status());
+  if(body.action==="dashboard_fbs"){
+   const [state,open]=await Promise.all([
+    states().select("status,refreshed_at").eq("seller_client_id",seller).eq("scheme","FBS").maybeSingle(),
+    orders().select("posting_number,status,substatus,shipment_at,products",{count:"exact"})
+     .eq("seller_client_id",seller).eq("scheme","FBS").in("status",["awaiting_packaging","awaiting_deliver"])
+     .order("shipment_at",{ascending:true,nullsFirst:false}).order("posting_number",{ascending:true}).limit(6),
+   ]);
+   if(state.error||open.error||open.count===null)throw Error("dashboard_fbs_read_failed");
+   const refreshedAt=state.data?.refreshed_at??null;
+   const age=refreshedAt?Date.now()-Date.parse(refreshedAt):Infinity;
+   const fresh=state.data?.status==="completed"&&Number.isFinite(age)&&age>=0&&age<=30*60_000;
+   return reply({rows:open.data??[],total:open.count,refreshedAt,fresh});
+  }
+
   if(body.action==="pilot_status"){
    const {data,error}=await db.rpc("ozon_stock_pilot_status",{p_seller:seller});
    if(error)return reply({error:"pilot_status_failed"},409);
