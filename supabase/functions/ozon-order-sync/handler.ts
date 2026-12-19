@@ -36,7 +36,14 @@ export async function handle(req:Request,scheduled=false){
   if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
   const body=await req.json().catch(()=>null);
-  if(!body||Object.keys(body).length!==1||!["status","dashboard_fbs","dashboard_fbs_picking","sync","stock_preview","journal_status","journal_capture","cutover_preview","worker_status","worker_preview","activation_readiness","pilot_status"].includes(body.action))return reply({error:"invalid_action"},400);
+  if(!body||typeof body!=="object"||Array.isArray(body))return reply({error:"invalid_action"},400);
+  const search=body.action==="shipment_journal";
+  if(!["status","dashboard_fbs","dashboard_fbs_picking","sync","stock_preview","journal_status","journal_capture","cutover_preview","worker_status","worker_preview","activation_readiness","pilot_status","shipment_journal","shipment_statuses"].includes(body.action)
+    ||(!search&&Object.keys(body).length!==1)
+    ||(search&&(Object.keys(body).some(k=>!["action","scheme","status","query","page"].includes(k))
+      ||(body.scheme!=null&&!SCHEMES.includes(body.scheme))||(body.status!=null&&(typeof body.status!=="string"||body.status.length>128))
+      ||(body.query!=null&&(typeof body.query!=="string"||body.query.length>110))
+      ||(body.page!=null&&(!Number.isInteger(body.page)||body.page<0||body.page>10000)))))return reply({error:"invalid_action"},400);
   if(scheduled){
    const candidate=isCronToken(req.headers.get("Authorization"));
    if(!candidate)return reply({error:"authentication_required"},401);
@@ -65,6 +72,13 @@ export async function handle(req:Request,scheduled=false){
    return {states:s,recent:list.flat(),pushAccepted:count??0};
   }
   if(body.action==="status")return reply(await status());
+  if(body.action==="shipment_journal"||body.action==="shipment_statuses"){
+   const {data,error}=body.action==="shipment_journal"
+    ?await db.rpc("ozon_shipments_journal",{p_seller:seller,p_scheme:body.scheme??null,p_status:body.status??null,p_query:body.query?.trim()??null,p_page:body.page??0})
+    :await db.rpc("ozon_shipment_status_dictionary",{p_seller:seller});
+   if(error)return reply({error:"shipment_journal_unavailable"},503);
+   return reply(data);
+  }
   if(body.action==="dashboard_fbs"){
    const [state,open]=await Promise.all([
     states().select("status,refreshed_at").eq("seller_client_id",seller).eq("scheme","FBS").maybeSingle(),

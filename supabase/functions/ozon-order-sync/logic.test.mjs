@@ -19,3 +19,13 @@ test("notification stable tag and correct order route, no buyer data",()=>{
  assert.equal(p.tag,"ozon-fbs-1-2-1");assert.equal(p.renotify,false);assert.match(p.body,/2 шт/);assert.match(p.url,/ozon_tab=fbs/);assert.ok(!p.body.includes("private"));
 });
 test("cron token strict",()=>{assert.equal(isCronToken("Bearer "+"a".repeat(64)),"a".repeat(64));assert.equal(isCronToken("Bearer user.jwt.token"),null);assert.equal(isCronToken(null),null);});
+
+test("preserves canonical order numbers separately from posting, no guessing",()=>{
+ const r=normalizePosting({...posting("0123-0102-1"),order_id:"12345678901234567890",order_number:"0123-0102"});
+ assert.equal(r.posting_number,"0123-0102-1");
+ assert.equal(r.ozon_order_number,"0123-0102");
+ assert.equal(r.ozon_order_id,"12345678901234567890");
+ const missing=normalizePosting({...posting("0123-0102-1"),order_id:Number.MAX_SAFE_INTEGER+10});
+ assert.equal(missing.ozon_order_number,null);
+ assert.equal(missing.ozon_order_id,null);
+});

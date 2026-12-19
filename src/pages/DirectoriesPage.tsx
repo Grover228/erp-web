@@ -24,6 +24,7 @@ const settings = [
   ["units", "Единицы измерения"],
   ["procurement-statuses", "Статусы закупок"],
   ["warehouse-statuses", "Статусы склада"],
+  ["ozon-shipment-statuses", "Статусы Ozon"],
 ] as const;
 
 function Chevron() {
