@@ -112,6 +112,31 @@ Deno.serve(async (req: Request) => {
 
   try {
     const body = await req.json().catch(() => ({}));
+    if (body?.action === "product_history") {
+      const article = typeof body.article === "string" ? body.article.trim() : "";
+      const productId = typeof body.productId === "string" ? body.productId : "";
+      const fbsSku = typeof body.fbsSku === "string" && /^\d{1,20}$/.test(body.fbsSku) ? body.fbsSku : "";
+      if (!article || article.length > 255 || !/^\d{1,20}$/.test(productId)) return json({ error: "Укажите товар Ozon." }, 400);
+
+      const [fbo, runs] = await Promise.all([
+        admin.from("ozon_fbo_stock_snapshots").select("snapshot_at,fbo_present,fbo_reserved")
+          .eq("product_id", productId).eq("offer_id", article).order("snapshot_at", { ascending: false }).limit(10),
+        fbsSku ? admin.from("ozon_fbs_publish_runs").select("id,fetched_at")
+          .eq("seller_client_id", clientId).order("fetched_at", { ascending: false }).limit(10)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (fbo.error || runs.error) return json({ error: "Не удалось загрузить историю остатков." }, 502);
+      const fetchedAt = new Map((runs.data || []).map((run) => [run.id, run.fetched_at]));
+      const fbs = fetchedAt.size ? await admin.from("ozon_fbs_publish_rows")
+        .select("run_id,remote_free,remote_reserved").in("run_id", [...fetchedAt.keys()])
+        .eq("article", article).eq("sku", fbsSku) : { data: [], error: null };
+      if (fbs.error) return json({ error: "Не удалось загрузить историю остатков." }, 502);
+      return json({
+        fbo: fbo.data || [],
+        fbs: (fbs.data || []).map((row) => ({ ...row, snapshot_at: fetchedAt.get(row.run_id) }))
+          .sort((a, b) => String(b.snapshot_at).localeCompare(String(a.snapshot_at))),
+      });
+    }
     const warehouseSearch = String(body?.warehouseSearch || "").trim();
     const saveSnapshot = body?.saveSnapshot !== false;
 
