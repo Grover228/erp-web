@@ -1,6 +1,7 @@
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import {readWarehouseStock} from "./logic.mjs";
 import {autoPublish} from "./auto.mjs";
+import {inspectImportLink} from "./import-link.mjs";
 const seller="2755428",warehouse="1020005000144499";
 const json=(data:object,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 Deno.serve(async (req:Request)=>{
@@ -27,6 +28,23 @@ Deno.serve(async (req:Request)=>{
   claim:async(id:string,fresh:unknown)=>{const r=await db.rpc("ozon_fbs_auto_claim",{p_seller:seller,p_row:id,p_fresh:fresh});if(r.error){if(["publication_disabled","plan_stale_or_blocked","remote_changed","publication_needs_review","sync_not_fresh","local_changed","transfer_not_eligible","run_busy"].includes(r.error.message))return {status:"blocked",reason:r.error.message};throw Error("claim_failed");}return r.data;},
   finish:async(id:string,state:string,detail:string)=>{const r=await db.rpc("ozon_fbs_publish_finish",{p_seller:seller,p_attempt:id,p_state:state,p_detail:detail});if(r.error||r.data!==true)throw Error("finish_failed");}
  }});
+ try {
+  // Linking never submits Ozon changes. Its failures cannot interrupt warehouse publication.
+  const queued=await db.from("ozon_import_links").select("task_id,offer_id,barcode").eq("seller",seller).eq("state","pending")
+   .lte("next_check_at",new Date().toISOString()).order("next_check_at").limit(5);
+  if(queued.error)throw Error("import_queue_unavailable");
+  await Promise.all((queued.data||[]).map(async job=>{
+   const update=async(state:string,detail:string)=>db.from("ozon_import_links").update({state,detail,next_check_at:new Date(Date.now()+10*60000).toISOString()})
+    .eq("seller",seller).eq("state","pending").eq("task_id",job.task_id).eq("offer_id",job.offer_id);
+   try {
+    const out=await inspectImportLink(job,call);
+    if(out.state!=="ready"){await update(out.state,out.detail);return;}
+    const r=await db.rpc("ozon_finish_import_link",{p_seller:seller,p_task:job.task_id,p_offer:job.offer_id,p_ozon:out.product,p_skus:out.skus});
+    if(r.error?.message==="ozon_import_mapping_conflict")await update("review","mapping_conflict");
+    else if(r.error||r.data!==true)await update("pending","mapping_write_failed");
+   } catch { await update("pending","lookup_failed"); }
+  }));
+ } catch(e) { console.warn("ozon_import_link",e instanceof Error?e.message:"queue_unavailable"); }
  return json(result);
  }catch(e){const code=e instanceof Error&&/^[a-z0-9_]{1,80}$/.test(e.message)?e.message:"worker_error";console.error("ozon_fbs_auto",code);return json({error:code},502);}
 });
