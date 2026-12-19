@@ -73,7 +73,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.19-183";
+const APP_BUILD = "2026.12.19-184";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -861,6 +861,7 @@ function App() {
 
       return (
         <DashboardPage
+          showBatchLabels={isAdmin}
           onOpenFbs={canViewOzon ? () => {
             setOzonFbsRequest(previous => previous + 1);
             setCurrentScreen("ozon");

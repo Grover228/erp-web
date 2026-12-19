@@ -72,10 +72,21 @@ const careHtml = [
   ].join("");
 
 
-export function printUnifiedChzLabels(receivedSuzCodes: string[], labelProductData: LabelProductData | null, orderNumber: string): number {
-    if (!receivedSuzCodes.length) throw new Error("Нет кодов ЧЗ для печати.");
-    if (!labelProductData) throw new Error("Данные товара для этикетки ещё не загружены.");
+export type ChzLabelGroup = { codes: string[]; product: LabelProductData; batchNumber: string };
 
+export function printUnifiedChzLabels(codes: string[], product: LabelProductData | null, orderNumber: string): number {
+  if (!product) throw new Error("Данные товара для этикетки ещё не загружены.");
+  const popup = window.open("", "_blank", "width=900,height=700");
+  if (!popup) throw new Error("Браузер заблокировал окно печати.");
+  try { return showChzLabelGroups(popup, [{ codes, product, batchNumber: orderNumber }], true); }
+  catch (error) { if (!popup.closed) popup.close(); throw error; }
+}
+
+export function showChzLabelGroups(popup: Window, groups: ChzLabelGroup[], autoPrint = false): number {
+  if (popup.closed) throw new Error("Окно предпросмотра закрыто.");
+  if (!groups.length) throw new Error("Нет пачек для печати.");
+  const labels = groups.flatMap(({ codes: receivedSuzCodes, product: labelProductData, batchNumber }) => {
+    if (!receivedSuzCodes.length) throw new Error("Нет кодов ЧЗ для печати.");
     // Never silently print a different layout when a product card is incomplete.
     const requiredFields: Array<[string, string]> = [
       ["Бренд", labelProductData.brand],
@@ -90,20 +101,17 @@ export function printUnifiedChzLabels(receivedSuzCodes: string[], labelProductDa
       throw new Error(`Печать остановлена: в карточке товара не заполнено: ${missing.join(", ")}.`);
     }
 
-    try {
       const barcodeImage = labelProductData.barcode
         ? renderBarcodeDataUrl(labelProductData.barcode)
         : "";
 
-      const labels = receivedSuzCodes.map((code, index) => ({
-        index: index + 1,
+      return receivedSuzCodes.map((code) => ({
+        labelProductData, barcodeImage, batchNumber,
         dm: renderDataMatrixDataUrl(code),
         human: humanChzLines(code),
       }));
 
-      const popup = window.open("", "_blank", "width=900,height=700");
-      if (!popup) throw new Error("Браузер заблокировал окно печати.");
-
+  });
       const esc = (value: string) =>
         String(value || "")
           .replace(/&/g, "&amp;")
@@ -115,7 +123,7 @@ export function printUnifiedChzLabels(receivedSuzCodes: string[], labelProductDa
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>Этикетки 58×40 — ${esc(orderNumber)}</title>
+<title>Этикетки 58×40 — ${esc(groups.length === 1 ? groups[0].batchNumber : `${groups.length} пачек`)}</title>
 <style>
   @page { size: 58mm 40mm; margin: 0; }
   * { box-sizing: border-box; }
@@ -161,6 +169,9 @@ export function printUnifiedChzLabels(receivedSuzCodes: string[], labelProductDa
   .care { display: flex; gap: 1.7mm; justify-content: center; align-items: center; margin-top: 1mm; height: 4.4mm; }
   .care svg { width: 4.3mm; height: 4.3mm; flex: 0 0 4.3mm; display: block; }
   .no-barcode { font-size: 6pt; border: .25mm solid #999; padding: 1mm; text-align: center; }
+  .preview-toolbar { padding: 4mm; background: #fff; margin: 0 auto 5mm; max-width: 160mm; }
+  .preview-toolbar button { padding: 8px 14px; margin-left: 8px; cursor: pointer; }
+  @media print { .preview-toolbar { display: none; } }
   @media screen {
     body { background: #e5e7eb; padding: 8mm; }
     .label { margin: 0 auto 8mm; background: #fff; box-shadow: 0 2mm 5mm rgba(0,0,0,.18); }
@@ -168,11 +179,12 @@ export function printUnifiedChzLabels(receivedSuzCodes: string[], labelProductDa
 </style>
 </head>
 <body>
-${labels.map((label) => `
+${autoPrint ? "" : `<div class="preview-toolbar">Предпросмотр: ${groups.length} пачек, ${labels.length} этикеток 58×40. <button type="button" onclick="window.print()">Печать</button><p>${groups.map(g => esc(g.batchNumber) + " · " + g.codes.length + " шт.").join(" · ")}</p></div>`}
+${labels.map(({ dm, human, labelProductData, barcodeImage }) => `
   <section class="label">
     <div class="left">
-      <img class="dm" src="${label.dm}" alt="DataMatrix">
-      <div class="dm-code"><div>${esc(label.human[0])}</div><div>${esc(label.human[1])}</div></div>
+      <img class="dm" src="${dm}" alt="DataMatrix">
+      <div class="dm-code"><div>${esc(human[0])}</div><div>${esc(human[1])}</div></div>
     </div>
     <div class="right">
       <div class="brand">${esc(labelProductData.brand)}</div>
@@ -188,15 +200,14 @@ ${labels.map((label) => `
       <div class="care">${careHtml}</div>
     </div>
   </section>`).join("")}
-<script>
+${autoPrint ? `<script>
   window.addEventListener("load", () => {
     setTimeout(() => window.print(), 250);
   });
-</script>
+</script>` : ""}
 </body>
 </html>`);
       popup.document.close();
       return labels.length;
-    } catch (cause) { throw cause; }
-  }
+}
 

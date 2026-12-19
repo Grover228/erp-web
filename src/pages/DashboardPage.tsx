@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import DashboardFbsTasks from "./DashboardFbsTasks";
+import DashboardBatchLabels from "./DashboardBatchLabels";
 
 type Employee = {
   id: string;
@@ -19,6 +20,7 @@ type Employee = {
 type DashboardPageProps = {
   view?: "production" | "payroll";
   onOpenFbs?: () => void;
+  showBatchLabels?: boolean;
   alerts?: string[];
   alertsOpen?: boolean;
   setAlertsOpen?: React.Dispatch<React.SetStateAction<boolean>>;
@@ -330,6 +332,7 @@ function getHoursFromNow(value: string | null) {
 export default function DashboardPage({
   view = "production",
   onOpenFbs,
+  showBatchLabels = false,
   alerts = [],
   alertsOpen: externalAlertsOpen,
   setAlertsOpen: externalSetAlertsOpen,
@@ -1021,6 +1024,7 @@ export default function DashboardPage({
 
       {!isPayroll && <div className="production-dashboard">
         {onOpenFbs && <DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}
+        {showBatchLabels && <DashboardBatchLabels />}
         <Panel title="Дашборд производства" action={
           <button type="button" onClick={() => void loadDashboardData()} disabled={loading} style={secondaryButtonStyle}>
             {loading ? "Обновляю…" : "Обновить"}
