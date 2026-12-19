@@ -2,6 +2,7 @@ import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import {readWarehouseStock} from "./logic.mjs";
 import {autoPublish} from "./auto.mjs";
 import {inspectImportLink} from "./import-link.mjs";
+import {catalogFbs,explicitStock} from "./explicit-stock.mjs";
 const seller="2755428",warehouse="1020005000144499";
 const json=(data:object,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 Deno.serve(async (req:Request)=>{
@@ -19,11 +20,58 @@ Deno.serve(async (req:Request)=>{
   return call(path,body);
  },wh);
  try {
+ const special=await db.from("ozon_fbs_explicit_stock").select("*").eq("seller",seller).eq("warehouse",warehouse)
+  .eq("state","pending").order("created_at").limit(1).maybeSingle();
+ if(special.error)throw Error("stock_command_queue_unavailable");
+ if(special.data){
+  const job=special.data;
+  const state=await explicitStock(job,{
+   read,send:call,
+   aggregate:async(j:any)=>{
+    const payload=await call("/v4/product/info/stocks",{filter:{offer_id:[j.article],visibility:"ALL"},limit:100,cursor:""});
+    if(!Array.isArray(payload?.items)||payload.items.length!==1)return null;
+    return catalogFbs(payload.items[0],j);
+   },
+   allow:async(j:any)=>{
+    const [m,p,l,w,a]=await Promise.all([
+      db.from("ozon_sku_mappings").select("article").eq("sku",j.sku).maybeSingle(),
+      db.from("ozon_products").select("product_id,offer_id").eq("ozon_product_id",j.external_product_id).maybeSingle(),
+      db.from("ozon_import_links").select("product_id").eq("seller",seller).eq("offer_id",j.article).eq("state","linked").limit(1).maybeSingle(),
+      db.from("stock_available_by_warehouse").select("quantity_available,quantity_reserved,quantity_on_hand").eq("product_id",j.product_id)
+        .eq("warehouse_id","37b873c4-8486-4873-9df1-268847ffbf87").maybeSingle(),
+      db.from("ozon_fbs_publish_attempts").select("id").eq("seller_client_id",seller).eq("warehouse_id",warehouse).eq("article",j.article).in("state",["sending","uncertain"]).limit(1),
+    ]);
+    return ![m,p,l,w,a].some(x=>x.error)&&m.data?.article===j.article&&p.data?.offer_id===j.article&&p.data?.product_id===j.product_id&&
+      l.data?.product_id===j.product_id&&w.data&&Number(w.data.quantity_on_hand)===j.expected_erp_free&&Number(w.data.quantity_available)===j.expected_erp_free&&
+      Number(w.data.quantity_reserved)===0&&a.data?.length===0;
+   },
+   claim:async(j:any)=>{
+    const r=await db.from("ozon_fbs_explicit_stock").update({state:"sending"}).eq("id",j.id).eq("state","pending").select("id").maybeSingle();
+    if(r.error)throw Error("stock_command_claim_failed");return !!r.data;
+   },
+   finish:async(j:any,state:string,detail:string,prior:string)=>{
+    const r=await db.from("ozon_fbs_explicit_stock").update({state,detail,finished_at:new Date().toISOString()}).eq("id",j.id).eq("state",prior);
+    if(r.error)throw Error("stock_command_finish_failed");
+   },
+  });
+  return json({status:state,article:job.article,command:job.id});
+ }
  const result=await autoPublish({seller,warehouse,read,send:call,db:{
   control:async()=>{const r=await db.from("ozon_fbs_publish_control").select("enabled,enabled_at").eq("seller_client_id",seller).maybeSingle();if(r.error)throw Error("control_read");return r.data;},
   preview:async(remote:unknown)=>{const r=await db.rpc("ozon_fbs_publish_preview",{p_seller:seller,p_remote:remote});if(r.error)throw Error(r.error.message);return r.data;},
   candidates:async(runId:string)=>{const r=await db.from("ozon_fbs_publish_rows").select("id,article,sku,reason,remote_free,local_free").eq("run_id",runId).eq("reason","candidate").order("article").limit(500);if(r.error)throw Error("candidate_read");return r.data;},
-  blocked:async()=>{const r=await db.from("ozon_fbs_publish_attempts").select("article").eq("seller_client_id",seller).eq("warehouse_id",warehouse).in("state",["sending","uncertain"]).limit(6000);if(r.error||r.data.length>=6000)throw Error("blocked_read");return r.data.map(x=>x.article);},
+  blocked:async()=>{
+   const [r,commands]=await Promise.all([
+    db.from("ozon_fbs_publish_attempts").select("article").eq("seller_client_id",seller).eq("warehouse_id",warehouse).in("state",["sending","uncertain"]).limit(6000),
+    db.from("ozon_fbs_explicit_stock").select("article,target,state").eq("seller",seller).eq("warehouse",warehouse).order("created_at",{ascending:false}).limit(999),
+   ]);
+   if(r.error||commands.error||r.data.length>=6000||commands.data.length>=999)throw Error("blocked_read");
+   const newest=new Map<string,{target:number,state:string}>();
+   for(const x of commands.data)if(!newest.has(x.article))newest.set(x.article,x);
+   // Once a pause is commanded, automatic warehouse transfers must not put the article back on sale.
+   const held=[...newest].filter(([,x])=>x.target===0||x.state!=="verified").map(([article])=>article);
+   return [...r.data.map(x=>x.article),...held];
+  },
   isNewTransfer:async(id:string)=>{const r=await db.rpc("ozon_fbs_auto_transfer_eligible",{p_seller:seller,p_row:id});if(r.error)throw Error("transfer_check");return r.data===true;},
   claim:async(id:string,fresh:unknown)=>{const r=await db.rpc("ozon_fbs_auto_claim",{p_seller:seller,p_row:id,p_fresh:fresh});if(r.error){if(["publication_disabled","plan_stale_or_blocked","remote_changed","publication_needs_review","sync_not_fresh","local_changed","transfer_not_eligible","run_busy"].includes(r.error.message))return {status:"blocked",reason:r.error.message};throw Error("claim_failed");}return r.data;},
   finish:async(id:string,state:string,detail:string)=>{const r=await db.rpc("ozon_fbs_publish_finish",{p_seller:seller,p_attempt:id,p_state:state,p_detail:detail});if(r.error||r.data!==true)throw Error("finish_failed");}
