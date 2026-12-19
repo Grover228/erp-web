@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import "./directories-page.css";
+import DirectorySearch from "./DirectorySearch";
 
 type DirectoriesPageProps = {
-  onOpenDirectory: (directoryKey: string) => void;
+  onOpenDirectory: (directoryKey: string, recordId?: string) => void;
 };
 
 type IconName = "catalog" | "sheet" | "equipment" | "people";
@@ -51,6 +52,7 @@ export default function DirectoriesPage({ onOpenDirectory }: DirectoriesPageProp
       <h1>Справочники</h1>
       <p>Начните с того, что хотите найти или изменить</p>
     </header>
+    <DirectorySearch onOpen={onOpenDirectory}/>
     <div className="dir-grid">
       <section className="dir-card dir-catalog" aria-labelledby="dir-catalog-title">
         <CardHeader icon="catalog" title="Изделия и материалы" subtitle="Что производим, закупаем и храним" id="dir-catalog-title"/>

@@ -84,7 +84,7 @@ function getBankLabel(value: string | null | undefined) {
   return bankOptions.find((option) => option.value === value)?.label || value;
 }
 
-export default function EmployeesDirectory() {
+export default function EmployeesDirectory({ initialViewId }: { initialViewId?: string } = {}) {
   const [tab, setTab] = useState<"employees" | "requests">("employees");
 
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -109,7 +109,7 @@ export default function EmployeesDirectory() {
 
   const [search, setSearch] = useState("");
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
-  const [viewEmployeeId, setViewEmployeeId] = useState<string | null>(null);
+  const [viewEmployeeId, setViewEmployeeId] = useState<string | null>(initialViewId ?? null);
   const [isEditMode, setIsEditMode] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
 

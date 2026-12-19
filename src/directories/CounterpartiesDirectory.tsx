@@ -62,7 +62,7 @@ const emptyForm = {
   isActive: true,
 };
 
-export default function CounterpartiesDirectory() {
+export default function CounterpartiesDirectory({ initialViewId }: { initialViewId?: string } = {}) {
   const [counterparties, setCounterparties] = useState<CounterpartyItem[]>([]);
 
   const [loading, setLoading] = useState(false);
@@ -76,7 +76,7 @@ export default function CounterpartiesDirectory() {
   const [groupFilter, setGroupFilter] = useState("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedCounterpartyId, setSelectedCounterpartyId] = useState<string | null>(null);
-  const [viewCounterpartyId, setViewCounterpartyId] = useState<string | null>(null);
+  const [viewCounterpartyId, setViewCounterpartyId] = useState<string | null>(initialViewId ?? null);
   const [isEditMode, setIsEditMode] = useState(false);
 
   const [name, setName] = useState(emptyForm.name);
@@ -557,7 +557,7 @@ export default function CounterpartiesDirectory() {
 
                 <div style={modalActionsStyle}>
                   <button
-                    onClick={() => setIsEditMode(true)}
+                    onClick={() => { fillForm(viewCounterparty); setIsEditMode(true); }}
                     style={primaryButtonStyle}
                   >
                     Редактировать

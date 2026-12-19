@@ -73,7 +73,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.19-188";
+const APP_BUILD = "2026.12.19-189";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -139,6 +139,8 @@ function App() {
 
     return "dashboard";
   });
+  const [directoryRecord, setDirectoryRecord] = useState<{ key: string; id: string } | null>(null);
+  const directoryRecordId = (key: string) => directoryRecord?.key === key ? directoryRecord.id : undefined;
   const [productionInitialTab, setProductionInitialTab] =
     useState<ProductionTab>("jobs");
   const [ozonVisited, setOzonVisited] = useState(false);
@@ -589,12 +591,13 @@ function App() {
     await supabase.auth.signOut();
   }
 
-  function handleOpenDirectory(directoryKey: string) {
+  function handleOpenDirectory(directoryKey: string, recordId?: string) {
     if (!canManageDirectories) {
       setCurrentScreen("scanner");
       return;
     }
 
+    setDirectoryRecord(recordId ? { key: directoryKey, id: recordId } : null);
     switch (directoryKey) {
       case "employees":
         setCurrentScreen("directory-employees");
@@ -650,6 +653,7 @@ function App() {
   }
 
   function handleGoBack() {
+    if (directoryRecord) setDirectoryRecord(null);
     if (currentScreen === "production") {
       setProductionInitialTab("jobs");
       setCurrentScreen(getDefaultScreen());
@@ -932,7 +936,7 @@ function App() {
     if (currentScreen === "directory-employees") {
       if (!canManageDirectories) return renderAccessDenied();
 
-      return <EmployeesDirectory />;
+      return <EmployeesDirectory initialViewId={directoryRecordId("employees")} />;
     }
 
     if (currentScreen === "directory-units") {
@@ -944,13 +948,13 @@ function App() {
     if (currentScreen === "directory-materials") {
       if (!canManageDirectories) return renderAccessDenied();
 
-      return <MaterialsDirectory />;
+      return <MaterialsDirectory initialViewId={directoryRecordId("materials")} />;
     }
 
     if (currentScreen === "directory-consumables") {
       if (!canManageDirectories) return renderAccessDenied();
 
-      return <ConsumablesDirectory />;
+      return <ConsumablesDirectory initialViewId={directoryRecordId("consumables")} />;
     }
 
     if (currentScreen === "directory-suppliers") {
@@ -962,25 +966,25 @@ function App() {
     if (currentScreen === "directory-counterparties") {
       if (!canManageDirectories) return renderAccessDenied();
 
-       return <CounterpartiesDirectory />;
+       return <CounterpartiesDirectory initialViewId={directoryRecordId("counterparties")} />;
     }
 
     if (currentScreen === "directory-products") {
       if (!canManageDirectories) return renderAccessDenied();
 
-      return <ProductsDirectory />;
+      return <ProductsDirectory initialViewId={directoryRecordId("products")} />;
     }
 
     if (currentScreen === "directory-resale-products") {
       if (!canManageDirectories) return renderAccessDenied();
 
-      return <ResaleProductsDirectory />;
+      return <ResaleProductsDirectory initialViewId={directoryRecordId("resale-products")} />;
     }
 
     if (currentScreen === "directory-assets") {
       if (!canManageDirectories) return renderAccessDenied();
 
-      return <AssetsDirectory />;
+      return <AssetsDirectory initialViewId={directoryRecordId("assets")} />;
     }
 
     if (currentScreen === "directory-operations") {

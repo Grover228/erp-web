@@ -47,7 +47,7 @@ const emptyColumnFilters: ColumnFilters = {
   activity: [],
 };
 
-export default function ProductsDirectory({ standaloneId, onStandaloneClose, stock }: { standaloneId?: string; onStandaloneClose?: () => void; stock?: ProductCardStock } = {}) {
+export default function ProductsDirectory({ standaloneId, onStandaloneClose, stock, initialViewId }: { initialViewId?: string; standaloneId?: string; onStandaloneClose?: () => void; stock?: ProductCardStock } = {}) {
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [units, setUnits] = useState<UnitItem[]>([]);
 
@@ -72,7 +72,7 @@ export default function ProductsDirectory({ standaloneId, onStandaloneClose, sto
   const [transferMode, setTransferMode] = useState<"resale" | "asset">("resale");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
-  const [viewProductId, setViewProductId] = useState<string | null>(standaloneId ?? null);
+  const [viewProductId, setViewProductId] = useState<string | null>(standaloneId ?? initialViewId ?? null);
   const [techCardProduct, setTechCardProduct] = useState<ProductItem | null>(null);
   const [isEditMode, setIsEditMode] = useState(false);
 
