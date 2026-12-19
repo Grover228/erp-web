@@ -12,6 +12,7 @@ import FinancePage from "./pages/FinancePage";
 import OzonPage from "./pages/OzonPage";
 import ChestnyZnakPage from "./pages/ChestnyZnakPage";
 import WarehousePage from "./pages/WarehousePage";
+import { OzonShipmentStatuses } from "./pages/warehouse/OzonShipmentJournal";
 import StatusesDirectory from "./directories/StatusesDirectory";
 import VariantsDirectory from "./directories/VariantsDirectory";
 import EmployeesDirectory from "./directories/EmployeesDirectory";
@@ -52,7 +53,8 @@ type Screen =
   | "directory-units"
   | "directory-statuses"
   | "procurement-statuses"
-  | "warehouse-statuses";
+  | "warehouse-statuses"
+  | "ozon-shipment-statuses";
 
 type Employee = {
   id: string;
@@ -73,7 +75,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.19-191";
+const APP_BUILD = "2026.12.19-192";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -107,7 +109,7 @@ function isScreen(value: string | null): value is Screen {
     value === "directory-units" ||
     value === "directory-statuses" ||
     value === "procurement-statuses" ||
-    value === "warehouse-statuses";
+    value === "warehouse-statuses" || value === "ozon-shipment-statuses";
 }
 
 function App() {
@@ -259,6 +261,8 @@ function App() {
       ? "Статусы"
       : currentScreen === "procurement-statuses"
       ? "Закупки и поступления"
+      : currentScreen === "ozon-shipment-statuses"
+      ? "Статусы Ozon"
       : currentScreen === "warehouse-statuses"
       ? "Складские статусы"
       : "Сканер QR";
@@ -462,7 +466,7 @@ function App() {
         currentScreen === "directory-units" ||
         currentScreen === "directory-statuses" ||
         currentScreen === "procurement-statuses" ||
-        currentScreen === "warehouse-statuses") &&
+        currentScreen === "warehouse-statuses" || currentScreen === "ozon-shipment-statuses") &&
       !canManageDirectories
     ) {
       setCurrentScreen("employee-home");
@@ -638,6 +642,9 @@ function App() {
       case "procurement-statuses":
         setCurrentScreen("procurement-statuses");
         break;
+      case "ozon-shipment-statuses":
+        setCurrentScreen("ozon-shipment-statuses");
+        break;
       case "warehouse-statuses":
         setCurrentScreen("warehouse-statuses");
         break;
@@ -698,7 +705,7 @@ function App() {
       currentScreen === "directory-units" ||
       currentScreen === "directory-statuses" ||
       currentScreen === "procurement-statuses" ||
-      currentScreen === "warehouse-statuses"
+      currentScreen === "warehouse-statuses" || currentScreen === "ozon-shipment-statuses"
     ) {
       setCurrentScreen("directories");
       return;
@@ -1016,6 +1023,11 @@ function App() {
       return <ProcurementStatusesPage />;
     }
 
+    if (currentScreen === "ozon-shipment-statuses") {
+      if (!canManageDirectories) return renderAccessDenied();
+      return <OzonShipmentStatuses />;
+    }
+
     if (currentScreen === "warehouse-statuses") {
       if (!canManageDirectories) return renderAccessDenied();
 
@@ -1179,7 +1191,7 @@ function App() {
                       currentScreen === "directory-units" ||
                       currentScreen === "directory-statuses" ||
                       currentScreen === "procurement-statuses" ||
-                      currentScreen === "warehouse-statuses")) ||
+                      currentScreen === "warehouse-statuses" || currentScreen === "ozon-shipment-statuses")) ||
                   (item.key === "scanner" && currentScreen === "scanner") ||
                   (item.key === "employee-home" &&
                     currentScreen === "employee-home") ||

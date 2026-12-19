@@ -4,6 +4,9 @@ const err=code=>{throw Error(code)};
 const obj=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const str=(x,max=256)=>typeof x==="string"?x.slice(0,max):"";
 const timestamp=x=>typeof x==="string"&&Number.isFinite(Date.parse(x))&&!x.startsWith("0001-")?new Date(x).toISOString():null;
+// Preserve exact int64 when Ozon sends a string; never infer numbers from posting IDs.
+const orderNumber=x=>typeof x==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(x)?x:null;
+const orderId=x=>typeof x==="number"&&Number.isSafeInteger(x)&&x>0?String(x):typeof x==="string"&&/^[1-9][0-9]{0,19}$/.test(x)?x:null;
 export function normalizePosting(p){
  if(!obj(p)||typeof p.posting_number!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(p.posting_number)||typeof p.status!=="string"||!p.status||p.status.length>128||!Array.isArray(p.products))err("posting_shape");
  const products=p.products.map(x=>{
@@ -13,7 +16,7 @@ export function normalizePosting(p){
   if(!/^[1-9][0-9]{0,19}$/.test(sku))err("invalid_sku");
   return {sku,offer_id:str(x.offer_id,200),name:str(x.name,300),quantity:Number(x.quantity)};
  });
- return {posting_number:p.posting_number,status:p.status,substatus:str(p.substatus,128)||null,order_at:timestamp(p.in_process_at)||timestamp(p.created_at),shipment_at:timestamp(p.shipment_date),products};
+ return {posting_number:p.posting_number,ozon_order_number:orderNumber(p.order_number),ozon_order_id:orderId(p.order_id),status:p.status,substatus:str(p.substatus,128)||null,order_at:timestamp(p.in_process_at)||timestamp(p.created_at),shipment_at:timestamp(p.shipment_date),products};
 }
 export async function collectOrders(request,scheme,now=new Date()){
  if(!SCHEMES.includes(scheme))err("invalid_scheme");

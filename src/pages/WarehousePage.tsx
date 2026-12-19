@@ -2,7 +2,7 @@ import { useState } from "react";
 import PurchasesPage from "./PurchasesPage";
 import ReceiptsPage from "./warehouse/ReceiptsPage";
 import StockPage from "./warehouse/StockPage";
-import SalesPage from "./warehouse/SalesPage";
+import OzonShipmentJournal from "./warehouse/OzonShipmentJournal";
 import TransfersPage from "./warehouse/TransfersPage";
 
 type WarehouseTab = "purchases" | "receipts" | "stock" | "transfers" | "shipments";
@@ -40,7 +40,7 @@ const tabs: {
   {
     key: "shipments",
     title: "Продажи / Отгрузки",
-    subtitle: "Отгрузки покупателям и списание остатков",
+    subtitle: "Заказы Ozon, передача, списание и возвраты",
     icon: "🚚",
   },
 ];
@@ -77,7 +77,7 @@ export default function WarehousePage() {
 
         {activeTab === "transfers" && <TransfersPage />}
 
-        {activeTab === "shipments" && <SalesPage />}
+        {activeTab === "shipments" && <OzonShipmentJournal />}
       </div>
     </div>
   );
