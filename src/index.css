@@ -283,3 +283,32 @@ tr:hover td {
   height: 18px;
   flex: 0 0 18px;
 }
+
+.production-fbs-picking {
+  padding: 10px 12px;
+  margin: 0 0 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.production-fbs-picking summary { cursor: pointer; font-weight: 700; }
+.production-fbs-picking-controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.production-fbs-picking-controls button {
+  padding: 5px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.production-fbs-picking-controls button[aria-pressed="true"] { background: #e8efff; color: #193c88; border-color: #93aee2; }
+.production-fbs-picking-list { list-style: none; margin: 6px 0; padding: 0; }
+.production-fbs-picking-list li {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  border-top: 1px solid #e2e8f0; padding: 6px 0;
+}
+.production-fbs-picking-name { min-width: 0; overflow-wrap: anywhere; }
+.production-fbs-picking-name small {
+  display: block; color: #475569; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.production-fbs-picking-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
