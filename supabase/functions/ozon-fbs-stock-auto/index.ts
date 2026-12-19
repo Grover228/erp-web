@@ -60,7 +60,18 @@ Deno.serve(async (req:Request)=>{
   control:async()=>{const r=await db.from("ozon_fbs_publish_control").select("enabled,enabled_at").eq("seller_client_id",seller).maybeSingle();if(r.error)throw Error("control_read");return r.data;},
   preview:async(remote:unknown)=>{const r=await db.rpc("ozon_fbs_publish_preview",{p_seller:seller,p_remote:remote});if(r.error)throw Error(r.error.message);return r.data;},
   candidates:async(runId:string)=>{const r=await db.from("ozon_fbs_publish_rows").select("id,article,sku,reason,remote_free,local_free").eq("run_id",runId).eq("reason","candidate").order("article").limit(500);if(r.error)throw Error("candidate_read");return r.data;},
-  blocked:async()=>{const r=await db.from("ozon_fbs_publish_attempts").select("article").eq("seller_client_id",seller).eq("warehouse_id",warehouse).in("state",["sending","uncertain"]).limit(6000);if(r.error||r.data.length>=6000)throw Error("blocked_read");return r.data.map(x=>x.article);},
+  blocked:async()=>{
+   const [r,commands]=await Promise.all([
+    db.from("ozon_fbs_publish_attempts").select("article").eq("seller_client_id",seller).eq("warehouse_id",warehouse).in("state",["sending","uncertain"]).limit(6000),
+    db.from("ozon_fbs_explicit_stock").select("article,target,state").eq("seller",seller).eq("warehouse",warehouse).order("created_at",{ascending:false}).limit(999),
+   ]);
+   if(r.error||commands.error||r.data.length>=6000||commands.data.length>=999)throw Error("blocked_read");
+   const newest=new Map<string,{target:number,state:string}>();
+   for(const x of commands.data)if(!newest.has(x.article))newest.set(x.article,x);
+   // Once a pause is commanded, automatic warehouse transfers must not put the article back on sale.
+   const held=[...newest].filter(([,x])=>x.target===0||x.state!=="verified").map(([article])=>article);
+   return [...r.data.map(x=>x.article),...held];
+  },
   isNewTransfer:async(id:string)=>{const r=await db.rpc("ozon_fbs_auto_transfer_eligible",{p_seller:seller,p_row:id});if(r.error)throw Error("transfer_check");return r.data===true;},
   claim:async(id:string,fresh:unknown)=>{const r=await db.rpc("ozon_fbs_auto_claim",{p_seller:seller,p_row:id,p_fresh:fresh});if(r.error){if(["publication_disabled","plan_stale_or_blocked","remote_changed","publication_needs_review","sync_not_fresh","local_changed","transfer_not_eligible","run_busy"].includes(r.error.message))return {status:"blocked",reason:r.error.message};throw Error("claim_failed");}return r.data;},
   finish:async(id:string,state:string,detail:string)=>{const r=await db.rpc("ozon_fbs_publish_finish",{p_seller:seller,p_attempt:id,p_state:state,p_detail:detail});if(r.error||r.data!==true)throw Error("finish_failed");}
