@@ -73,7 +73,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.19-187";
+const APP_BUILD = "2026.12.19-188";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -631,6 +631,12 @@ function App() {
         break;
       case "statuses":
         setCurrentScreen("directory-statuses");
+        break;
+      case "procurement-statuses":
+        setCurrentScreen("procurement-statuses");
+        break;
+      case "warehouse-statuses":
+        setCurrentScreen("warehouse-statuses");
         break;
       default:
         setCurrentScreen("directories");

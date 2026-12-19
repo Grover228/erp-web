@@ -1,0 +1,68 @@
+.dir-home {
+  --dir-text: #172337;
+  --dir-muted: #50627b;
+  --dir-line: #dce6f1;
+  --dir-blue: #2459bc;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: clamp(14px, 3vw, 44px) clamp(4px, 3vw, 40px) 44px;
+  color: var(--dir-text);
+}
+.dir-home, .dir-home * { box-sizing: border-box; }
+.dir-intro { margin: 0 0 clamp(16px, 2.4vw, 28px); }
+.dir-intro h1 { margin: 0; font-size: clamp(28px, 4vw, 46px); letter-spacing: -.038em; line-height: 1.12; }
+.dir-intro p { margin: 9px 0 0; color: var(--dir-muted); font-size: clamp(14px, 1.5vw, 17px); }
+.dir-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  grid-template-areas: "catalog tech" "catalog assets" "people people";
+  gap: 14px;
+}
+.dir-catalog { grid-area: catalog; }
+.dir-tech { grid-area: tech; }
+.dir-assets { grid-area: assets; }
+.dir-people { grid-area: people; }
+.dir-card {
+  min-width: 0;
+  padding: clamp(12px, 2vw, 20px) clamp(14px, 2vw, 22px) 5px;
+  background: #fff;
+  border: 1px solid var(--dir-line);
+  border-radius: 17px;
+}
+.dir-card-header { display: flex; gap: 13px; align-items: flex-start; margin-bottom: 12px; }
+.dir-card-header h2 { margin: 0; color: var(--dir-text); font-size: clamp(17px, 2vw, 23px); line-height: 1.2; }
+.dir-card-header p { color: var(--dir-muted); margin: 4px 0 0; font-size: 13px; line-height: 1.4; }
+.dir-icon {
+  width: 40px; height: 40px; flex: 0 0 40px;
+  display: grid; place-items: center;
+  border-radius: 11px; background: #eaf1ff; color: var(--dir-blue);
+}
+.dir-icon svg { width: 21px; height: 21px; }
+.dir-home button { font: inherit; cursor: pointer; }
+.dir-home button:focus-visible { outline: 2px solid var(--dir-blue); outline-offset: 2px; }
+.dir-row {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 42px; padding: 7px 0; border: 0; border-top: 1px solid #e8eef6;
+  background: transparent; color: var(--dir-text); text-align: left;
+}
+.dir-row:hover { color: var(--dir-blue); background: #f7faff; }
+.dir-row-copy { display: flex; align-items: baseline; column-gap: 12px; row-gap: 2px; flex-wrap: wrap; min-width: 0; }
+.dir-row-label { font-size: 15px; font-weight: 700; }
+.dir-row-copy small { font-size: 12px; color: var(--dir-muted); }
+.dir-chevron { width: 16px; height: 16px; flex: 0 0 16px; color: var(--dir-blue); }
+.dir-people-rows { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 34px; }
+.dir-settings { margin-top: 22px; }
+.dir-settings h2 { margin: 0 0 9px; font-size: 17px; }
+.dir-settings-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.dir-settings-links button {
+  display: inline-flex; align-items: center; gap: 9px; min-height: 38px; max-width: 100%;
+  padding: 6px 10px; background: #f9fcff; color: var(--dir-blue); border: 1px solid var(--dir-line);
+  border-radius: 9px; font-size: 13px; font-weight: 700; text-align: left;
+}
+.dir-settings-links button:hover { background: #eaf1ff; }
+@media (max-width: 700px) {
+  .dir-grid { grid-template-columns: minmax(0,1fr); grid-template-areas: "catalog" "tech" "assets" "people"; gap: 10px; }
+  .dir-people-rows { grid-template-columns: minmax(0,1fr); }
+  .dir-row { min-height: 44px; }
+  .dir-settings-links button { min-height: 44px; }
+}
