@@ -13,21 +13,40 @@ export function ean13Bits(code: string): string {
 }
 const mm = (n:number)=>n*72/25.4;
 type Item = {article:string;barcode:string;quantity:number};
-type Order = {number:string;items:Item[]};
+type Order = {number:string;labelCode?:string;items:Item[]};
 type Ozon = (path:string,body:Record<string,unknown>)=>Promise<any>;
 const str = (v:unknown)=>String(v??"").trim();
 function fail(message:string):never { throw new Error(message); }
 
+// The picking sheet displays the last four digits of the iI parcel barcode.
+export function pickingLabelCode(barcodes: {upper_barcode?:unknown;lower_barcode?:unknown} | null | undefined): string | undefined {
+  const candidates = new Set([barcodes?.upper_barcode,barcodes?.lower_barcode]
+    .map(str).filter(value=>/^ii\d{4,}$/i.test(value)).map(value=>value.toLowerCase()));
+  return candidates.size===1 ? [...candidates][0].slice(-4) : undefined;
+}
+
 export async function buildProductPages(orders:Order[]) {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   for(const order of orders) for(const item of order.items) {
     const bits=ean13Bits(item.barcode);
     for(let i=0;i<item.quantity;i++) {
       const page=doc.addPage([mm(58),mm(40)]);
       const center=(s:string,y:number,size:number)=>page.drawText(s,{x:(mm(58)-font.widthOfTextAtSize(s,size))/2,y:mm(y),size,font,color:rgb(0,0,0)});
-      center(order.number,34,8);
-      if (/^[\x20-\x7e]{1,36}$/.test(item.article)) center(item.article,29,8);
+      if (order.labelCode && /^\d{4}$/.test(order.labelCode)) {
+        const printLeft=(text:string,y:number,size:number)=>page.drawText(text,{
+          x:mm(3),y:mm(y),size:Math.min(size,size*mm(32)/font.widthOfTextAtSize(text,size)),font,color:rgb(0,0,0),
+        });
+        printLeft(order.number,34.5,7.5);
+        if (/^[\x20-\x7e]{1,36}$/.test(item.article)) printLeft(item.article,29.2,9);
+        page.drawText(order.labelCode,{
+          x:mm(55)-bold.widthOfTextAtSize(order.labelCode,19),y:mm(29),size:19,font:bold,color:rgb(0,0,0),
+        });
+      } else {
+        center(order.number,34,8);
+        if (/^[\x20-\x7e]{1,36}$/.test(item.article)) center(item.article,29,8);
+      }
       const module=mm(.42), start=(mm(58)-95*module)/2;
       [...bits].forEach((b,j)=>{if(b==="1")page.drawRectangle({x:start+j*module,y:mm(8),width:module,height:mm(19),color:rgb(0,0,0)});});
       center(item.barcode,3.5,11);
@@ -77,7 +96,7 @@ export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown) {
     new Set(input).size!==input.length) fail("Выберите от 1 до 10 разных отправлений.");
   const numbers=input as string[];
   const postings=await Promise.all(numbers.map(async number=>{
-    const raw=await ozon("/v3/posting/fbs/get",{posting_number:number});
+    const raw=await ozon("/v3/posting/fbs/get",{posting_number:number,with:{barcodes:true}});
     const p=raw?.result??raw;
     if(p?.posting_number!==number||p?.status!=="awaiting_deliver"||!Array.isArray(p?.products)||!p.products.length)
       fail(number+": отправление не ожидает отгрузки или состав не получен.");
@@ -91,7 +110,7 @@ export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown) {
   const remote=raw?.items??raw?.result?.items;
   if(!Array.isArray(remote)) fail("Ozon не вернул карточки товаров для сверки.");
   let total=0;
-  const orders:Order[]=postings.map(p=>({number:p.posting_number,items:p.products.map((i:any)=>{
+  const orders:Order[]=postings.map(p=>({number:p.posting_number,labelCode:pickingLabelCode(p.barcodes),items:p.products.map((i:any)=>{
     const article=str(i.offer_id),qty=Number(i.quantity);
     if(!Number.isSafeInteger(qty)||qty<=0||(total+=qty)>100) fail("Неверное количество или больше 100 товарных этикеток.");
     const matches=(data??[]).filter((x:any)=>x.article===article);
@@ -111,5 +130,5 @@ export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown) {
     const [page]=await pdf.copyPages(source,[0]);
     pdf.addPage(page);
   }
-  return {pdfBase64:await pdf.saveAsBase64(),productCount:total,shipmentCount:numbers.length};
+  return {pdfBase64:await pdf.saveAsBase64(),productCount:total,shipmentCount:numbers.length,missingLabelCodes:orders.filter(order=>!order.labelCode).length};
 }
