@@ -25,3 +25,9 @@ Deno.test("picking sheet code: use only unambiguous Ozon parcel barcode", () => 
     if (pickingLabelCode(input) !== expected) throw Error("incorrect picking label code");
   }
 });
+
+Deno.test("new Ozon label: scanit from posting details takes priority", () => {
+  if (pickingLabelCode(null, "ii50356357663") !== "7663") throw Error("missing Audi scanit");
+  if (pickingLabelCode({ lower_barcode: "ii50356348951" }, "II50356354793") !== "4793") throw Error("scanit must take priority");
+  if (pickingLabelCode(null, "0136730360-0441-1") !== undefined) throw Error("posting number is not a scanit");
+});
