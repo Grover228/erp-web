@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase } from "../supabase";
 import FinanceTransactionDetailsModal from "../components/FinanceTransactionDetailsModal";
 import SupplierPaymentModal from "./purchases/SupplierPaymentModal";
@@ -75,7 +75,7 @@ type TransactionUpdatePayload = {
 };
 
 type ModalType = "account" | "income" | "expense" | "category" | null;
-type FinanceTab = "operations" | "categories";
+type FinanceTab = "overview" | "operations" | "payroll" | "categories";
 type FinancePeriod = "month" | "quarter" | "year";
 
 const accountTypes = [
@@ -120,7 +120,7 @@ const emptyCategoryForm: CategoryForm = {
   type: "expense",
 };
 
-export default function FinancePage() {
+export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
   const [categories, setCategories] = useState<FinanceCategory[]>([]);
@@ -133,7 +133,7 @@ export default function FinancePage() {
   const [categoryError, setCategoryError] = useState("");
   const [categoryMessage, setCategoryMessage] = useState("");
   const [modalType, setModalType] = useState<ModalType>(null);
-  const [activeTab, setActiveTab] = useState<FinanceTab>("operations");
+  const [activeTab, setActiveTab] = useState<FinanceTab>("overview");
   const [period, setPeriod] = useState<FinancePeriod>("month");
   const [periodAnchor, setPeriodAnchor] = useState(todayDate().slice(0, 7));
   const [selectedTransaction, setSelectedTransaction] =
@@ -727,7 +727,27 @@ export default function FinancePage() {
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
-      <div style={heroCardStyle}>
+      <nav aria-label="Подразделы финансов" style={{ ...cardStyle, ...tabsStyle }}>
+        {([
+          ["overview", "Обзор"],
+          ["operations", "Операции"],
+          ...(payroll ? [["payroll", "Выплаты сотрудникам"]] : []),
+          ["categories", "Статьи"],
+        ] as [FinanceTab, string][]).map(([tab, title]) => (
+          <button key={tab} type="button" aria-pressed={activeTab === tab}
+            onClick={() => {
+              if (activeTab === "payroll" && tab !== "payroll") {
+                void loadAccounts();
+                void loadTransactions();
+              }
+              setActiveTab(tab);
+            }}
+            style={activeTab === tab ? activeTabStyle : tabStyle}>
+            {title}
+          </button>
+        ))}
+      </nav>
+      {(activeTab === "overview" || activeTab === "operations") && <div style={heroCardStyle}>
         <div style={financeToolbarStyle}>
           <div>
             <div style={{ fontSize: 26, fontWeight: 900, color: "#0f172a" }}>
@@ -762,6 +782,7 @@ export default function FinancePage() {
           </div>
         </div>
 
+        {activeTab === "overview" && <>
         <div style={balanceHeroStyle}>
           <div>
             <div style={eyebrowStyle}>Общий остаток</div>
@@ -813,10 +834,17 @@ export default function FinancePage() {
           </button>
         </div>
 
+        </>}
+        {activeTab === "operations" && <div style={periodTabsStyle}>
+          {([["month", "Месяц"], ["quarter", "Квартал"], ["year", "Год"]] as [FinancePeriod, string][]).map(([value, label]) => (
+            <button key={value} type="button" onClick={() => setPeriod(value)}
+              style={period === value ? periodTabActiveStyle : periodTabStyle}>{label}</button>
+          ))}
+        </div>}
         {error && !modalType && <ErrorBox message={error} />}
-      </div>
+      </div>}
 
-      <div style={cardStyle}>
+      {activeTab === "overview" && <div style={cardStyle}>
         <div style={sectionHeaderCompactStyle}>
           <div>
             <div style={sectionTitleLargeStyle}>Движение денег</div>
@@ -846,26 +874,9 @@ export default function FinancePage() {
           openingBalance={chartData.openingBalance}
           endingBalance={chartData.endingBalance}
         />
-      </div>
+      </div>}
 
-      <div style={cardStyle}>
-        <div style={tabsStyle}>
-          <button
-            type="button"
-            onClick={() => setActiveTab("operations")}
-            style={activeTab === "operations" ? activeTabStyle : tabStyle}
-          >
-            Операции
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("categories")}
-            style={activeTab === "categories" ? activeTabStyle : tabStyle}
-          >
-            Статьи
-          </button>
-        </div>
-      </div>
+      {activeTab === "payroll" && payroll}
 
       {activeTab === "operations" && (
         <div style={cardStyle}>

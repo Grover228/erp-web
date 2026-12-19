@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
+import DashboardFbsTasks from "./DashboardFbsTasks";
 
 type Employee = {
   id: string;
@@ -16,6 +17,8 @@ type Employee = {
 };
 
 type DashboardPageProps = {
+  view?: "production" | "payroll";
+  onOpenFbs?: () => void;
   alerts?: string[];
   alertsOpen?: boolean;
   setAlertsOpen?: React.Dispatch<React.SetStateAction<boolean>>;
@@ -325,6 +328,8 @@ function getHoursFromNow(value: string | null) {
 }
 
 export default function DashboardPage({
+  view = "production",
+  onOpenFbs,
   alerts = [],
   alertsOpen: externalAlertsOpen,
   setAlertsOpen: externalSetAlertsOpen,
@@ -334,6 +339,7 @@ export default function DashboardPage({
   employeesLoading = false,
   employeesError = "",
 }: DashboardPageProps) {
+  const isPayroll = view === "payroll";
   const [localAlertsOpen, setLocalAlertsOpen] = useState(false);
   const [localEmployeesOpen, setLocalEmployeesOpen] = useState(false);
 
@@ -377,11 +383,12 @@ export default function DashboardPage({
 
   useEffect(() => {
     void loadDashboardData();
+    if (!isPayroll) return;
     void refreshPayrollAccess();
     // Keep the Thursday switch and one-time unlock synced across open tabs.
     const refresh = window.setInterval(() => { void refreshPayrollAccess(); }, 60000);
     return () => window.clearInterval(refresh);
-  }, []);
+  }, [isPayroll]);
 
   // Re-lock the screen after the short manual override expires.
   useEffect(() => {
@@ -445,24 +452,24 @@ export default function DashboardPage({
         financeAccountsResult,
         salaryPaymentsResult,
       ] = await Promise.all([
-          supabase
+          !isPayroll ? supabase
             .from("production_orders")
             .select("id, status, quantity, created_at")
-            .order("created_at", { ascending: false }),
+            .order("created_at", { ascending: false }) : { data: [], error: null },
 
-          supabase
+          !isPayroll ? supabase
             .from("production_batches")
             .select(
               "id, batch_number, production_order_id, quantity, completed_quantity, status, current_operation_order, product_name, product_article, assigned_user_id, assigned_at, started_at, created_at"
             )
-            .order("created_at", { ascending: false }),
+            .order("created_at", { ascending: false }) : { data: [], error: null },
 
-          supabase
+          !isPayroll ? supabase
             .from("production_order_operations")
             .select(
               "id, production_order_id, operation_name, sort_order, status, completed_quantity"
             )
-            .order("sort_order", { ascending: true }),
+            .order("sort_order", { ascending: true }) : { data: [], error: null },
 
           supabase
             .from("production_operation_logs")
@@ -489,18 +496,18 @@ export default function DashboardPage({
             .eq("status", "open")
             .order("opened_at", { ascending: true }),
 
-          supabase
+          isPayroll ? supabase
             .from("finance_accounts")
             .select("id, name, type, currency, current_balance")
             .eq("is_active", true)
-            .order("created_at", { ascending: true }),
+            .order("created_at", { ascending: true }) : { data: [], error: null },
 
-          supabase
+          isPayroll ? supabase
             .from("employee_salary_payments")
             .select(
               "id, employee_id, week_start, amount, paid_at, paid_by, finance_account_id"
             )
-            .order("week_start", { ascending: false }),
+            .order("week_start", { ascending: false }) : { data: [], error: null },
         ]);
 
       if (ordersResult.error) throw ordersResult.error;
@@ -974,7 +981,7 @@ export default function DashboardPage({
       time: formatDateTime(log.finished_at),
       text: `${log.operation_name || "Операция"} · ${Number(
         log.quantity || 0
-      )} шт · ${formatMoney(log.earned_amount || 0)}`,
+      )} шт`,
     }));
   }, [logs]);
 
@@ -995,7 +1002,7 @@ export default function DashboardPage({
         </div>
       )}
 
-      {PAYOUT_TEST_DATE && (
+      {isPayroll && PAYOUT_TEST_DATE && (
         <div
           style={{
             padding: 12,
@@ -1012,7 +1019,8 @@ export default function DashboardPage({
       )}
 
 
-      <div className="production-dashboard">
+      {!isPayroll && <div className="production-dashboard">
+        {onOpenFbs && <DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}
         <Panel title="Дашборд производства" action={
           <button type="button" onClick={() => void loadDashboardData()} disabled={loading} style={secondaryButtonStyle}>
             {loading ? "Обновляю…" : "Обновить"}
@@ -1087,310 +1095,13 @@ export default function DashboardPage({
                     <div style={shiftEmployeeStatsStyle}>
                       <span>{item.operationsCount} опер.</span>
                       <span>{item.quantity} шт</span>
-                      <span>{formatMoney(item.earned)}</span>
-                    </div>
+                        </div>
                   </button>
                 ))}
               </div>
             )}
           </Panel>
         </div>
-
-        <details className="production-dashboard-details">
-          <summary>Выплаты сотрудникам</summary>
-          <div className="production-dashboard-details-body">
-            <Panel title="Сдельные и совмещённые выплаты">
-              <div style={{
-                border: "1px solid #dbeafe", background: "#f8fafc",
-                borderRadius: 12, padding: 12, marginBottom: 14,
-                display: "flex", alignItems: "center", justifyContent: "space-between",
-                gap: 12, flexWrap: "wrap"
-              }}>
-                <div style={{ color: "#334155", fontSize: 13, fontWeight: 750 }}>
-                  {payrollAccess.is_thursday
-                    ? "Четверг — день выплаты зарплаты"
-                    : payrollCanPay
-                      ? "Разовая выплата разблокирована. После одной выплаты доступ закроется."
-                      : `Выплаты закрыты до четверга (${getNextThursdayLabel()}).`}
-                  {payrollCanPay && !payrollAccess.is_thursday && payrollAccess.expires_at && (
-                    <div style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>
-                      Разблокировка действует до {new Date(payrollAccess.expires_at).toLocaleTimeString("ru-RU", {
-                        timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit"
-                      })} (МСК)
-                    </div>
-                  )}
-                </div>
-                {payrollAccess.is_admin && !payrollAccess.is_thursday && !payrollCanPay && (
-                  <button type="button" onClick={() => void unlockPayrollOnce()}
-                    disabled={payrollUnlocking || loading}
-                    style={{ ...secondaryButtonStyle, opacity: payrollUnlocking || loading ? 0.55 : 1 }}>
-                    {payrollUnlocking ? "Разблокирую…" : "Разблокировать пропущенную выплату"}
-                  </button>
-                )}
-              </div>
-              {employeesLoading && <EmptyText text="Загрузка сотрудников..." />}
-
-              {employeesError && (
-                <div
-                  style={{
-                    padding: 12,
-                    borderRadius: 12,
-                    background: "#fef2f2",
-                    border: "1px solid #fecaca",
-                    color: "#991b1b",
-                  }}
-                >
-                  Ошибка: {employeesError}
-                </div>
-              )}
-
-              {!employeesLoading &&
-                !employeesError &&
-                employeePaymentRows.length === 0 && (
-                  <EmptyText text="Сегодня пока нет закрытых операций и неоплаченных смен" />
-                )}
-
-              {employeePaymentRows.length > 0 && (
-                <div style={{ overflowX: "auto" }}>
-                  <table
-                    style={{
-                      width: "100%",
-                      borderCollapse: "collapse",
-                      minWidth: 980,
-                    }}
-                  >
-                    <thead>
-                      <tr>
-                        <TableHead text="Сотрудник" />
-                        <TableHead text="Операций сегодня" />
-                        <TableHead text="Кол-во сегодня" />
-                        <TableHead text="Заработано сегодня" />
-                        <TableHead text="Время" />
-                        <TableHead text="Смен к оплате" />
-                        <TableHead text="Кол-во к оплате" />
-                        <TableHead text="Сдельно к выплате" />
-                        <TableHead text="Действие" />
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      {employeePaymentRows.map((item) => {
-                        const payableItem: PayableEmployeeStats = {
-                          userId: item.userId,
-                          name: item.name,
-                          unpaidShiftIds: item.unpaidShiftIds,
-                          unpaidShiftsCount: item.unpaidShiftsCount,
-                          totalQuantity: item.payableQuantity,
-                          payableAmount: item.payableAmount,
-                          firstOpenedAt: item.firstOpenedAt,
-                          lastClosedAt: item.lastClosedAt,
-                        };
-
-                        return (
-                          <tr key={item.userId}>
-                            <EmployeeNameCell
-                              name={item.name}
-                              onClick={() => openEmployeeCard(item.userId)}
-                            />
-                            <TableCell text={`${item.operationsCount}`} />
-                            <TableCell text={`${item.todayQuantity} шт`} />
-                            <TableCell text={formatMoney(item.todayEarned)} strong />
-                            <TableCell text={formatTimer(item.durationSeconds)} />
-                            <TableCell text={`${item.unpaidShiftsCount}`} />
-                            <TableCell text={`${item.payableQuantity} шт`} />
-                            <TableCell text={formatMoney(item.payableAmount)} strong />
-                            {(() => {
-                              const employee = employees.find(
-                                (employeeItem) => employeeItem.id === item.userId
-                              );
-                              const dueWeeks = employee && employeeHasSalary(employee)
-                                ? getDueSalaryWeeks(employee)
-                                : [];
-                              // Include overdue piece work from all earlier unpaid shifts
-                              // through the chosen Thursday, plus the week's salary.
-                              if (employee && dueWeeks.length > 0 && item.unpaidShiftIds.length > 0) {
-                                const preview = makeSalaryPayout(employee, dueWeeks[0]);
-                                return (
-                                  <td style={tableCellStyle}>
-                                    <button
-                                      type="button"
-                                      onClick={() => openSalaryPayoutModal(employee)}
-                                      disabled={!payrollCanPay || salaryPayingEmployeeId === employee.id || loading}
-                                      style={{
-                                        border: "none",
-                                        borderRadius: 10,
-                                        padding: "8px 10px",
-                                        background: !payrollCanPay || salaryPayingEmployeeId === employee.id || loading
-                                          ? "#94a3b8" : "#16a34a",
-                                        color: "#ffffff",
-                                        fontWeight: 800,
-                                        cursor: !payrollCanPay || salaryPayingEmployeeId === employee.id || loading
-                                          ? "not-allowed" : "pointer",
-                                      }}
-                                    >
-                                      {salaryPayingEmployeeId === employee.id
-                                        ? "Провожу..."
-                                        : `Выплатить ${formatMoney(preview.totalAmount)} · неделя с ${formatPayoutDate(preview.weekStart)}`}
-                                    </button>
-                                  </td>
-                                );
-                              }
-
-                              if (item.unpaidShiftIds.length > 0) {
-                                return (
-                                  <PayableActionCell
-                                    item={payableItem}
-                                    disabled={!payrollCanPay || payingUserId === item.userId || loading}
-                                    locked={!payrollCanPay}
-                                    onPay={openEmployeePayoutModal}
-                                  />
-                                );
-                              }
-
-                              return (
-                                <td style={tableCellStyle}>
-                                  <span
-                                    style={{
-                                      display: "inline-flex",
-                                      borderRadius: 999,
-                                      padding: "8px 12px",
-                                      background: "#eff6ff",
-                                      color: "#1d4ed8",
-                                      fontWeight: 800,
-                                      whiteSpace: "nowrap",
-                                    }}
-                                  >
-                                    Нет к выплате
-                                  </span>
-                                </td>
-                              );
-                            })()}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Panel>
-
-
-            {salaryOnlyEmployees.length > 0 && (
-              <Panel title="Выплаты по окладу">
-                <div style={{ overflowX: "auto" }}>
-                  <table
-                    style={{
-                      width: "100%",
-                      borderCollapse: "collapse",
-                      minWidth: 760,
-                    }}
-                  >
-                    <thead>
-                      <tr>
-                        <TableHead text="Сотрудник" />
-                        <TableHead text="Банк" />
-                        <TableHead text="Оклад в неделю" />
-                        <TableHead text="Ближайшая выплата" />
-                        <TableHead text="Статус" />
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      {salaryOnlyEmployees.map((employee) => {
-                        const dueSalaryWeeks = getDueSalaryWeeks(employee);
-                        const currentWeekStart = getCurrentWeekStart();
-                        const salaryPaid = salaryPayments.some(
-                          (payment) => payment.employee_id === employee.id &&
-                            payment.week_start === currentWeekStart
-                        );
-                        const canPaySalary = dueSalaryWeeks.length > 0;
-                        const dateLabel = canPaySalary
-                          ? `Не выплачено с ${formatPayoutDate(shiftDateKey(dueSalaryWeeks[dueSalaryWeeks.length - 1], 3))}`
-                          : getNextThursdayLabel();
-                        return (
-                          <tr key={employee.id}>
-                            <td style={tableCellStyle}>
-                              <button
-                                type="button"
-                                onClick={() => openEmployeeCard(employee.id)}
-                                style={employeeNameButtonStyle}
-                              >
-                                {employee.full_name || "Без имени"}
-                              </button>
-                            </td>
-                            <TableCell text={formatBankName(employee.bank_name)} />
-                            <TableCell
-                              text={formatMoney(Number(employee.weekly_salary_amount || 0))}
-                              strong
-                            />
-                            <TableCell text={dateLabel} />
-                            <td style={tableCellStyle}>
-                              {salaryPaid ? (
-                                <span
-                                  style={{
-                                    display: "inline-flex",
-                                    borderRadius: 999,
-                                    padding: "8px 12px",
-                                    background: "#ecfdf5",
-                                    color: "#047857",
-                                    fontWeight: 800,
-                                    whiteSpace: "nowrap",
-                                  }}
-                                >
-                                  Выплачено
-                                </span>
-                              ) : canPaySalary ? (
-                                <button
-                                  type="button"
-                                  onClick={() => openSalaryPayoutModal(employee)}
-                                  disabled={!payrollCanPay || salaryPayingEmployeeId === employee.id || loading}
-                                  style={{
-                                    border: "none",
-                                    borderRadius: 10,
-                                    padding: "8px 12px",
-                                    background:
-                                      !payrollCanPay || salaryPayingEmployeeId === employee.id || loading
-                                        ? "#94a3b8"
-                                        : "#16a34a",
-                                    color: "#ffffff",
-                                    fontWeight: 800,
-                                    cursor:
-                                      !payrollCanPay || salaryPayingEmployeeId === employee.id || loading
-                                        ? "not-allowed"
-                                        : "pointer",
-                                    whiteSpace: "nowrap",
-                                  }}
-                                >
-                                  {salaryPayingEmployeeId === employee.id
-                                    ? "Провожу..."
-                                    : !payrollCanPay ? "Выплата заблокирована" : "Выплатить"}
-                                </button>
-                              ) : (
-                                <span
-                                  style={{
-                                    display: "inline-flex",
-                                    borderRadius: 999,
-                                    padding: "8px 12px",
-                                    background: "#fff7ed",
-                                    color: "#b45309",
-                                    fontWeight: 800,
-                                    whiteSpace: "nowrap",
-                                  }}
-                                >
-                                  Ожидает четверга
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </Panel>
-            )}
-          </div>
-        </details>
 
         <details className="production-dashboard-details">
           <summary>Последние действия <small>· {recentActions.length}</small></summary>
@@ -1405,7 +1116,308 @@ export default function DashboardPage({
               ))}
           </div>
         </details>
-      </div>
+      </div>}
+
+      {isPayroll && (
+        <div className="production-dashboard">
+          <header className="production-dashboard-panel-header">
+            <h2>Выплаты сотрудникам</h2>
+            <button type="button" onClick={() => void loadDashboardData()} disabled={loading} style={secondaryButtonStyle}>
+              {loading ? "Обновляю…" : "Обновить"}
+            </button>
+          </header>
+        <Panel title="Сдельные и совмещённые выплаты">
+          <div style={{
+            border: "1px solid #dbeafe", background: "#f8fafc",
+            borderRadius: 12, padding: 12, marginBottom: 14,
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            gap: 12, flexWrap: "wrap"
+          }}>
+            <div style={{ color: "#334155", fontSize: 13, fontWeight: 750 }}>
+              {payrollAccess.is_thursday
+                ? "Четверг — день выплаты зарплаты"
+                : payrollCanPay
+                  ? "Разовая выплата разблокирована. После одной выплаты доступ закроется."
+                  : `Выплаты закрыты до четверга (${getNextThursdayLabel()}).`}
+              {payrollCanPay && !payrollAccess.is_thursday && payrollAccess.expires_at && (
+                <div style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>
+                  Разблокировка действует до {new Date(payrollAccess.expires_at).toLocaleTimeString("ru-RU", {
+                    timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit"
+                  })} (МСК)
+                </div>
+              )}
+            </div>
+            {payrollAccess.is_admin && !payrollAccess.is_thursday && !payrollCanPay && (
+              <button type="button" onClick={() => void unlockPayrollOnce()}
+                disabled={payrollUnlocking || loading}
+                style={{ ...secondaryButtonStyle, opacity: payrollUnlocking || loading ? 0.55 : 1 }}>
+                {payrollUnlocking ? "Разблокирую…" : "Разблокировать пропущенную выплату"}
+              </button>
+            )}
+          </div>
+          {employeesLoading && <EmptyText text="Загрузка сотрудников..." />}
+
+          {employeesError && (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 12,
+                background: "#fef2f2",
+                border: "1px solid #fecaca",
+                color: "#991b1b",
+              }}
+            >
+              Ошибка: {employeesError}
+            </div>
+          )}
+
+          {!employeesLoading &&
+            !employeesError &&
+            employeePaymentRows.length === 0 && (
+              <EmptyText text="Сегодня пока нет закрытых операций и неоплаченных смен" />
+            )}
+
+          {employeePaymentRows.length > 0 && (
+            <div style={{ overflowX: "auto" }}>
+              <table
+                style={{
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  minWidth: 980,
+                }}
+              >
+                <thead>
+                  <tr>
+                    <TableHead text="Сотрудник" />
+                    <TableHead text="Операций сегодня" />
+                    <TableHead text="Кол-во сегодня" />
+                    <TableHead text="Заработано сегодня" />
+                    <TableHead text="Время" />
+                    <TableHead text="Смен к оплате" />
+                    <TableHead text="Кол-во к оплате" />
+                    <TableHead text="Сдельно к выплате" />
+                    <TableHead text="Действие" />
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {employeePaymentRows.map((item) => {
+                    const payableItem: PayableEmployeeStats = {
+                      userId: item.userId,
+                      name: item.name,
+                      unpaidShiftIds: item.unpaidShiftIds,
+                      unpaidShiftsCount: item.unpaidShiftsCount,
+                      totalQuantity: item.payableQuantity,
+                      payableAmount: item.payableAmount,
+                      firstOpenedAt: item.firstOpenedAt,
+                      lastClosedAt: item.lastClosedAt,
+                    };
+
+                    return (
+                      <tr key={item.userId}>
+                        <EmployeeNameCell
+                          name={item.name}
+                          onClick={() => openEmployeeCard(item.userId)}
+                        />
+                        <TableCell text={`${item.operationsCount}`} />
+                        <TableCell text={`${item.todayQuantity} шт`} />
+                        <TableCell text={formatMoney(item.todayEarned)} strong />
+                        <TableCell text={formatTimer(item.durationSeconds)} />
+                        <TableCell text={`${item.unpaidShiftsCount}`} />
+                        <TableCell text={`${item.payableQuantity} шт`} />
+                        <TableCell text={formatMoney(item.payableAmount)} strong />
+                        {(() => {
+                          const employee = employees.find(
+                            (employeeItem) => employeeItem.id === item.userId
+                          );
+                          const dueWeeks = employee && employeeHasSalary(employee)
+                            ? getDueSalaryWeeks(employee)
+                            : [];
+                          // Include overdue piece work from all earlier unpaid shifts
+                          // through the chosen Thursday, plus the week's salary.
+                          if (employee && dueWeeks.length > 0 && item.unpaidShiftIds.length > 0) {
+                            const preview = makeSalaryPayout(employee, dueWeeks[0]);
+                            return (
+                              <td style={tableCellStyle}>
+                                <button
+                                  type="button"
+                                  onClick={() => openSalaryPayoutModal(employee)}
+                                  disabled={!payrollCanPay || salaryPayingEmployeeId === employee.id || loading}
+                                  style={{
+                                    border: "none",
+                                    borderRadius: 10,
+                                    padding: "8px 10px",
+                                    background: !payrollCanPay || salaryPayingEmployeeId === employee.id || loading
+                                      ? "#94a3b8" : "#16a34a",
+                                    color: "#ffffff",
+                                    fontWeight: 800,
+                                    cursor: !payrollCanPay || salaryPayingEmployeeId === employee.id || loading
+                                      ? "not-allowed" : "pointer",
+                                  }}
+                                >
+                                  {salaryPayingEmployeeId === employee.id
+                                    ? "Провожу..."
+                                    : `Выплатить ${formatMoney(preview.totalAmount)} · неделя с ${formatPayoutDate(preview.weekStart)}`}
+                                </button>
+                              </td>
+                            );
+                          }
+
+                          if (item.unpaidShiftIds.length > 0) {
+                            return (
+                              <PayableActionCell
+                                item={payableItem}
+                                disabled={!payrollCanPay || payingUserId === item.userId || loading}
+                                locked={!payrollCanPay}
+                                onPay={openEmployeePayoutModal}
+                              />
+                            );
+                          }
+
+                          return (
+                            <td style={tableCellStyle}>
+                              <span
+                                style={{
+                                  display: "inline-flex",
+                                  borderRadius: 999,
+                                  padding: "8px 12px",
+                                  background: "#eff6ff",
+                                  color: "#1d4ed8",
+                                  fontWeight: 800,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                Нет к выплате
+                              </span>
+                            </td>
+                          );
+                        })()}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+
+
+        {salaryOnlyEmployees.length > 0 && (
+          <Panel title="Выплаты по окладу">
+            <div style={{ overflowX: "auto" }}>
+              <table
+                style={{
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  minWidth: 760,
+                }}
+              >
+                <thead>
+                  <tr>
+                    <TableHead text="Сотрудник" />
+                    <TableHead text="Банк" />
+                    <TableHead text="Оклад в неделю" />
+                    <TableHead text="Ближайшая выплата" />
+                    <TableHead text="Статус" />
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {salaryOnlyEmployees.map((employee) => {
+                    const dueSalaryWeeks = getDueSalaryWeeks(employee);
+                    const currentWeekStart = getCurrentWeekStart();
+                    const salaryPaid = salaryPayments.some(
+                      (payment) => payment.employee_id === employee.id &&
+                        payment.week_start === currentWeekStart
+                    );
+                    const canPaySalary = dueSalaryWeeks.length > 0;
+                    const dateLabel = canPaySalary
+                      ? `Не выплачено с ${formatPayoutDate(shiftDateKey(dueSalaryWeeks[dueSalaryWeeks.length - 1], 3))}`
+                      : getNextThursdayLabel();
+                    return (
+                      <tr key={employee.id}>
+                        <td style={tableCellStyle}>
+                          <button
+                            type="button"
+                            onClick={() => openEmployeeCard(employee.id)}
+                            style={employeeNameButtonStyle}
+                          >
+                            {employee.full_name || "Без имени"}
+                          </button>
+                        </td>
+                        <TableCell text={formatBankName(employee.bank_name)} />
+                        <TableCell
+                          text={formatMoney(Number(employee.weekly_salary_amount || 0))}
+                          strong
+                        />
+                        <TableCell text={dateLabel} />
+                        <td style={tableCellStyle}>
+                          {salaryPaid ? (
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                borderRadius: 999,
+                                padding: "8px 12px",
+                                background: "#ecfdf5",
+                                color: "#047857",
+                                fontWeight: 800,
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              Выплачено
+                            </span>
+                          ) : canPaySalary ? (
+                            <button
+                              type="button"
+                              onClick={() => openSalaryPayoutModal(employee)}
+                              disabled={!payrollCanPay || salaryPayingEmployeeId === employee.id || loading}
+                              style={{
+                                border: "none",
+                                borderRadius: 10,
+                                padding: "8px 12px",
+                                background:
+                                  !payrollCanPay || salaryPayingEmployeeId === employee.id || loading
+                                    ? "#94a3b8"
+                                    : "#16a34a",
+                                color: "#ffffff",
+                                fontWeight: 800,
+                                cursor:
+                                  !payrollCanPay || salaryPayingEmployeeId === employee.id || loading
+                                    ? "not-allowed"
+                                    : "pointer",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {salaryPayingEmployeeId === employee.id
+                                ? "Провожу..."
+                                : !payrollCanPay ? "Выплата заблокирована" : "Выплатить"}
+                            </button>
+                          ) : (
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                borderRadius: 999,
+                                padding: "8px 12px",
+                                background: "#fff7ed",
+                                color: "#b45309",
+                                fontWeight: 800,
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              Ожидает четверга
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+        )}
+        </div>
+      )}
 
       {selectedShiftEmployee && (
         <div
@@ -1452,16 +1464,8 @@ export default function DashboardPage({
                 value={`${selectedShiftEmployee.quantity} шт`}
               />
               <EmployeeInfoRow
-                label="Заработано сегодня"
-                value={formatMoney(selectedShiftEmployee.earned)}
-              />
-              <EmployeeInfoRow
                 label="Телефон"
                 value={selectedShiftEmployee.employee?.phone}
-              />
-              <EmployeeInfoRow
-                label="Банк"
-                value={formatBankName(selectedShiftEmployee.employee?.bank_name)}
               />
             </div>
           </div>

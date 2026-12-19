@@ -212,3 +212,55 @@ tr:hover td {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.production-fbs-tasks {
+  padding: 14px 16px;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #dbeafe;
+  border-radius: 16px;
+}
+
+.production-fbs-open {
+  padding: 8px 12px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  cursor: pointer;
+  font-weight: 750;
+}
+
+.production-fbs-list {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+
+.production-fbs-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, 0.38fr);
+  gap: 6px 16px;
+  padding: 8px 0;
+  border-top: 1px solid #e5edf7;
+  overflow-wrap: anywhere;
+}
+
+.production-fbs-list small {
+  display: block;
+  margin-top: 2px;
+}
+
+.production-fbs-meta,
+.production-fbs-list small {
+  color: #64748b;
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .production-fbs-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

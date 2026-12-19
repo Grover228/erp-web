@@ -508,9 +508,10 @@ function DonutExpenseChart({ rows }: { rows: FeeBreakdown[] }) {
   );
 }
 
-export default function OzonPage() {
+export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: number }) {
   const today = new Date();
   const [activeTab, setActiveTab] = useState<Tab>(initialOzonTab);
+  useEffect(() => { if (openFbsRequest > 0) setActiveTab("fbs"); }, [openFbsRequest]);
   const [bankStatement,setBankStatement]=useState<StatementPreview|null>(null);
   useEffect(()=>{const url=new URL(window.location.href);if(url.searchParams.has("ozon_tab")){url.searchParams.delete("ozon_tab");window.history.replaceState(null,"",url.toString());}},[]);
   const [from, setFrom] = useState(dateInput(new Date(today.getFullYear(), today.getMonth(), 1)));
