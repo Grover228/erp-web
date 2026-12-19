@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../supabase";
+import ProductsDirectory from "../directories/ProductsDirectory";
+import ResaleProductsDirectory from "../directories/ResaleProductsDirectory";
 import OzonProductCardImport from "./OzonProductCardImport";
 import OzonCatalogSync, { OzonDescriptionDraft, OzonSnapshot } from "./OzonCatalogSync";
 
@@ -78,8 +80,10 @@ export default function OzonCatalogPilot({ diagnostics = false }: { diagnostics?
   finally{setPhotoIssues(issues);setPhotoBusy(false);}
  }
  const active=rows.find(r=>r.key===selected);
+ const sharedProduct=!diagnostics?active?.product:undefined;
+ const sharedResale=!diagnostics&&!sharedProduct?active?.resale:undefined;
  const detailsRef=useRef<HTMLDialogElement>(null);
- const activeKey=active?.key;
+ const activeKey=sharedProduct||sharedResale?undefined:active?.key;
  useEffect(()=>{
   const dialog=detailsRef.current;
   if(activeKey&&dialog&&!dialog.open)dialog.showModal();
@@ -100,8 +104,10 @@ export default function OzonCatalogPilot({ diagnostics = false }: { diagnostics?
   {error&&<div role="alert" style={{color:"#b91c1c"}}>{error}</div>}
   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><input aria-label="Поиск товаров" placeholder="Название, артикул, штрихкод или ID" value={search} onChange={e=>setSearch(e.target.value)} style={{padding:8,border:"1px solid #cbd5e1",borderRadius:8,minWidth:220}}/><select aria-label="Статус связи" value={filter} onChange={e=>setFilter(e.target.value)}>{["Все",...Object.keys(colors)].map(s=><option key={s}>{s}</option>)}</select></div>
   <small>{busy?"Загрузка…":visible.length+" из "+rows.length+" позиций"}</small>
-  <div style={{overflowX:"auto"}}><table style={{borderCollapse:"collapse",width:"100%",fontSize:13}}><thead><tr>{["Артикул","Название",...(diagnostics?["ID Ozon","Связь"]:[]),"Карточка"].map(s=><th key={s} style={cell}>{s}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.key}><td style={cell}>{r.article||"—"}</td><td style={cell}>{r.product?.name||r.resale?.name||r.mapping?.name||"—"}</td>{diagnostics&&<><td style={cell}>{r.mapping?.ozon_product_id||"—"}</td><td style={cell}><span style={{color:colors[r.state],fontWeight:600}}>{r.state}</span></td></>}<td style={cell}><button type="button" style={button} onClick={()=>setSelected(r.key)} aria-haspopup="dialog">Открыть</button> <small>{r.card?.imported_at?"Импортирована":""}</small></td></tr>)}</tbody></table></div>
-  {active&&<dialog ref={detailsRef} aria-labelledby="ozon-catalog-detail-title" onClose={()=>setSelected("")} style={{width:"min(760px, calc(100% - 24px))",maxHeight:"85dvh",boxSizing:"border-box",overflowY:"auto",border:"1px solid #cbd5e1",borderRadius:12,padding:16,background:"#fff",color:"#0f172a"}}><section style={{display:"grid",gap:8}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"start",gap:12}}><strong id="ozon-catalog-detail-title">{active.product?.name||active.resale?.name||active.mapping?.name||active.article}</strong><button type="button" style={button} onClick={()=>detailsRef.current?.close()}>Закрыть</button></div>
+  <div style={{overflowX:"auto"}}><table style={{borderCollapse:"collapse",width:"100%",fontSize:13}}><thead><tr>{["Артикул","Название",...(diagnostics?["ID Ozon","Связь"]:[]),"Карточка"].map(s=><th key={s} style={cell}>{s}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.key}><td style={cell}>{r.article||"—"}</td><td style={cell}>{r.product?.name||r.resale?.name||r.mapping?.name||"—"}</td>{diagnostics&&<><td style={cell}>{r.mapping?.ozon_product_id||"—"}</td><td style={cell}><span style={{color:colors[r.state],fontWeight:600}}>{r.state}</span></td></>}<td style={cell}><button type="button" style={button} onClick={()=>setSelected(r.key)} aria-haspopup="dialog" aria-label={`Открыть карточку: ${r.product?.name||r.resale?.name||r.mapping?.name||r.article}`}>Открыть</button> <small>{r.card?.imported_at?"Импортирована":""}</small></td></tr>)}</tbody></table></div>
+  {sharedProduct&&<ProductsDirectory key={sharedProduct.id} standaloneId={sharedProduct.id} onStandaloneClose={()=>setSelected("")}/>}
+  {sharedResale&&<ResaleProductsDirectory key={sharedResale.id} standaloneId={sharedResale.id} onStandaloneClose={()=>setSelected("")}/>}
+  {active&&activeKey&&<dialog ref={detailsRef} aria-labelledby="ozon-catalog-detail-title" onClose={()=>setSelected("")} style={{width:"min(760px, calc(100% - 24px))",maxHeight:"85dvh",boxSizing:"border-box",overflowY:"auto",border:"1px solid #cbd5e1",borderRadius:12,padding:16,background:"#fff",color:"#0f172a"}}><section style={{display:"grid",gap:8}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"start",gap:12}}><strong id="ozon-catalog-detail-title">{active.product?.name||active.resale?.name||active.mapping?.name||active.article}</strong><button type="button" style={button} onClick={()=>detailsRef.current?.close()}>Закрыть</button></div>
    <div style={{color:colors[active.state]}}>{active.state}</div><small>Последнее обновление сопоставления Ozon: {active.mapping?.updated_at||"нет данных"}</small>
    {active.product&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:8}}>{Object.entries({"Артикул":active.product.article,"Бренд":active.product.brand,"Штрихкод":active.product.barcode,"GTIN":active.product.gtin,"ТН ВЭД":active.product.tnved,"Цвет":active.product.color_name,"Размер":active.product.size_name,"Состав":active.product.composition,"Описание":active.product.description}).map(([k,v])=><div key={k}><small style={{color:"#64748b"}}>{k}</small><div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{v||"—"}</div></div>)}</div>}
    {active.resale&&<div>Товар на перепродажу · {active.resale.article} · Штрихкод: {active.resale.barcode||"—"} · GTIN: {active.resale.gtin||"—"} · ТН ВЭД: {active.resale.tnved||"—"}</div>}
