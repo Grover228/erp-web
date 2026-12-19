@@ -10,6 +10,7 @@ import OzonFbsPublicationPreview from "./OzonFbsPublicationPreview";
 import OzonAudit from "./OzonAudit";
 import OzonApiDiagnostics from "./OzonApiDiagnostics";
 import OzonStockHistory from "./OzonStockHistory";
+import OzonStockRowDrill, { OzonStockRowButton, type OzonStockDrillSelection } from "./OzonStockRowDrill";
 import OzonWarehouseChannels from "./OzonWarehouseChannels";
 import OzonFboPackingTest from "./OzonFboPackingTest";
 import OzonFinanceControl from "./OzonFinanceControl";
@@ -525,6 +526,7 @@ export default function OzonPage() {
   const [operationCount, setOperationCount] = useState(0);
 
   const [stocks, setStocks] = useState<OzonStock[]>([]);
+  const [stockDrill, setStockDrill] = useState<OzonStockDrillSelection | null>(null);
   const [stockSummary, setStockSummary] = useState<OzonStockSummary | null>(null);
   const [stocksFetchedAt, setStocksFetchedAt] = useState("");
   const [warehouseSearch, setWarehouseSearch] = useState("");
@@ -2407,6 +2409,9 @@ export default function OzonPage() {
   }
 
   function Stocks() {
+    const open = (row: OzonStock, view: OzonStockDrillSelection["view"]) => setStockDrill({ row, view, fetchedAt: stocksFetchedAt });
+    const product = (row: OzonStock) => <OzonStockRowButton view="card" title={`Открыть карточку ERP: ${row.name}`} onClick={() => open(row, "card")}>{row.name}</OzonStockRowButton>;
+    const quantity = (row: OzonStock, label: string, value: number) => <OzonStockRowButton view="stock" title={`${label}, ${row.name}: ${value}. Показать остатки и историю`} onClick={() => open(row, "stock")}>{value}</OzonStockRowButton>;
     return (
       <>
         <section style={{ ...panelStyle, padding: 18 }}>
@@ -2522,9 +2527,9 @@ export default function OzonPage() {
                       {warehouseStocks.map((row) => (
                         <tr key={row.productId || row.article} style={{ borderTop: "1px solid #eef2f7" }}>
                           <td style={{ padding: 11, fontWeight: 850 }}>{row.article}</td>
-                          <td style={{ padding: 11 }}>{row.name}</td>
+                          <td style={{ padding: 11 }}>{product(row)}</td>
                           <td style={{ padding: 11 }}>{row.fboSku || "—"}</td>
-                          <td style={{ padding: 11, color: "#005bff", fontWeight: 850 }}>{row.fboPresent}</td>
+                          <td style={{ padding: 11, color: "#005bff", fontWeight: 850 }}>{quantity(row, "ФБО", row.fboPresent)}</td>
                           <td style={{ padding: 11 }}>{row.fboReserved}</td>
                           <td style={{ padding: 11, color: "#64748b", fontSize: 12 }}>{row.fboWarehouseIds.join(", ") || "—"}</td>
                         </tr>
@@ -2543,7 +2548,7 @@ export default function OzonPage() {
             <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 900 }}>
               <thead><tr style={{ background: "#f8fafc", color: "#475569", textAlign: "left" }}>{["Артикул", "Товар", "FBO в наличии", "FBO резерв", "FBS в наличии", "FBS резерв", "Всего"].map((title) => <th key={title} style={{ padding: 12, fontSize: 12 }}>{title}</th>)}</tr></thead>
               <tbody>
-                {!stocksLoading && visibleStocks.map((row) => <tr key={row.productId || row.article} style={{ borderTop: "1px solid #eef2f7" }}><td style={{ padding: 12, fontWeight: 800 }}>{row.article}</td><td style={{ padding: 12 }}>{row.name}</td><td style={{ padding: 12, color: "#005bff", fontWeight: 800 }}>{row.fboPresent}</td><td style={{ padding: 12 }}>{row.fboReserved}</td><td style={{ padding: 12 }}>{row.fbsPresent}</td><td style={{ padding: 12 }}>{row.fbsReserved}</td><td style={{ padding: 12, fontWeight: 800 }}>{row.totalPresent}</td></tr>)}
+                {!stocksLoading && visibleStocks.map((row) => <tr key={row.productId || row.article} style={{ borderTop: "1px solid #eef2f7" }}><td style={{ padding: 12, fontWeight: 800 }}>{row.article}</td><td style={{ padding: 12 }}>{product(row)}</td><td style={{ padding: 12, color: "#005bff", fontWeight: 800 }}>{quantity(row, "ФБО", row.fboPresent)}</td><td style={{ padding: 12 }}>{row.fboReserved}</td><td style={{ padding: 12 }}>{quantity(row, "ФБС", row.fbsPresent)}</td><td style={{ padding: 12 }}>{row.fbsReserved}</td><td style={{ padding: 12, fontWeight: 800 }}>{quantity(row, "Всего", row.totalPresent)}</td></tr>)}
                 {!stocksLoading && visibleStocks.length === 0 && <tr><td colSpan={7}><EmptyState title="Нет остатков" text="Ozon не вернул товаров с остатком." /></td></tr>}
                 {stocksLoading && <tr><td colSpan={7}><EmptyState title="Обновляю остатки" text="Загружаю актуальные данные Ozon…" /></td></tr>}
               </tbody>
@@ -3826,7 +3831,8 @@ export default function OzonPage() {
       {activeTab === "fbs-publication-preview" && <OzonFbsPublicationPreview />}
       {activeTab === "warehouse-channels" && <OzonWarehouseChannels remoteStocks={stocks} remoteFetchedAt={stocksFetchedAt} remoteError={stocksError} remoteLoading={stocksLoading} refreshRemote={() => void loadStocks()} />}
       {activeTab === "packing-test" && <OzonFboPackingTest />}
-      {activeTab === "stocks" && <Stocks />}
+      {activeTab === "stocks" && Stocks()}
+      {activeTab === "stocks" && stockDrill && <OzonStockRowDrill key={stockDrill.view + ":" + stockDrill.row.article} selection={stockDrill} close={() => setStockDrill(null)} />}
       {activeTab === "matching" && <Matching />}
       {activeTab === "promotions" && <Promotions />}
       {activeTab === "card-import" && <OzonCatalogPilot key="catalog" />}
