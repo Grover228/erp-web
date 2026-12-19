@@ -73,7 +73,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.19-179";
+const APP_BUILD = "2026.12.19-180";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -1244,13 +1244,18 @@ function App() {
       )}
 
       <main
+        className="erp-workspace"
         style={{
           padding: hasFullLayout ? (currentScreen === "scanner" ? 8 : 16) : 0,
         }}
       >
         <div
+          className="erp-workspace-frame"
           style={{
-            maxWidth: hasFullLayout ? 1200 : "none",
+            // Keep the camera screen compact; regular workspaces use the full viewport.
+            maxWidth: hasFullLayout && currentScreen === "scanner" ? 1200 : undefined,
+            width: "100%",
+            minWidth: 0,
             margin: "0 auto",
             display: "flex",
             flexDirection: "column",
@@ -1666,7 +1671,7 @@ function App() {
           )}
 
           {canViewOzon && ozonVisited && (
-            <div style={{ display: currentScreen === "ozon" ? "block" : "none" }}>
+            <div style={{ display: currentScreen === "ozon" ? "block" : "none", minWidth: 0 }}>
               <OzonPage />
             </div>
           )}
