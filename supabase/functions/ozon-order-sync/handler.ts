@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.104.0";
 import * as webpush from "jsr:@negrel/webpush@0.5.0";
 import { SCHEMES, collectOrders, pushPayload, isCronToken } from "./logic.mjs";
+import {buildFbsPicking} from "./picking.mjs";
 import {runFbsShadow} from "./fbs-shadow.mjs";
 function urlB64ToBytes(text: string): Uint8Array {
   const base64 = text.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - text.length % 4) % 4);
@@ -35,7 +36,7 @@ export async function handle(req:Request,scheduled=false){
   if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
   const body=await req.json().catch(()=>null);
-  if(!body||Object.keys(body).length!==1||!["status","dashboard_fbs","sync","stock_preview","journal_status","journal_capture","cutover_preview","worker_status","worker_preview","activation_readiness","pilot_status"].includes(body.action))return reply({error:"invalid_action"},400);
+  if(!body||Object.keys(body).length!==1||!["status","dashboard_fbs","dashboard_fbs_picking","sync","stock_preview","journal_status","journal_capture","cutover_preview","worker_status","worker_preview","activation_readiness","pilot_status"].includes(body.action))return reply({error:"invalid_action"},400);
   if(scheduled){
    const candidate=isCronToken(req.headers.get("Authorization"));
    if(!candidate)return reply({error:"authentication_required"},401);
@@ -76,6 +77,22 @@ export async function handle(req:Request,scheduled=false){
    const age=refreshedAt?Date.now()-Date.parse(refreshedAt):Infinity;
    const fresh=state.data?.status==="completed"&&Number.isFinite(age)&&age>=0&&age<=30*60_000;
    return reply({rows:open.data??[],total:open.count,refreshedAt,fresh});
+  }
+
+  if(body.action==="dashboard_fbs_picking"){
+   const [state,open]=await Promise.all([
+    states().select("status,refreshed_at").eq("seller_client_id",seller).eq("scheme","FBS").maybeSingle(),
+    orders().select("status,products",{count:"exact"})
+     .eq("seller_client_id",seller).eq("scheme","FBS").in("status",["awaiting_packaging","awaiting_deliver"])
+     .order("posting_number",{ascending:true}).limit(500),
+   ]);
+   if(state.error||open.error||open.count===null)throw Error("dashboard_fbs_picking_read_failed");
+   const refreshedAt=state.data?.refreshed_at??null;
+   const age=refreshedAt?Date.now()-Date.parse(refreshedAt):Infinity;
+   const fresh=state.data?.status==="completed"&&Number.isFinite(age)&&age>=0&&age<=30*60_000;
+   const rows=open.data??[];
+   const complete=open.count===rows.length;
+   return reply({groups:complete?buildFbsPicking(rows):null,refreshedAt,fresh,complete});
   }
 
   if(body.action==="pilot_status"){

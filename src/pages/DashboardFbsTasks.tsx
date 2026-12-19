@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
+import DashboardFbsPicking from "./DashboardFbsPicking";
 import { openFbsLabelPreview } from "./ozonFbsLabelPreview";
 
 type Posting = { postingNumber: string; status: string; substatus: string; shipmentDate: string; products: { name: string; offerId: string; quantity: number }[] };
@@ -69,6 +70,7 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
       {fetched ? `Проверено: ${format(fetched)} МСК · ` : ""}
       {stale ? "Данные могут быть устаревшими. Проверьте заказы перед отгрузкой." : "По последней синхронизации Ozon"}
     </p>}
+    <DashboardFbsPicking refreshed={refreshed} />
     {!state.loading && !state.failed && state.data?.fresh && !rows.length && <p>Нет заказов к сборке и передаче.</p>}
     {eligible.length > 0 && <div className="production-fbs-print">
       <button type="button" className="production-fbs-open" disabled={!canPrint || numbers.length === 0} onClick={() => void printLabels()}>
