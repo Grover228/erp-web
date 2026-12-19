@@ -19,7 +19,10 @@ const str = (v:unknown)=>String(v??"").trim();
 function fail(message:string):never { throw new Error(message); }
 
 // The picking sheet displays the last four digits of the iI parcel barcode.
-export function pickingLabelCode(barcodes: {upper_barcode?:unknown;lower_barcode?:unknown} | null | undefined): string | undefined {
+export function pickingLabelCode(barcodes: {upper_barcode?:unknown;lower_barcode?:unknown} | null | undefined, scanit?:unknown): string | undefined {
+  // Seller API publishes the new ii label as result.scanit, separately from legacy barcodes.
+  const current = str(scanit);
+  if (/^ii\d{4,}$/i.test(current)) return current.slice(-4);
   const candidates = new Set([barcodes?.upper_barcode,barcodes?.lower_barcode]
     .map(str).filter(value=>/^ii\d{4,}$/i.test(value)).map(value=>value.toLowerCase()));
   return candidates.size===1 ? [...candidates][0].slice(-4) : undefined;
@@ -110,7 +113,7 @@ export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown) {
   const remote=raw?.items??raw?.result?.items;
   if(!Array.isArray(remote)) fail("Ozon не вернул карточки товаров для сверки.");
   let total=0;
-  const orders:Order[]=postings.map(p=>({number:p.posting_number,labelCode:pickingLabelCode(p.barcodes),items:p.products.map((i:any)=>{
+  const orders:Order[]=postings.map(p=>({number:p.posting_number,labelCode:pickingLabelCode(p.barcodes,p.scanit),items:p.products.map((i:any)=>{
     const article=str(i.offer_id),qty=Number(i.quantity);
     if(!Number.isSafeInteger(qty)||qty<=0||(total+=qty)>100) fail("Неверное количество или больше 100 товарных этикеток.");
     const matches=(data??[]).filter((x:any)=>x.article===article);
