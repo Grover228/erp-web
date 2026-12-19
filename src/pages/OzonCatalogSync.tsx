@@ -1,3 +1,4 @@
+import OzonGalleryEditor from "./OzonGalleryEditor";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import "./product-card-preview.css";
@@ -147,6 +148,7 @@ export function LinkedOzonCard({id,article,kind,description,stock}:CardTarget){
  const key=JSON.stringify([kind,id,article]);
  const [state,setState]=useState<LinkedState>({key:"",loading:true});
  const [revision,setRevision]=useState(0);
+ const [liveGallery,setLiveGallery]=useState<{key:string;images:string[]}>();
  const stockKey=kind+":"+id;
  const [localStock,setLocalStock]=useState<{key:string;stock?:ProductCardStock;error?:boolean}>();
  useEffect(()=>{
@@ -196,9 +198,10 @@ export function LinkedOzonCard({id,article,kind,description,stock}:CardTarget){
  },[id,article,kind,key,revision]);
  const current=state.key===key?state:{key,loading:Boolean(article)};
  return <section className="erp-product-linked">
-  <ProductOverview key={key+current.importedAt} snapshot={current.snapshot} description={description} stock={cardStock} stockNotice={stockNotice}/>
+  <ProductOverview key={key+current.importedAt} snapshot={liveGallery?.key===key?{...current.snapshot,images:liveGallery.images}:current.snapshot} description={description} stock={cardStock} stockNotice={stockNotice}/>
   {article&&current.loading&&<small role="status" className="erp-product-muted">Загружаю фото и описание Ozon…</small>}
   {article&&current.error&&<div role="alert" className="erp-product-muted">Данные Ozon: {current.error} <button type="button" style={button} onClick={()=>setRevision(v=>v+1)}>Повторить</button></div>}
+  {article&&<OzonGalleryEditor key={key} offer={article} localId={id} kind={kind} onGallery={images=>setLiveGallery({key,images})}/>}
   {article&&current.snapshot&&<details className="erp-product-disclosure">
    <summary>Данные Ozon</summary>
    <small className="erp-product-muted">Карточка Ozon импортирована · {new Date(current.importedAt!).toLocaleString("ru-RU")}</small>
