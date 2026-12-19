@@ -21,6 +21,13 @@ Deno.serve(async(req:Request)=>{
       if(!res.ok)throw Error("Ozon "+path+": HTTP "+res.status+" "+String(data?.message||"").slice(0,300));
       return data;
     };
+    const recordLink=async(task:unknown,offer:string,barcode:string,productId:string)=>{
+      const serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+      if(!serviceKey||!Number.isSafeInteger(Number(task))||Number(task)<=0)return false;
+      const admin=createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
+      const result=await admin.from("ozon_import_links").upsert({seller:clientId,task_id:task,offer_id:offer,barcode,product_id:productId},{onConflict:"seller,task_id,offer_id",ignoreDuplicates:true});
+      return !result.error;
+    };
     const getCategories=async()=>categories((await api("/v1/description-category/tree",{language:"DEFAULT"})).result);
     if(body.action==="sal5_preview"||body.action==="sal5_submit"){
       const offer="sal-005", source="sal-001";
@@ -74,7 +81,8 @@ Deno.serve(async(req:Request)=>{
       const result=await api("/v3/product/import",{items:[item]});
       const task_id=result?.result?.task_id;
       if(!task_id)return reply({error:"Ozon не подтвердил номер задания. Не повторяйте отправку, пока не проверите список товаров"},502);
-      return reply({task_id,offer_id:offer,needsSourceGrouping:!oldModel,stock_changed:false});
+      const link_queued=await recordLink(task_id,offer,barcode,local.id);
+      return reply({task_id,offer_id:offer,needsSourceGrouping:!oldModel,stock_changed:false,link_queued});
     }
     if(body.action==="categories"){
       const rows=await getCategories();
@@ -126,6 +134,9 @@ Deno.serve(async(req:Request)=>{
     if(!Array.isArray(existing?.result?.items))throw Error("Нельзя проверить уникальность артикула");
     if(existing.result.items.length)return reply({error:"Артикул уже существует; повторное создание остановлено"},409);
     const result=await api("/v3/product/import",{items:[item]});
-    return reply({task_id:result?.result?.task_id??null,result,stock_changed:false});
+    const task_id=result?.result?.task_id??null;
+    const {data:local,error:localError}=await db.from("products").select("id,barcode").eq("article",draft.offer_id).eq("is_active",true).maybeSingle();
+    const link_queued=task_id&&!localError&&local?.barcode&&local.barcode===item.barcode ? await recordLink(task_id,draft.offer_id,local.barcode,local.id) : false;
+    return reply({task_id,result,stock_changed:false,link_queued});
   }catch(e){return reply({error:e instanceof Error?e.message:"Ошибка Ozon"},502);}
 });

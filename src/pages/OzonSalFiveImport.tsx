@@ -40,7 +40,7 @@ export default function OzonSalFiveImport({productId}: {productId:string}) {
       const data=await invoke({action:"sal5_submit",productId,cover:preview.item.primary_image,confirm:"sal-005",fingerprint:preview.fingerprint});
       if(!data?.task_id)throw Error("Задание не подтверждено. Сначала проверьте список товаров Ozon.");
       setTask(data.task_id);
-      setStatus("Ozon принял задание: "+data.task_id);
+      setStatus("Ozon принял задание: "+data.task_id+(data.link_queued ? ". Привязка поставлена в очередь." : ". Автопривязка не поставлена в очередь; не отправляйте товар повторно."));
     });
   }
   return <details className="erp-product-disclosure">
