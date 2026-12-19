@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
+import QRCode from "qrcode";
 import { showChzLabelGroups, type ChzLabelGroup, type LabelProductData } from "./production/chzLabelPrint";
 
 type Batch = {
   id: string; batch_number: string; quantity: number | string; product_name: string | null; product_article: string | null;
-  chz_gtin: string | null; chz_codes_allocated: number | null;
-  production_orders: { order_number: string; products: { gtin: string | null } | null } | null;
+  chz_gtin: string | null; chz_codes_allocated: number | null; color_name: string | null;
+  qr_payload: Record<string, unknown> | null;
+  production_orders: { id: string; order_number: string; products: { gtin: string | null; name: string | null; article: string | null } | null } | null;
 };
 type Code = {
   code?: string; gtin?: string; printed_at?: string | null; brand?: string; label_name?: string;
@@ -34,7 +36,7 @@ export default function DashboardBatchLabels() {
       const pageSize = 200, found: Batch[] = [];
       for (let offset = 0; ; offset += pageSize) {
         const { data, error } = await supabase.from("production_batches")
-          .select("id,batch_number,quantity,product_name,product_article,chz_gtin,chz_codes_allocated,production_orders!inner(order_number,products(gtin))")
+          .select("id,batch_number,quantity,product_name,product_article,chz_gtin,chz_codes_allocated,qr_payload,color_name,production_orders!inner(id,order_number,products(gtin,name,article))")
           .is("chz_labels_printed_at", null).not("status", "in", "(cancelled,archived)")
           .not("production_orders.status", "in", "(done,cancelled,archived)")
           .order("created_at", { ascending: false }).order("id", { ascending: true })
@@ -100,17 +102,29 @@ export default function DashboardBatchLabels() {
           if (across.has(value)) throw new Error("В выбранных пачках повторяется код. Печать остановлена.");
           across.add(value);
         }
-        groups.push({ codes: values, product, batchNumber: batch.batch_number });
+        const order = batch.production_orders;
+        if (!order) throw new Error(`${batch.batch_number}: не найден производственный заказ.`);
+        const payload = batch.qr_payload || {
+          batch_number: batch.batch_number,
+          order_number: order.order_number || order.id.slice(0, 8),
+          product_name: batch.product_name || order.products?.name || "Без названия",
+          product_article: batch.product_article || order.products?.article || null,
+          color_name: batch.color_name || null,
+          quantity: Number(batch.quantity),
+        };
+        if (payload.batch_number !== batch.batch_number) throw new Error(`${batch.batch_number}: QR не совпадает с пачкой.`);
+        const batchQr = await QRCode.toDataURL(JSON.stringify(payload), { width: 600, margin: 2 });
+        groups.push({ codes: values, product, batchNumber: batch.batch_number, batchQr });
       }
       const count = showChzLabelGroups(popup, groups);
       setPrepared(chosen.map(row => row.id));
-      setNotice(`Предпросмотр: ${chosen.length} пачек, ${count} этикеток. После печати подтверди только те пачки, которые вышли полностью.`);
+      setNotice(`Предпросмотр: ${chosen.length} пачек, ${count} этикеток ЧЗ и ${chosen.length} QR пачек. После печати подтверди только те пачки, которые вышли полностью.`);
     } catch (cause) { if (!popup.closed) popup.close(); setActionError(errorText(cause)); }
     finally { setBusy(false); }
   }
 
   async function confirm(batches: Batch[], source: "preview" | "historical") {
-    if (busy || !batches.length || !window.confirm(`Подтвердить, что полностью напечатаны этикетки: ${batches.map(b => b.batch_number).join(", ")}?`)) return;
+    if (busy || !batches.length || !window.confirm(`Подтвердить, что полностью напечатаны QR пачек и этикетки ЧЗ: ${batches.map(b => b.batch_number).join(", ")}?`)) return;
     setBusy(true);
     setNotice("");
     setActionError("");
@@ -145,7 +159,7 @@ export default function DashboardBatchLabels() {
       <p className="production-fbs-meta">Пачек: {rows.length}. Если этикетки уже напечатаны, можно подтвердить без повторной печати.</p>
       <div className="production-fbs-print">
         <button type="button" className="production-fbs-open" disabled={busy || !!loadError || !chosen.length} onClick={() => void preview()}>
-          {busy ? "Обрабатываю…" : `Предпросмотр 58×40${total ? ` · ${total} шт.` : ""}`}
+          {busy ? "Обрабатываю…" : `Предпросмотр 58×40${total ? ` · ${chosen.length} QR + ${total} ЧЗ` : ""}`}
         </button>
         {preparedRows.length > 1 && <button type="button" className="production-fbs-open" disabled={busy} onClick={() => void confirm(preparedRows, "preview")}>Подтвердить все пачки из предпросмотра</button>}
       </div>

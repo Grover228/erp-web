@@ -72,7 +72,12 @@ const careHtml = [
   ].join("");
 
 
-export type ChzLabelGroup = { codes: string[]; product: LabelProductData; batchNumber: string };
+export type ChzLabelGroup = {
+  codes: string[];
+  product: LabelProductData;
+  batchNumber: string;
+  batchQr?: string;
+};
 
 export function printUnifiedChzLabels(codes: string[], product: LabelProductData | null, orderNumber: string): number {
   if (!product) throw new Error("Данные товара для этикетки ещё не загружены.");
@@ -85,7 +90,7 @@ export function printUnifiedChzLabels(codes: string[], product: LabelProductData
 export function showChzLabelGroups(popup: Window, groups: ChzLabelGroup[], autoPrint = false): number {
   if (popup.closed) throw new Error("Окно предпросмотра закрыто.");
   if (!groups.length) throw new Error("Нет пачек для печати.");
-  const labels = groups.flatMap(({ codes: receivedSuzCodes, product: labelProductData, batchNumber }) => {
+  const labels = groups.flatMap(({ codes: receivedSuzCodes, product: labelProductData, batchNumber, batchQr }) => {
     if (!receivedSuzCodes.length) throw new Error("Нет кодов ЧЗ для печати.");
     // Never silently print a different layout when a product card is incomplete.
     const requiredFields: Array<[string, string]> = [
@@ -105,8 +110,8 @@ export function showChzLabelGroups(popup: Window, groups: ChzLabelGroup[], autoP
         ? renderBarcodeDataUrl(labelProductData.barcode)
         : "";
 
-      return receivedSuzCodes.map((code) => ({
-        labelProductData, barcodeImage, batchNumber,
+      return receivedSuzCodes.map((code, index) => ({
+        labelProductData, barcodeImage, batchNumber, batchQr: index === 0 ? batchQr : undefined, quantity: receivedSuzCodes.length,
         dm: renderDataMatrixDataUrl(code),
         human: humanChzLines(code),
       }));
@@ -140,6 +145,10 @@ export function showChzLabelGroups(popup: Window, groups: ChzLabelGroup[], autoP
     padding: 1.4mm;
   }
   .label:last-child { page-break-after: auto; }
+  .batch-qr { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3mm; padding: 1mm; }
+  .batch-qr img { width: 25mm; height: 25mm; object-fit: contain; image-rendering: pixelated; }
+  .batch-qr strong { font-size: 9pt; line-height: 1.02; }
+  .batch-qr small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 6.8pt; }
   .left {
     display: flex;
     flex-direction: column;
@@ -179,8 +188,14 @@ export function showChzLabelGroups(popup: Window, groups: ChzLabelGroup[], autoP
 </style>
 </head>
 <body>
-${autoPrint ? "" : `<div class="preview-toolbar">Предпросмотр: ${groups.length} пачек, ${labels.length} этикеток 58×40. <button type="button" onclick="window.print()">Печать</button><p>${groups.map(g => esc(g.batchNumber) + " · " + g.codes.length + " шт.").join(" · ")}</p></div>`}
-${labels.map(({ dm, human, labelProductData, barcodeImage }) => `
+${autoPrint ? "" : `<div class="preview-toolbar">Предпросмотр: ${groups.length} пачек, ${groups.filter(g => g.batchQr).length} QR пачек и ${labels.length} этикеток ЧЗ 58×40. <button type="button" onclick="window.print()">Печать</button><p>${groups.map(g => esc(g.batchNumber) + " · " + g.codes.length + " шт.").join(" · ")}</p></div>`}
+${labels.map(({ dm, human, labelProductData, barcodeImage, batchNumber, batchQr, quantity }) => `
+  ${batchQr ? `<section class="label batch-qr">
+    <strong>Пачка ${esc(batchNumber)}</strong>
+    <img src="${esc(batchQr)}" alt="QR пачки ${esc(batchNumber)}">
+    <small>${esc(labelProductData.productName)} · ${esc(labelProductData.size)}</small>
+    <small>${quantity} шт.</small>
+  </section>` : ""}
   <section class="label">
     <div class="left">
       <img class="dm" src="${dm}" alt="DataMatrix">
