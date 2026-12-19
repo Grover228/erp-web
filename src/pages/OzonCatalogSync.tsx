@@ -116,7 +116,7 @@ function ProductStockSummary({stock}:{stock:ProductCardStock}){
  </section>;
 }
 
-function ProductOverview({snapshot,description,stock}:{snapshot?:Record<string,unknown>;description?:string|null;stock?:ProductCardStock}){
+function ProductOverview({snapshot,description,stock,stockNotice}:{snapshot?:Record<string,unknown>;description?:string|null;stock?:ProductCardStock;stockNotice?:string}){
  const [image,setImage]=useState(0);
  const images=Array.isArray(snapshot?.images)?snapshot.images.filter(validImage):[];
  const selected=images[image]||images[0];
@@ -132,7 +132,7 @@ function ProductOverview({snapshot,description,stock}:{snapshot?:Record<string,u
     {images.length>1&&<div className="erp-product-thumbs" aria-label="Галерея товара">{images.map((url,i)=><button type="button" key={url} aria-label={"Фото "+(i+1)} aria-pressed={url===selected} onClick={()=>setImage(i)}><img src={url} alt="" loading="lazy" referrerPolicy="no-referrer"/></button>)}</div>}
    </div>}
    <div className="erp-product-summary">
-   {stock&&<ProductStockSummary stock={stock}/>}
+   {stock ? <ProductStockSummary stock={stock}/> : stockNotice && <section className="erp-product-stock" aria-label="Остатки ERP"><header><strong>Остатки ERP</strong></header><small role="status">{stockNotice}</small></section>}
    <section className="erp-product-description" aria-label="Описание">
      <div className="erp-product-description-label"><strong>Описание</strong>{text&&<small>{local?"ERP":"Из Ozon"}</small>}</div>
      <div className="erp-product-copy">{(expanded?text:summary)||"Описание пока не добавлено."}</div>
@@ -147,6 +147,32 @@ export function LinkedOzonCard({id,article,kind,description,stock}:CardTarget){
  const key=JSON.stringify([kind,id,article]);
  const [state,setState]=useState<LinkedState>({key:"",loading:true});
  const [revision,setRevision]=useState(0);
+ const stockKey=kind+":"+id;
+ const [localStock,setLocalStock]=useState<{key:string;stock?:ProductCardStock;error?:boolean}>();
+ useEffect(()=>{
+  if(stock)return;
+  let cancelled=false;
+  async function loadStock(){
+   try{
+    const {data,error}=await supabase.from("stock_available")
+     .select("quantity_on_hand,quantity_reserved,quantity_available")
+     .eq("item_type",kind==="product"?"product":"resale_product")
+     .eq(kind==="product"?"product_id":"item_id",id).maybeSingle();
+    if(error)throw error;
+    if(!cancelled)setLocalStock({key:stockKey,stock:{
+     scope:"Все склады ERP",
+     onHand:Number(data?.quantity_on_hand??0),
+     reserved:Number(data?.quantity_reserved??0),
+     available:Number(data?.quantity_available??0),
+    }});
+   }catch{if(!cancelled)setLocalStock({key:stockKey,error:true});}
+  }
+  void loadStock();
+  return ()=>{cancelled=true};
+ },[id,kind,stock,stockKey]);
+ const cardStock=stock??(localStock?.key===stockKey?localStock.stock:undefined);
+ const stockNotice=localStock?.key===stockKey&&localStock.error?"Не удалось загрузить остатки ERP.":"Загружаю остатки ERP…";
+
  useEffect(()=>{
   let cancelled=false;
   if(!article)return;
@@ -170,7 +196,7 @@ export function LinkedOzonCard({id,article,kind,description,stock}:CardTarget){
  },[id,article,kind,key,revision]);
  const current=state.key===key?state:{key,loading:Boolean(article)};
  return <section className="erp-product-linked">
-  <ProductOverview key={key+current.importedAt} snapshot={current.snapshot} description={description} stock={stock}/>
+  <ProductOverview key={key+current.importedAt} snapshot={current.snapshot} description={description} stock={cardStock} stockNotice={stockNotice}/>
   {article&&current.loading&&<small role="status" className="erp-product-muted">Загружаю фото и описание Ozon…</small>}
   {article&&current.error&&<div role="alert" className="erp-product-muted">Данные Ozon: {current.error} <button type="button" style={button} onClick={()=>setRevision(v=>v+1)}>Повторить</button></div>}
   {article&&current.snapshot&&<details className="erp-product-disclosure">
