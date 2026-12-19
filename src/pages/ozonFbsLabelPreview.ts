@@ -29,7 +29,9 @@ export async function openFbsLabelPreview(numbers: string[]): Promise<string> {
         URL.revokeObjectURL(url);
       }
     }, 2000);
-    return `Подготовлено: ${data.productCount} товарных этикеток и ${data.shipmentCount} QR Ozon. Печатайте в масштабе 100%.`;
+    const missing = Number(data.missingLabelCodes || 0);
+    const warning = missing > 0 ? ` Ozon не передал короткий номер: ${missing} из ${data.shipmentCount}. На этих этикетках сверяйте полный номер отправления.` : "";
+    return `Подготовлено: ${data.productCount} товарных этикеток и ${data.shipmentCount} QR Ozon. Печатайте в масштабе 100%.${warning}`;
   } catch (cause) {
     if (!popup.closed) popup.close();
     throw cause;
