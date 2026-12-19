@@ -296,7 +296,7 @@ export default function TransfersPage() {
               return <button key={route.label} type="button" disabled={saving || loading || !from || !to} onClick={() => { if (!from || !to) return; setFromWarehouseId(from.id); setToWarehouseId(to.id); setDrafts({}); setSearch(""); setMessage(""); setError(""); }} style={{ ...inputStyle, background: selected ? "#eff6ff" : "#fff", color: selected ? "#005bff" : "#334155", fontWeight: 750, cursor: !from || !to ? "not-allowed" : "pointer", opacity: !from || !to ? .5 : 1 }}>{route.label}</button>;
             })}
           </div>
-          <small style={{ color: "#64748b" }}>Перемещение не публикует остатки на Ozon. До закрытия старой схемы не переносите реальные остатки без сверки. FBO — только по подтверждённой приёмке; товар в пути учитываем отдельно при переходе.</small>
+          <small style={{ color: "#64748b" }}>Перемещение не меняет остатки Ozon сразу. Для ФБС новые движения отправляются отдельно после сверки, если синхронизация включена. FBO — только по подтверждённой приёмке; товар в пути учитываем отдельно при переходе.</small>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,220px),1fr))", gap: 12 }}>
           <label style={fieldStyle}>
