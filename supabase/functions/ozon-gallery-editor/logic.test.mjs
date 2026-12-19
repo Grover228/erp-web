@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {agrees,confirmed,currentGallery,erpPhoto,makePlan,trustedPhoto,verifyLink} from './logic.mjs';
+const origin="https://example.supabase.co";
+const id="f7499793-c7ae-47d0-aa3d-94569f7f92ee";
+const cover="https://ir.ozone.ru/cover.jpg",second="https://ir.ozone.ru/second.jpg",third="https://ir.ozone.ru/new.jpg";
+const file=origin+"/storage/v1/object/public/product-images/ozon/"+id+".jpg";
+const g=currentGallery({primary_image:[cover],images:[cover,second]},origin);
+test("cover and existing order preserved; mixed URL formats",()=>{
+ assert.deepEqual(g,{before:[cover,second],color:""});
+ assert.deepEqual(makePlan(g,[file],origin).after,[cover,second,file]);
+ assert.deepEqual(currentGallery({primary_image:"",images:[]},origin).before,[]);
+ assert.throws(()=>currentGallery({primary_image:[cover],images:[second,second]},origin));
+});
+test("foreign files, duplicate entries, and over-limit galleries are blocked",()=>{
+ assert.equal(trustedPhoto("https://not-ozone.ru/cover.jpg",origin),false);
+ assert.equal(erpPhoto(file+"?x=1",origin),false);
+ assert.throws(()=>makePlan(g,[third],origin));
+ assert.throws(()=>makePlan(g,[file,file],origin));
+ assert.throws(()=>makePlan({before:Array.from({length:30},(_,n)=>""+n),color:""},[file],origin));
+});
+test("changed before or color stops write; accepted readback preserves prefix",()=>{
+ const plan=makePlan(g,[file],origin);
+ assert.equal(agrees(plan,{before:[second,cover],color:""}),false);
+ assert.equal(agrees(plan,{...g,color:third}),false);
+ assert.equal(confirmed(plan,g,origin,true),false);
+ assert.equal(confirmed(plan,{...g,before:[second,cover,third]},origin,true),false);
+ assert.equal(confirmed(plan,{...g,before:[cover,second,third]},origin,false),false);
+ assert.equal(confirmed(plan,{...g,before:[cover,second,third]},origin,true),true);
+ assert.equal(confirmed(plan,{...g,before:[cover,second,file]},origin,false),true);
+});
+test("autolink, resale mirror, and attempts at mismatched card IDs",()=>{
+ const local={id,article:"sal-005"}, map={offer_id:"sal-005",ozon_product_id:5,product_id:id}, remote={offer_id:"sal-005",id:5};
+ assert.equal(verifyLink("sal-005",id,"product",local,map,null,remote),5);
+ assert.throws(()=>verifyLink("sal-005",id,"product",local,{...map,product_id:"other"},null,remote));
+ assert.throws(()=>verifyLink("sal-005",id,"product",local,map,null,{...remote,id:6}));
+ const mirror={imported_at:"date",ozon_product_id:5,product_id:null,remote_snapshot:{local_id:id,local_kind:"resale",info:{offer_id:"sal-005"}}};
+ assert.equal(verifyLink("sal-005",id,"resale",local,{...map,product_id:null},mirror,remote),5);
+ assert.throws(()=>verifyLink("sal-005",id,"resale",local,map,mirror,remote));
+});

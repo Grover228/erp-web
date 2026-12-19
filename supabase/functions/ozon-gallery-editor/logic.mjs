@@ -1,0 +1,57 @@
+export const maxPhotos=30;
+const uuid="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+export const localIdOk=value=>typeof value==="string"&&new RegExp("^"+uuid+"$","i").test(value);
+export const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const urls=value=>typeof value==="string"?(value?[value]:[]):value;
+export function trustedPhoto(value,origin){
+  if(typeof value!=="string"||value.length>2000||/[\\\s]/.test(value))return false;
+  try{
+    const u=new URL(value);
+    if(u.protocol!=="https:"||u.username||u.password||u.port||u.hash)return false;
+    return /^(?:[a-z0-9-]+\.)*(?:ozon\.ru|ozone\.ru|ozonusercontent\.com|ozoncdn\.com)$/i.test(u.hostname)||erpPhoto(value,origin);
+  }catch{return false}
+}
+export function erpPhoto(value,origin){
+  if(typeof value!=="string"||value.length>2000||/[\\\s]/.test(value))return false;
+  try{
+    const u=new URL(value);
+    return u.protocol==="https:"&&u.origin===origin&&!u.username&&!u.password&&!u.search&&!u.hash&&
+      new RegExp("^/storage/v1/object/public/product-images/ozon/"+uuid+"\\.(jpg|png)$","i").test(u.pathname);
+  }catch{return false}
+}
+export function currentGallery(remote,origin){
+  const cover=urls(remote?.primary_image), photos=remote?.images, color=urls(remote?.color_image??[]);
+  if(!Array.isArray(cover)||cover.length>1||!Array.isArray(photos)||!Array.isArray(color)||color.length>1||
+    [...cover,...photos,...color].some(u=>!trustedPhoto(u,origin)))throw Error("Ozon не вернул полную галерею");
+  const before=cover.length?[cover[0],...photos.filter(u=>u!==cover[0])]:[...photos];
+  if(new Set(before).size!==before.length||before.length>maxPhotos)throw Error("Нельзя подтвердить порядок текущих фото");
+  return {before,color:color[0]??""};
+}
+export function makePlan(gallery,added,origin){
+  if(!Array.isArray(added)||!added.length||added.some(u=>!erpPhoto(u,origin))||
+    gallery.before.length+added.length>maxPhotos||new Set([...gallery.before,...added]).size!==gallery.before.length+added.length)
+    throw Error("Нужны уникальные фото из ERP, не более 30 фото вместе с текущими");
+  return {before:gallery.before,after:[...gallery.before,...added],color:gallery.color};
+}
+export function agrees(plan,gallery){
+  return same(plan.before,gallery.before)&&plan.color===gallery.color;
+}
+export function confirmed(plan,gallery,origin,allowRehost){
+  if(gallery.color!==plan.color||gallery.before.length!==plan.after.length||
+     !plan.before.every((u,i)=>gallery.before[i]===u))return false;
+  const additions=gallery.before.slice(plan.before.length);
+  const requested=plan.after.slice(plan.before.length);
+  return additions.every((u,i)=>u===requested[i]||(allowRehost&&trustedPhoto(u,origin)&&!erpPhoto(u,origin)&&!plan.before.includes(u)));
+}
+export function verifyLink(offer,localId,kind,local,mapping,snapshot,remote){
+  const pid=Number(mapping?.ozon_product_id);
+  const saved=snapshot?.remote_snapshot;
+  const direct=kind==="product"&&String(mapping?.product_id??"")===localId;
+  const mirrored=snapshot?.imported_at&&String(snapshot.ozon_product_id)===String(pid)&&saved?.local_id===localId&&
+    saved?.local_kind===kind&&saved?.info?.offer_id===offer&&
+    (kind==="product"?snapshot.product_id===localId:snapshot.product_id==null)&&!mapping?.product_id;
+  if(local?.id!==localId||local?.article!==offer||!Number.isSafeInteger(pid)||pid<1||
+     mapping?.offer_id!==offer||remote?.offer_id!==offer||Number(remote?.id)!==pid||(!direct&&!mirrored))
+     throw Error("Связь артикула ERP с товаром Ozon не подтверждена");
+  return pid;
+}
