@@ -16,6 +16,12 @@ type FinanceAccount = {
   updated_at: string;
 };
 
+const BANK_HISTORY_PAGE_SIZE = 100;
+function asDateOnly(date: Date) {
+  return [date.getFullYear(), String(date.getMonth()+1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+}
+type BankHistory = { queryKey: string; rows: FinanceTransaction[]; hasNext: boolean; error?: string };
+
 type FinanceCategory = {
   id: string;
   name: string;
@@ -135,6 +141,10 @@ export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
   const [modalType, setModalType] = useState<ModalType>(null);
   const [activeTab, setActiveTab] = useState<FinanceTab>("overview");
   const [period, setPeriod] = useState<FinancePeriod>("month");
+  const [operationsScope, setOperationsScope] = useState<"ozon" | "journal">("ozon");
+  const [bankHistoryPage, setBankHistoryPage] = useState(0);
+  const [bankHistoryRevision, refreshBankHistory] = useState(0);
+  const [bankHistory, setBankHistory] = useState<BankHistory | null>(null);
   const [periodAnchor, setPeriodAnchor] = useState(todayDate().slice(0, 7));
   const [selectedTransaction, setSelectedTransaction] =
     useState<FinanceTransaction | null>(null);
@@ -234,6 +244,7 @@ export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
       if (error) throw error;
 
       setTransactions((data as FinanceTransaction[]) || []);
+      refreshBankHistory((value) => value + 1);
     } catch (error) {
       console.error("Ошибка загрузки операций", error);
     }
@@ -638,6 +649,37 @@ export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
     return { start, end };
   }, [period, periodAnchor]);
 
+  const ozonAccounts = accounts.filter((account) => account.name.trim() === "Озон");
+  const ozonBusinessAccount = ozonAccounts.length === 1 ? ozonAccounts[0] : undefined;
+  const ozonBusinessAccountId = ozonBusinessAccount?.id;
+  const bankHistoryFrom = asDateOnly(periodRange.start);
+  const bankHistoryUntil = asDateOnly(periodRange.end);
+  const bankHistoryKey = [ozonBusinessAccountId, bankHistoryFrom, bankHistoryUntil, bankHistoryPage, bankHistoryRevision].join(":");
+  useEffect(() => {
+    if (activeTab !== "operations" || operationsScope !== "ozon" || !ozonBusinessAccountId) return;
+    let active = true;
+    const start = bankHistoryPage * BANK_HISTORY_PAGE_SIZE;
+    const publishError = () => {
+      if (active) setBankHistory({ queryKey: bankHistoryKey, rows: [], hasNext: false, error: "Не удалось загрузить операции бизнес-счёта «Озон»." });
+    };
+    async function readBankHistory() {
+      const { data, error } = await supabase.from("finance_transactions").select("*")
+        .eq("account_id", ozonBusinessAccountId)
+        .gte("operation_date", bankHistoryFrom).lt("operation_date", bankHistoryUntil)
+        .order("operation_date", { ascending: false }).order("created_at", { ascending: false })
+        .order("id", { ascending: false }).range(start, start + BANK_HISTORY_PAGE_SIZE);
+      if (error || !data) { publishError(); return; }
+      if (active) setBankHistory({
+        queryKey: bankHistoryKey,
+        rows: (data as FinanceTransaction[]).slice(0, BANK_HISTORY_PAGE_SIZE),
+        hasNext: data.length > BANK_HISTORY_PAGE_SIZE,
+      });
+    }
+    void readBankHistory().catch(publishError);
+    return () => { active = false; };
+  }, [activeTab, operationsScope, ozonBusinessAccountId, bankHistoryFrom, bankHistoryUntil, bankHistoryPage, bankHistoryKey]);
+  const visibleBankHistory = bankHistory?.queryKey === bankHistoryKey ? bankHistory : null;
+
   const periodTransactions = useMemo(() => {
     return transactions.filter((transaction) => {
       const date = new Date(`${transaction.operation_date}T00:00:00`);
@@ -762,7 +804,7 @@ export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
             <input
               type="month"
               value={periodAnchor}
-              onChange={(event) => setPeriodAnchor(event.target.value)}
+              onChange={(event) => { setBankHistoryPage(0); setPeriodAnchor(event.target.value); }}
               style={monthInputStyle}
             />
             <button type="button" onClick={() => openModal("income")} disabled={accounts.length === 0} style={incomeButtonStyle}>
@@ -837,7 +879,7 @@ export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
         </>}
         {activeTab === "operations" && <div style={periodTabsStyle}>
           {([["month", "Месяц"], ["quarter", "Квартал"], ["year", "Год"]] as [FinancePeriod, string][]).map(([value, label]) => (
-            <button key={value} type="button" onClick={() => setPeriod(value)}
+            <button key={value} type="button" onClick={() => { setBankHistoryPage(0); setPeriod(value); }}
               style={period === value ? periodTabActiveStyle : periodTabStyle}>{label}</button>
           ))}
         </div>}
@@ -860,7 +902,7 @@ export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
               <button
                 key={value}
                 type="button"
-                onClick={() => setPeriod(value)}
+                onClick={() => { setBankHistoryPage(0); setPeriod(value); }}
                 style={period === value ? periodTabActiveStyle : periodTabStyle}
               >
                 {label}
@@ -879,6 +921,59 @@ export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
       {activeTab === "payroll" && payroll}
 
       {activeTab === "operations" && (
+        <nav aria-label="Журнал операций" style={{...cardStyle, ...tabsStyle}}>
+          <button type="button" aria-pressed={operationsScope === "ozon"} style={operationsScope === "ozon" ? activeTabStyle : tabStyle}
+            onClick={() => { setOperationsScope("ozon"); setBankHistoryPage(0); }}>Озон · бизнес-счёт</button>
+          <button type="button" aria-pressed={operationsScope === "journal"} style={operationsScope === "journal" ? activeTabStyle : tabStyle}
+            onClick={() => setOperationsScope("journal")}>Общий журнал ERP</button>
+        </nav>
+      )}
+
+      {activeTab === "operations" && operationsScope === "ozon" && (
+        <section aria-label="История бизнес-счёта Озон" style={cardStyle}>
+          <div style={sectionHeaderCompactStyle}>
+            <div>
+              <div style={sectionTitleLargeStyle}>Операции бизнес-счёта «Озон»</div>
+              <div style={sectionSubtitleStyle}>Деньги, записанные в ERP. Начисления маркетплейса сюда не входят.</div>
+            </div>
+            <button type="button" style={periodTabStyle} onClick={() => { void loadAccounts(); refreshBankHistory((v) => v + 1); }}>Обновить</button>
+          </div>
+          {!ozonBusinessAccountId ? <div role="status" style={emptyOperationsStyle}>{loading ? "Загружаю счета ERP…" : "В ERP не удалось однозначно найти бизнес-счёт «Озон»."}</div>
+            : !visibleBankHistory ? <div role="status" style={emptyOperationsStyle}>Загружаю операции…</div>
+            : visibleBankHistory.error ? <div role="alert" style={emptyOperationsStyle}>{visibleBankHistory.error}</div>
+            : visibleBankHistory.rows.length === 0 ? <div style={emptyOperationsStyle}>За выбранный период операций по этому счёту в ERP нет.</div> :
+            <div style={operationsTableWrapStyle}>
+              <table style={operationsTableStyle}>
+                <thead><tr>
+                  <th scope="col" style={operationsThStyle}>Дата</th>
+                  <th scope="col" style={operationsThStyle}>Описание</th>
+                  <th scope="col" style={{...operationsThStyle,textAlign:"right"}}>Поступление</th>
+                  <th scope="col" style={{...operationsThStyle,textAlign:"right"}}>Списание</th>
+                </tr></thead>
+                <tbody>{visibleBankHistory.rows.map((transaction) => {
+                  const amount = toMoney(transaction.amount, ozonBusinessAccount?.currency || "RUB");
+                  return <tr key={transaction.id} style={operationTrStyle} onClick={() => setSelectedTransaction(transaction)}>
+                    <td style={operationsTdStyle}>{transaction.operation_date.split("-").reverse().join(".")}</td>
+                    <td style={operationsTdStyle}>
+                      <button type="button" style={{border:0,background:"none",padding:0,textAlign:"left",font:"inherit",color:"inherit",cursor:"pointer"}}
+                        onClick={(event) => { event.stopPropagation(); setSelectedTransaction(transaction); }}>{transaction.description || "Без описания"}</button>
+                      {transaction.type !== "income" && transaction.type !== "expense" && <small style={{display:"block"}}>Направление не указано: {amount}</small>}
+                    </td>
+                    <td style={{...operationsTdStyle,textAlign:"right",color:"#15803d"}}>{transaction.type === "income" ? amount : "—"}</td>
+                    <td style={{...operationsTdStyle,textAlign:"right",color:"#dc2626"}}>{transaction.type === "expense" ? amount : "—"}</td>
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>}
+          {visibleBankHistory && !visibleBankHistory.error && (bankHistoryPage > 0 || visibleBankHistory.hasNext) && <nav aria-label="Страницы банковских операций" style={{display:"flex",gap:8,alignItems:"center",marginTop:12}}>
+            <button type="button" style={periodTabStyle} disabled={bankHistoryPage===0} onClick={()=>setBankHistoryPage((p)=>p-1)}>Назад</button>
+            <span>Страница {bankHistoryPage+1}</span>
+            <button type="button" style={periodTabStyle} disabled={!visibleBankHistory.hasNext} onClick={()=>setBankHistoryPage((p)=>p+1)}>Дальше</button>
+          </nav>}
+        </section>
+      )}
+
+      {activeTab === "operations" && operationsScope === "journal" && (
         <div style={cardStyle}>
           <div style={sectionHeaderCompactStyle}>
             <div>
