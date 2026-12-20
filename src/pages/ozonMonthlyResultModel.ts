@@ -37,7 +37,8 @@ export function monthlyResult(range: Range, ozon: unknown, overhead: unknown) {
  const unknownPayroll = Math.round(amount(o,"payroll_unclassified_cents",true));
  const reconciled = c.reconciles===true && loadedDays===expectedDays;
  const net = c.net_cents===null && loadedDays===0 ? null : Math.round(amount(c,"net_cents"));
- const beforeTaxes = reconciled && net!==null ? net - cost - rent - salary : null;
+ const knownSubtotal = net===null ? null : net - cost - rent - salary;
+ const beforeTaxes = reconciled && missingCosts===0 && unknownPayroll===0 && unknownRent===0 ? knownSubtotal : null;
  const afterPaidTaxes = beforeTaxes===null ? null : beforeTaxes-paidTaxes;
- return { ...range,loadedDays,expectedDays,reconciled,net,cost,rent,salary,paidTaxes,unknownRent,unknownPayroll,missingCosts,beforeTaxes,afterPaidTaxes };
+ return { ...range,loadedDays,expectedDays,reconciled,net,cost,rent,salary,paidTaxes,unknownRent,unknownPayroll,missingCosts,knownSubtotal,beforeTaxes,afterPaidTaxes };
 }

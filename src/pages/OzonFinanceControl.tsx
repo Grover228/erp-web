@@ -56,7 +56,7 @@ export default function OzonFinanceControl({statement}:{statement:StatementPrevi
 
  const total=days.reduce((a,d)=>({count:a.count+d.summary.count,net:a.net+d.summary.net,commission:a.commission+d.summary.commission,services:a.services+d.summary.services,bonus:a.bonus+(d.summary.bonus??0),residual:a.residual+d.summary.residual,missing:a.missing+d.missing_in_erp,changed:a.changed+d.changed_in_erp,absent:a.absent+d.absent_from_api}),{count:0,net:0,commission:0,services:0,bonus:0,residual:0,missing:0,changed:0,absent:0});
  return <section style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:14,padding:16,display:"grid",gap:10}}>
- <OzonMonthlyResult/>
+ <OzonMonthlyResult statement={statement}/>
  <OzonIndependentAccruals/>
  <strong>Контроль финансов Ozon · последние 7 завершённых дней</strong>
  <div style={{fontSize:13,color:"#64748b"}}>Независимый регистр начислений API. Сверяется с действующим учётом по идентификаторам, не изменяет себестоимость, остатки и финансовые операции ERP. Сумма начислений не равна прибыли или поступлению в банк.</div>
