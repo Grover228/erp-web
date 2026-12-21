@@ -4,15 +4,8 @@ const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
 const iconv = require("iconv-lite");
-const { print: printPdf } = require("pdf-to-printer");
-const { chzHtml, qrHtml, renderPdf, browserPath } = require("./label-renderer");
-const RENDERER_VERSION = "2026-12-21-preview-pdf";
-
-async function printMarkup(markup) {
-  await renderPdf(markup, pdfPath => printPdf(pdfPath, {
-    printer: PRINTER_NAME, scale: "noscale", silent: true,
-  }));
-}
+const { chzHtml, renderTspl, browserPath } = require("./label-renderer");
+const RENDERER_VERSION = "2026-12-21-native-raster";
 
 const app = express();
 const PORT = 3001;
@@ -35,7 +28,7 @@ app.get("/", (req, res) => {
   try { rendererReady = Boolean(browserPath()); } catch { /* renderer unavailable */ }
   res.json({
     ok: true,
-    mode: "PREVIEW PDF / WINDOWS DRIVER",
+    mode: "TSPL RAW / 58x40 NATIVE RASTER",
     rendererVersion: RENDERER_VERSION,
     printer: PRINTER_NAME,
     queueWorker: !PRINTER_AGENT_TOKEN ? "disabled" : rendererReady ? "enabled" : "blocked",
@@ -203,7 +196,7 @@ function buildChzLabelsTspl(labels) {
 function writeToPrinter(tspl) {
   return new Promise((resolve, reject) => {
     const filePath = path.join(__dirname, "label.txt");
-    const encoded = iconv.encode(tspl, "win1251");
+    const encoded = Buffer.isBuffer(tspl) ? tspl : iconv.encode(tspl, "win1251");
 
     fs.writeFileSync(filePath, encoded);
 
@@ -301,9 +294,9 @@ async function processQueueOnce() {
       const payload = job.payload || {};
       let tspl;
       if (job.job_type === "chz_labels") {
-        await printMarkup(await chzHtml(payload.labels || []));
+        tspl = await renderTspl(await chzHtml(payload.labels || []));
       } else if (job.job_type === "qr") {
-        await printMarkup(await qrHtml(payload));
+        tspl = buildTspl(payload); // original short batchNumber QR with 10-dot modules
       } else if (job.job_type === "test") {
         tspl = buildTspl(payload);
       } else {
