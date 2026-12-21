@@ -16,8 +16,8 @@ const mm = (value) => value * MM;
 // command. Render the same GS1 DataMatrix and barcode into a 58x40mm PDF.
 async function printChzLabelsPdf(labels) {
   if (!Array.isArray(labels) || !labels.length) throw new Error("No CHZ labels");
-  const fontPath = path.join(process.env.WINDIR || "C:\\Windows", "Fonts", "arial.ttf");
-  const boldFontPath = path.join(process.env.WINDIR || "C:\\Windows", "Fonts", "arialbd.ttf");
+  const fontPath = path.join(process.env.WINDIR || "C:\Windows", "Fonts", "arial.ttf");
+  const boldFontPath = path.join(process.env.WINDIR || "C:\Windows", "Fonts", "arialbd.ttf");
   if (!fs.existsSync(fontPath) || !fs.existsSync(boldFontPath)) {
     throw new Error("Windows Arial fonts are required for Cyrillic CHZ labels");
   }
@@ -30,16 +30,16 @@ async function printChzLabelsPdf(labels) {
       const fields = ["code", "brand", "productName", "color", "size", "composition", "barcode"];
       const missing = fields.filter((field) => !String(label[field] || "").trim());
       if (missing.length) throw new Error("Incomplete CHZ label: " + missing.join(", "));
-      const code = String(label.code).replace(/^\\]d2/, "");
+      const code = String(label.code).replace(/^\]d2/, "");
       const human = splitHumanCode(code);
-      const gs1Text = "^FNC1" + code.replace(/\\^/g, "^^").replace(/\\x1d/g, "^FNC1");
+      const gs1Text = "^FNC1" + code.replace(/\^/g, "^^").replace(/\x1d/g, "^FNC1");
       const dm = await bwipjs.toBuffer({
         bcid: "datamatrix", text: gs1Text, parsefnc: true,
         scale: 5, padding: 2, backgroundcolor: "FFFFFF",
       });
       const barcode = String(label.barcode).trim();
       const bar = await bwipjs.toBuffer({
-        bcid: /^\\d{13}$/.test(barcode) ? "ean13" : "code128",
+        bcid: /^\d{13}$/.test(barcode) ? "ean13" : "code128",
         text: barcode, scale: 3, height: 9, includetext: false,
         padding: 0, backgroundcolor: "FFFFFF",
       });
