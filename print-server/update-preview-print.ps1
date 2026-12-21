@@ -7,15 +7,23 @@ if (!(Test-Path -LiteralPath '.\server.js') -or !(Test-Path -LiteralPath '.\raw-
 if (Get-NetTCPConnection -LocalPort 3001 -State Listen -ErrorAction SilentlyContinue) {
     throw 'Stop the existing print server (Ctrl+C in its console) before updating.'
 }
-$base = 'https://raw.githubusercontent.com/Grover228/erp-web/e63de60692a41249436c47bff57524d653e63bd6/print-server'
+$base = 'https://raw.githubusercontent.com/Grover228/erp-web/bd4accf17d44ecce0015b9648ba2efc46bc65889/print-server'
 $files = @('server.js', 'label-renderer.js', 'package.json', 'package-lock.json')
 $stage = Join-Path $env:TEMP ('erp-print-update-' + [Guid]::NewGuid().ToString('N'))
 $backup = Join-Path (Get-Location).Path ('backup-print-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Path $stage, $backup | Out-Null
 $applied = $false
+$reinstall = $false
 try {
     foreach ($file in $files) {
         Invoke-WebRequest -UseBasicParsing -Uri "$base/$file" -OutFile (Join-Path $stage $file)
+    }
+    foreach ($file in @('package.json','package-lock.json')) {
+        if (!(Test-Path -LiteralPath $file)) { $reinstall = $true }
+        elseif ((Get-FileHash -LiteralPath $file).Hash -ne (Get-FileHash -LiteralPath (Join-Path $stage $file)).Hash) { $reinstall = $true }
+    }
+    foreach ($module in @('bwip-js','puppeteer-core','pngjs','express','iconv-lite')) {
+        if (!(Test-Path -LiteralPath ".\node_modules\$module\package.json")) { $reinstall = $true }
     }
     foreach ($file in @('server.js','label-renderer.js')) {
         & node.exe --check (Join-Path $stage $file)
@@ -26,11 +34,13 @@ try {
     }
     $applied = $true
     foreach ($file in $files) { Copy-Item -LiteralPath (Join-Path $stage $file) -Destination $file -Force }
-    & npm.cmd ci --no-audit --no-fund
-    if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+    if ($reinstall) {
+        & npm.cmd ci --no-audit --no-fund
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+    } else { Write-Host 'Dependencies unchanged; npm install skipped.' }
     & node.exe -e "require('./label-renderer').browserPath(); require('pngjs'); console.log('Renderer ready')"
     if ($LASTEXITCODE -ne 0) { throw 'Microsoft Edge or Chrome is unavailable' }
-    Write-Host 'UPDATE OK: 2026-12-21-native-raster' -ForegroundColor Green
+    Write-Host 'UPDATE OK: 2026-12-21-native-raster-left2mm' -ForegroundColor Green
     Write-Host "Backup: $backup"
 } catch {
     if ($applied) {
@@ -40,8 +50,10 @@ try {
             if (Test-Path -LiteralPath $old) { Copy-Item -LiteralPath $old -Destination $file -Force }
             elseif (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
         }
-        & npm.cmd ci --no-audit --no-fund
-        if ($LASTEXITCODE -ne 0) { Write-Warning 'Previous dependencies could not be reinstalled; do not start the service yet.' }
+        if ($reinstall) {
+            & npm.cmd ci --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { Write-Warning 'Previous dependencies could not be reinstalled; do not start the service yet.' }
+        }
     }
     throw
 } finally {
