@@ -4,74 +4,15 @@ const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
 const iconv = require("iconv-lite");
-const PDFDocument = require("pdfkit");
-const bwipjs = require("bwip-js");
 const { print: printPdf } = require("pdf-to-printer");
-const os = require("os");
+const { chzHtml, qrHtml, renderPdf, browserPath } = require("./label-renderer");
+const RENDERER_VERSION = "2026-12-21-preview-pdf";
 
-const MM = 72 / 25.4;
-const mm = (value) => value * MM;
-
-// The manual browser preview uses bwip-js images, not the printer's DMATRIX
-// command. Render the same GS1 DataMatrix and barcode into a 58x40mm PDF.
-async function printChzLabelsPdf(labels) {
-  if (!Array.isArray(labels) || !labels.length) throw new Error("No CHZ labels");
-  const fontPath = path.join(process.env.WINDIR || "C:/Windows", "Fonts", "arial.ttf");
-  const boldFontPath = path.join(process.env.WINDIR || "C:\Windows", "Fonts", "arialbd.ttf");
-  if (!fs.existsSync(fontPath) || !fs.existsSync(boldFontPath)) {
-    throw new Error("Windows Arial fonts are required for Cyrillic CHZ labels");
-  }
-  const pdfPath = path.join(os.tmpdir(), "erp-chz-" + Date.now() + "-" + process.pid + ".pdf");
-  const doc = new PDFDocument({ autoFirstPage: false, margin: 0, compress: false });
-  const output = fs.createWriteStream(pdfPath);
-  doc.pipe(output);
-  try {
-    for (const label of labels) {
-      const fields = ["code", "brand", "productName", "color", "size", "composition", "barcode"];
-      const missing = fields.filter((field) => !String(label[field] || "").trim());
-      if (missing.length) throw new Error("Incomplete CHZ label: " + missing.join(", "));
-      const code = String(label.code).replace(/^\]d2/, "");
-      const human = splitHumanCode(code);
-      const gs1Text = "^FNC1" + code.replace(/\^/g, "^^").replace(/\x1d/g, "^FNC1");
-      const dm = await bwipjs.toBuffer({
-        bcid: "datamatrix", text: gs1Text, parsefnc: true,
-        scale: 5, padding: 2, backgroundcolor: "FFFFFF",
-      });
-      const barcode = String(label.barcode).trim();
-      const bar = await bwipjs.toBuffer({
-        bcid: /^\d{13}$/.test(barcode) ? "ean13" : "code128",
-        text: barcode, scale: 3, height: 9, includetext: false,
-        padding: 0, backgroundcolor: "FFFFFF",
-      });
-      doc.addPage({ size: [mm(58), mm(40)], margin: 0 });
-      const x = mm(3.9), right = mm(26), rightWidth = mm(29);
-      doc.image(dm, x + mm(0.75), mm(8.4), { fit: [mm(18.5), mm(18.5)], align: "center", valign: "center" });
-      doc.font(fontPath).fontSize(5).text(human[0], mm(3.3), mm(27.2), { width: mm(20), align: "center", lineBreak: false });
-      doc.font(fontPath).fontSize(5).text(human[1], mm(3.3), mm(29.5), { width: mm(20), align: "center", lineBreak: false });
-      doc.moveTo(mm(25), mm(1.4)).lineTo(mm(25), mm(39)).lineWidth(mm(0.25)).stroke();
-      doc.font(boldFontPath).fontSize(10).text(String(label.brand), right, mm(2.1), { width: rightWidth, height: mm(5), ellipsis: true });
-      doc.font(boldFontPath).fontSize(7.7).text(String(label.productName), right, mm(7), { width: rightWidth, height: mm(5), ellipsis: true });
-      doc.font(fontPath).fontSize(6.6).text("Цвет: " + label.color, right, mm(12), { width: rightWidth, height: mm(3.2), ellipsis: true });
-      doc.text("Размер: " + label.size, right, mm(15.3), { width: rightWidth, height: mm(3.2), ellipsis: true });
-      doc.fontSize(6.1).text("Состав: " + label.composition, right, mm(18.6), { width: rightWidth, height: mm(4), ellipsis: true });
-      doc.image(bar, right, mm(24), { fit: [rightWidth, mm(8)], align: "center", valign: "center" });
-      doc.font(fontPath).fontSize(6.2).text(barcode, right, mm(32.2), { width: rightWidth, align: "center", lineBreak: false });
-    }
-    doc.end();
-    await new Promise((resolve, reject) => {
-      output.once("finish", resolve);
-      output.once("error", reject);
-      doc.once("error", reject);
-    });
-    await printPdf(pdfPath, { printer: PRINTER_NAME, scale: "noscale" });
-  } catch (error) {
-    doc.end();
-    throw error;
-  } finally {
-    try { fs.unlinkSync(pdfPath); } catch { /* no temporary file to remove */ }
-  }
+async function printMarkup(markup) {
+  await renderPdf(markup, pdfPath => printPdf(pdfPath, {
+    printer: PRINTER_NAME, scale: "noscale", silent: true,
+  }));
 }
-
 
 const app = express();
 const PORT = 3001;
@@ -90,11 +31,15 @@ app.use(cors());
 app.use(express.json());
 
 app.get("/", (req, res) => {
+  let rendererReady = false;
+  try { rendererReady = Boolean(browserPath()); } catch { /* renderer unavailable */ }
   res.json({
     ok: true,
-    mode: "TSPL RAW PRINT SERVER CP1251",
+    mode: "PREVIEW PDF / WINDOWS DRIVER",
+    rendererVersion: RENDERER_VERSION,
     printer: PRINTER_NAME,
-    queueWorker: PRINTER_AGENT_TOKEN ? "enabled" : "disabled",
+    queueWorker: !PRINTER_AGENT_TOKEN ? "disabled" : rendererReady ? "enabled" : "blocked",
+    rendererReady,
     agentProtocol: 2,
     supportsChzLabels: true,
   });
@@ -356,8 +301,10 @@ async function processQueueOnce() {
       const payload = job.payload || {};
       let tspl;
       if (job.job_type === "chz_labels") {
-        await printChzLabelsPdf(payload.labels || []);
-      } else if (job.job_type === "qr" || job.job_type === "test") {
+        await printMarkup(await chzHtml(payload.labels || []));
+      } else if (job.job_type === "qr") {
+        await printMarkup(await qrHtml(payload));
+      } else if (job.job_type === "test") {
         tspl = buildTspl(payload);
       } else {
         throw new Error("Unsupported print job type: " + String(job.job_type));
@@ -398,6 +345,8 @@ function startQueueWorker() {
     return;
   }
 
+  // Refuse to claim production jobs if the local print renderer is not installed.
+  try { browserPath(); } catch (error) { console.error(error.message); return; }
   console.log(
     `Print queue worker started: ${PRINTER_CODE}, poll every ${PRINT_POLL_INTERVAL_MS} ms`
   );
@@ -467,6 +416,6 @@ app.post("/print-test", async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Print server started: http://localhost:${PORT}`);
+  console.log(`Print server started: http://localhost:${PORT} (${RENDERER_VERSION})`);
   startQueueWorker();
 });
