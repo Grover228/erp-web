@@ -84,7 +84,7 @@ export async function handle(req:Request,scheduled=false){
     states().select("status,refreshed_at").eq("seller_client_id",seller).eq("scheme","FBS").maybeSingle(),
     orders().select("posting_number,status,substatus,shipment_at,products",{count:"exact"})
      .eq("seller_client_id",seller).eq("scheme","FBS").in("status",["awaiting_packaging","awaiting_deliver"])
-     .order("shipment_at",{ascending:true,nullsFirst:false}).order("posting_number",{ascending:true}).limit(6),
+     .order("shipment_at",{ascending:true,nullsFirst:false}).order("posting_number",{ascending:true}).limit(500),
    ]);
    if(state.error||open.error||open.count===null)throw Error("dashboard_fbs_read_failed");
    const refreshedAt=state.data?.refreshed_at??null;
