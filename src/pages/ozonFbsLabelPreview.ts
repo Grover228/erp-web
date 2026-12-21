@@ -1,8 +1,8 @@
 import { supabase } from "../supabase";
 
 export async function openFbsLabelPreview(numbers: string[]): Promise<string> {
-  if (numbers.length < 1 || numbers.length > 10 || new Set(numbers).size !== numbers.length) {
-    throw new Error("Выберите от 1 до 10 разных отправлений.");
+  if (numbers.length < 1 || numbers.length > 100 || new Set(numbers).size !== numbers.length) {
+    throw new Error("Выберите от 1 до 100 разных отправлений.");
   }
   const popup = window.open("", "_blank", "width=900,height=700");
   if (!popup) throw new Error("Разрешите открытие окна предпросмотра.");
