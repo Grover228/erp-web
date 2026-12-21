@@ -7,7 +7,7 @@ if (!(Test-Path -LiteralPath '.\server.js') -or !(Test-Path -LiteralPath '.\raw-
 if (Get-NetTCPConnection -LocalPort 3001 -State Listen -ErrorAction SilentlyContinue) {
     throw 'Stop the existing print server (Ctrl+C in its console) before updating.'
 }
-$base = 'https://raw.githubusercontent.com/Grover228/erp-web/bd4accf17d44ecce0015b9648ba2efc46bc65889/print-server'
+$base = 'https://raw.githubusercontent.com/Grover228/erp-web/ba9a34a007f76a730ccc2b81b4b752ff4c38341d/print-server'
 $files = @('server.js', 'label-renderer.js', 'package.json', 'package-lock.json')
 $stage = Join-Path $env:TEMP ('erp-print-update-' + [Guid]::NewGuid().ToString('N'))
 $backup = Join-Path (Get-Location).Path ('backup-print-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
@@ -40,7 +40,7 @@ try {
     } else { Write-Host 'Dependencies unchanged; npm install skipped.' }
     & node.exe -e "require('./label-renderer').browserPath(); require('pngjs'); console.log('Renderer ready')"
     if ($LASTEXITCODE -ne 0) { throw 'Microsoft Edge or Chrome is unavailable' }
-    Write-Host 'UPDATE OK: 2026-12-21-native-raster-left2mm' -ForegroundColor Green
+    Write-Host 'UPDATE OK: 2026-12-21-native-raster-left4mm' -ForegroundColor Green
     Write-Host "Backup: $backup"
 } catch {
     if ($applied) {
