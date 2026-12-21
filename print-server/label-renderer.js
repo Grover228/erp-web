@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const puppeteer = require("puppeteer-core");
+const { PNG } = require("pngjs");
 const bwipjs = require("bwip-js");
 const QRCode = require("qrcode");
 
@@ -101,12 +102,36 @@ function browserPath() {
   return found;
 }
 
-async function renderPdf(markup, consume, options = {}) {
+// XP-365B: 8 dots/mm, 58 mm across the head and 40 mm in the feed direction.
+const DOT_W = 58 * 8;
+const DOT_H = 40 * 8;
+const BYTE_W = DOT_W / 8;
+const CSS_ZOOM = 8 * 25.4 / 96;
+
+function packTsplBitmap(image) {
+  const png = PNG.sync.read(Buffer.from(image));
+  if (png.width !== DOT_W || png.height !== DOT_H) {
+    throw new Error("Unexpected label raster dimensions: " + png.width + "x" + png.height);
+  }
+  // TSPL raw bitmap: most-significant bit is leftmost; 0 is black, 1 is white.
+  const pixels = Buffer.alloc(BYTE_W * DOT_H, 0xff);
+  for (let y = 0; y < DOT_H; y++) {
+    for (let x = 0; x < DOT_W; x++) {
+      const i = (y * DOT_W + x) * 4;
+      const alpha = png.data[i + 3] / 255;
+      const lum = (png.data[i] * 0.299 + png.data[i + 1] * 0.587 + png.data[i + 2] * 0.114) * alpha + 255 * (1 - alpha);
+      if (lum < 128) pixels[y * BYTE_W + (x >> 3)] &= ~(0x80 >> (x & 7));
+    }
+  }
+  const head = Buffer.from("SIZE 58 mm,40 mm\r\nGAP 2 mm,0 mm\r\nDENSITY 8\r\nSPEED 3\r\nDIRECTION 1\r\nCODEPAGE 1251\r\nCLS\r\nBITMAP 0,0," + BYTE_W + "," + DOT_H + ",0,", "ascii");
+  return Buffer.concat([head, pixels, Buffer.from("\r\nPRINT 1\r\n", "ascii")]);
+}
+
+async function renderTspl(markup, options = {}) {
   const exe = browserPath();
   const folder = await fs.promises.mkdtemp(path.join(os.tmpdir(), "erp-label-"));
   let browser;
   try {
-    const pdf = path.join(folder, "labels.pdf");
     const args = ["--disable-gpu", "--no-first-run", "--disable-background-networking"];
     if (process.platform !== "win32" && options.testBrowserArgs) args.push(...options.testBrowserArgs);
     browser = await puppeteer.launch({
@@ -114,21 +139,38 @@ async function renderPdf(markup, consume, options = {}) {
       args, userDataDir: path.join(folder, "profile"), timeout: 45000,
     });
     const page = await browser.newPage();
+    await page.setViewport({ width: DOT_W, height: DOT_H, deviceScaleFactor: 1 });
     await page.setContent(markup, { waitUntil: "load", timeout: 30000 });
     await page.emulateMediaType("print");
+    await page.addStyleTag({ content: "html { zoom: " + CSS_ZOOM + "; } .label[hidden] { display: none !important; }" });
     await page.evaluate(async () => { await document.fonts.ready; });
-    const broken = await page.evaluate(() => [...document.images].some(img => !img.complete || !img.naturalWidth));
-    if (broken) throw new Error("A label barcode image did not render");
-    await page.pdf({ path: pdf, preferCSSPageSize: true, printBackground: true, displayHeaderFooter: false, timeout: 30000 });
-    const data = await fs.promises.readFile(pdf);
-    if (data.subarray(0,5).toString() !== "%PDF-") throw new Error("Browser did not generate a valid PDF");
-    await browser.close();
-    browser = undefined;
-    await consume(pdf);
+    const count = await page.evaluate(() => document.querySelectorAll(".label").length);
+    if (!count) throw new Error("No label pages");
+    const invalid = await page.evaluate(() => [...document.images].some(img => !img.complete || !img.naturalWidth));
+    if (invalid) throw new Error("A label barcode image did not render");
+    const output = [];
+    for (let i = 0; i < count; i++) {
+      const bounds = await page.evaluate(index => {
+        const labels = [...document.querySelectorAll(".label")];
+        labels.forEach((label, position) => { label.hidden = position !== index; });
+        const label = labels[index];
+        const box = label.getBoundingClientRect();
+        const dm = label.querySelector(".dm");
+        const dmBox = dm && dm.getBoundingClientRect();
+        return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, dmLeft: dmBox?.left, dmRight: dmBox?.right };
+      }, i);
+      if (bounds.left < -1 || bounds.top < -1 || bounds.right > DOT_W + 1 || bounds.bottom > DOT_H + 1 ||
+          (bounds.dmLeft != null && (bounds.dmLeft < 0 || bounds.dmRight > DOT_W))) {
+        throw new Error("Label does not fit printer canvas");
+      }
+      const screenshot = await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: DOT_W, height: DOT_H }, captureBeyondViewport: false });
+      output.push(packTsplBitmap(screenshot));
+    }
+    return Buffer.concat(output);
   } finally {
     if (browser) await browser.close().catch(() => {});
     await fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   }
 }
 
-module.exports = { chzHtml, qrHtml, renderPdf, browserPath };
+module.exports = { chzHtml, qrHtml, renderTspl, browserPath, packTsplBitmap };
