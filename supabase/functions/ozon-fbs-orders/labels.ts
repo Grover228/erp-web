@@ -1,3 +1,5 @@
+import fontkit from "npm:@pdf-lib/fontkit@1.1.1";
+import { articleFontBytes } from "./article-font.ts";
 import { PDFDocument, StandardFonts, rgb } from "npm:pdf-lib@1.17.1";
 
 const L = ["0001101","0011001","0010011","0111101","0100011","0110001","0101111","0111011","0110111","0001011"];
@@ -32,23 +34,52 @@ export async function buildProductPages(orders:Order[]) {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  // Keep the original font for ASCII and the shipment/barcode digits.
+  const ascii = /^[\x20-\x7e]*$/;
+  const needsUnicode = orders.some(order => order.items.some(item => !ascii.test(item.article)));
+  if (needsUnicode) doc.registerFontkit(fontkit);
+  const unicodeFont = needsUnicode ? await doc.embedFont(articleFontBytes()) : null;
+  const supported = unicodeFont ? new Set(unicodeFont.getCharacterSet()) : null;
   for(const order of orders) for(const item of order.items) {
+    const articleFont = ascii.test(item.article) ? font : unicodeFont!;
+    const article = articleFont === font ? item.article : [...item.article.normalize("NFC")]
+      .map(c => supported!.has(c.codePointAt(0)!) ? c : "?").join("");
     const bits=ean13Bits(item.barcode);
     for(let i=0;i<item.quantity;i++) {
       const page=doc.addPage([mm(58),mm(40)]);
       const center=(s:string,y:number,size:number)=>page.drawText(s,{x:(mm(58)-font.widthOfTextAtSize(s,size))/2,y:mm(y),size,font,color:rgb(0,0,0)});
+      const drawArticle = (left: boolean) => {
+        if (!article) return;
+        const maxWidth = mm(left ? 32 : 52);
+        const normalSize = left ? 9 : 8;
+        const size = Math.max(6, Math.min(normalSize, normalSize * maxWidth / articleFont.widthOfTextAtSize(article, normalSize)));
+        let label = article;
+        if (articleFont.widthOfTextAtSize(label, size) > maxWidth) {
+          const tail = articleFont === font ? "..." : "…";
+          let prefix = "";
+          for (const c of article) {
+            if (articleFont.widthOfTextAtSize(prefix + c + tail, size) > maxWidth) break;
+            prefix += c;
+          }
+          label = prefix + tail;
+        }
+        page.drawText(label, {
+          x: left ? mm(3) : (mm(58) - articleFont.widthOfTextAtSize(label, size)) / 2,
+          y: mm(left ? 29.2 : 29), size, font: articleFont, color: rgb(0,0,0),
+        });
+      };
       if (order.labelCode && /^\d{4}$/.test(order.labelCode)) {
         const printLeft=(text:string,y:number,size:number)=>page.drawText(text,{
           x:mm(3),y:mm(y),size:Math.min(size,size*mm(32)/font.widthOfTextAtSize(text,size)),font,color:rgb(0,0,0),
         });
         printLeft(order.number,34.5,7.5);
-        if (/^[\x20-\x7e]{1,36}$/.test(item.article)) printLeft(item.article,29.2,9);
+        drawArticle(true);
         page.drawText(order.labelCode,{
           x:mm(55)-bold.widthOfTextAtSize(order.labelCode,19),y:mm(29),size:19,font:bold,color:rgb(0,0,0),
         });
       } else {
         center(order.number,34,8);
-        if (/^[\x20-\x7e]{1,36}$/.test(item.article)) center(item.article,29,8);
+        drawArticle(false);
       }
       const module=mm(.42), start=(mm(58)-95*module)/2;
       [...bits].forEach((b,j)=>{if(b==="1")page.drawRectangle({x:start+j*module,y:mm(8),width:module,height:mm(19),color:rgb(0,0,0)});});
