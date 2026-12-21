@@ -94,17 +94,24 @@ async function getShippingPage(ozon:Ozon, number:string):Promise<PDFDocument> {
 }
 
 export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown) {
-  if(!Array.isArray(input)||input.length<1||input.length>10||
+  if(!Array.isArray(input)||input.length<1||input.length>100||
     input.some(n=>typeof n!=="string"||!/^\d+(?:-\d+){2}$/.test(n))||
-    new Set(input).size!==input.length) fail("Выберите от 1 до 10 разных отправлений.");
+    new Set(input).size!==input.length) fail("Выберите от 1 до 100 разных отправлений.");
   const numbers=input as string[];
-  const postings=await Promise.all(numbers.map(async number=>{
+  // Keep existing Ozon request concurrency while allowing larger dashboard batches.
+  const processBatches = async <T>(process: (number: string) => Promise<T>): Promise<T[]> => {
+    const results: T[] = [];
+    for (let offset = 0; offset < numbers.length; offset += 10)
+      results.push(...await Promise.all(numbers.slice(offset, offset + 10).map(process)));
+    return results;
+  };
+  const postings=await processBatches(async number=>{
     const raw=await ozon("/v3/posting/fbs/get",{posting_number:number,with:{barcodes:true}});
     const p=raw?.result??raw;
     if(p?.posting_number!==number||p?.status!=="awaiting_deliver"||!Array.isArray(p?.products)||!p.products.length)
       fail(number+": отправление не ожидает отгрузки или состав не получен.");
     return p;
-  }));
+  });
   const offers=[...new Set<string>(postings.flatMap(p=>p.products.map((i:any)=>str(i.offer_id))))];
   if(offers.some(a=>!a)||offers.length>100) fail("Некорректные артикулы заказа.");
   const {data,error}=await client.from("items").select("article,barcode,item_type,is_active").in("article",offers);
@@ -128,7 +135,7 @@ export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown) {
   })}));
   const pdf=await buildProductPages(orders);
   // One task per shipment preserves the requested order even if Ozon reorders batches.
-  const shipping=await Promise.all(numbers.map(n=>getShippingPage(ozon,n)));
+  const shipping=await processBatches(n=>getShippingPage(ozon,n));
   for(const source of shipping) {
     const [page]=await pdf.copyPages(source,[0]);
     pdf.addPage(page);
