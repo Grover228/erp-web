@@ -114,7 +114,7 @@ export default function DashboardBatchLabels() {
         };
         if (payload.batch_number !== batch.batch_number) throw new Error(`${batch.batch_number}: QR не совпадает с пачкой.`);
         const batchQr = await QRCode.toDataURL(JSON.stringify(payload), { width: 600, margin: 2 });
-        groups.push({ codes: values, product, batchNumber: batch.batch_number, batchQr });
+        groups.push({ codes: values, product, batchNumber: batch.batch_number, batchQr, batchArticle: batch.product_article || order.products?.article || undefined });
       }
       const count = showChzLabelGroups(popup, groups);
       setPrepared(chosen.map(row => row.id));

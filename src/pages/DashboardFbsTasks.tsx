@@ -47,7 +47,8 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
   const stale = !!state.data && !state.data.fresh;
   const eligible = rows.filter(row => row.status === "awaiting_deliver");
   const numbers = eligible.filter(row => selected.includes(row.postingNumber)).map(row => row.postingNumber);
-  const canPrint = !!state.data?.fresh && !state.loading && !state.failed && !printing;
+  const allSelected = eligible.length > 0 && numbers.length === eligible.length;
+  const canPrint = !!state.data?.fresh && !state.loading && !state.failed && !printing && state.data.total === rows.length;
   async function printLabels() {
     if (!canPrint || numbers.length === 0) return;
     setPrinting(true);
@@ -73,6 +74,10 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
     <DashboardFbsPicking refreshed={refreshed} />
     {!state.loading && !state.failed && state.data?.fresh && !rows.length && <p>Нет заказов к сборке и передаче.</p>}
     {eligible.length > 0 && <div className="production-fbs-print">
+      <button type="button" className="production-fbs-open" disabled={!canPrint}
+        onClick={() => setSelected(allSelected ? [] : eligible.map(row => row.postingNumber))}>
+        {allSelected ? "Снять выбор" : `Выбрать все к отгрузке · ${eligible.length}`}
+      </button>
       <button type="button" className="production-fbs-open" disabled={!canPrint || numbers.length === 0} onClick={() => void printLabels()}>
         {printing ? "Готовлю комплект…" : `Печать комплекта 58×40${numbers.length ? ` · ${numbers.length}` : ""}`}
       </button>
@@ -81,7 +86,7 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
     {printNotice && <p role="status">{printNotice}</p>}
     {printError && <p role="alert">{printError}</p>}
     {rows.length > 0 && <ul className="production-fbs-list">
-      {rows.slice(0, 6).map(row => <li key={row.postingNumber}>
+      {rows.map(row => <li key={row.postingNumber}>
         <div className="production-fbs-task-product">
           {row.status === "awaiting_deliver" && <input type="checkbox" aria-label={`Выбрать для печати ${row.postingNumber}`}
             checked={selected.includes(row.postingNumber)} disabled={!canPrint}

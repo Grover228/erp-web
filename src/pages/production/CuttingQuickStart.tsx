@@ -376,6 +376,92 @@ export default function CuttingQuickStart({
     }
   }
 
+  // Enqueue the same physical printer jobs used by the existing manual controls.
+  // This runs only after the batch and its CHZ allocation have been saved.
+  async function queueCompletedCuttingPrint(batch: CreatedBatch): Promise<string> {
+    const results: string[] = [];
+    try {
+      const existingQr = await findBatchPrintJob(batch.id);
+      if (existingQr?.status === "pending" || existingQr?.status === "claimed" || existingQr?.status === "printed") {
+        setPrintJob(existingQr);
+        results.push("QR уже в очереди или напечатан");
+      } else if (existingQr?.status === "failed") {
+        results.push("QR: предыдущая ошибка; повтор доступен вручную");
+      } else {
+        const { data, error } = await supabase.from("print_jobs").insert({
+          printer_code: "xprinter-main",
+          job_type: "qr",
+          payload: {
+            printerName: "Xprinter XP-365B",
+            batchNumber: batch.number,
+            productName: batch.payload.product_name,
+            article: batch.payload.product_article || "",
+            quantity: batch.quantity,
+            qrDataUrl: batch.qrDataUrl,
+            batchId: batch.id,
+            productionOrderId: batch.productionOrderId,
+          },
+        }).select("id,status,created_at,printed_at,error").single();
+        if (error) throw error;
+        setPrintJob(data as PrintJob);
+        results.push("QR отправлен в очередь");
+      }
+    } catch (cause) {
+      results.push("QR: " + (cause instanceof Error ? cause.message : "ошибка очереди"));
+    }
+
+    try {
+      const { data: existing, error: existingError } = await supabase.from("print_jobs")
+        .select("id,status")
+        .eq("job_type", "chz_labels")
+        .contains("payload", { batchId: batch.id })
+        .in("status", ["pending", "claimed", "printed", "failed"])
+        .limit(1);
+      if (existingError) throw existingError;
+      if (existing?.length) {
+        results.push("ЧЗ уже отправлены ранее; повтор только вручную");
+      } else {
+        const { data, error } = await supabase.rpc("get_chz_batch_label_payloads", { p_batch_id: batch.id });
+        if (error) throw error;
+        const rows = Array.isArray(data) ? data : [];
+        if (rows.length !== batch.quantity || rows.some((row: any) =>
+          !row.code_id || !row.code || !row.gtin || row.printed_at
+        ) || new Set(rows.map((row: any) => row.gtin)).size !== 1) {
+          throw new Error("коды не готовы или количество не совпадает; печать ЧЗ пропущена");
+        }
+        const labels = rows.map((row: any) => ({
+          codeId: row.code_id,
+          code: String(row.code),
+          gtin: String(row.gtin),
+          brand: String(row.brand || "СТРИТСТРИМ"),
+          productName: String(row.label_name || row.product_name || "Изделие"),
+          article: String(row.article || ""),
+          color: String(row.color_name || ""),
+          size: String(row.size_name || ""),
+          composition: String(row.composition || ""),
+          barcode: String(row.barcode || ""),
+        }));
+        const { error: queueError } = await supabase.from("print_jobs").insert({
+          printer_code: "xprinter-main",
+          job_type: "chz_labels",
+          payload: {
+            printerName: "Xprinter XP-365B",
+            batchId: batch.id,
+            batchNumber: batch.number,
+            productionOrderId: batch.productionOrderId,
+            codeIds: labels.map((label) => label.codeId),
+            labels,
+          },
+        });
+        if (queueError) throw queueError;
+        results.push("ЧЗ: " + labels.length + " этикеток отправлено в очередь");
+      }
+    } catch (cause) {
+      results.push("ЧЗ: " + (cause instanceof Error ? cause.message : "ошибка очереди"));
+    }
+    return results.join(". ");
+  }
+
   async function finishCutting(job: Job) {
     if (!userId || busy) return;
     const qty = Number(finishQuantity);
@@ -496,8 +582,11 @@ export default function CuttingQuickStart({
       setCreatedBatch({ id: batch.id, productionOrderId: job.order.id, number: batchNumber, quantity: qty, payload, qrDataUrl });
       setFinishId(null);
       setExpandedId(null);
+      // Printing must not turn a successfully saved cutting operation into a retryable failure.
+      const completedBatch: CreatedBatch = { id: batch.id, productionOrderId: job.order.id, number: batchNumber, quantity: qty, payload, qrDataUrl };
+      const printResult = await queueCompletedCuttingPrint(completedBatch);
       setNotice("Раскрой сохранён: " + qty + " шт. Пачка " + batchNumber +
-        " создана. Заработано: " + money(earned) + " ₽." + chzWarning);
+        " создана. Заработано: " + money(earned) + " ₽." + chzWarning + " Печать: " + printResult);
     } catch (cause) {
       setError((cause instanceof Error ? cause.message : "Ошибка завершения раскроя") +
         " Если сохранение прервалось, проверь данные перед повтором.");
