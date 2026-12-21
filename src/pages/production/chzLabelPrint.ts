@@ -146,7 +146,7 @@ export function showChzLabelGroups(popup: Window, groups: ChzLabelGroup[], autoP
   }
   .label:last-child { page-break-after: auto; }
   .batch-qr { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3mm; padding: 1mm; }
-  .batch-qr img { width: 25mm; height: 25mm; object-fit: contain; image-rendering: pixelated; }
+  .batch-qr img { width: 28mm; height: 28mm; object-fit: contain; image-rendering: pixelated; }
   .batch-qr strong { font-size: 9pt; line-height: 1.02; }
   .batch-qr small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 6.8pt; }
   .left {
