@@ -16,7 +16,7 @@ const mm = (value) => value * MM;
 // command. Render the same GS1 DataMatrix and barcode into a 58x40mm PDF.
 async function printChzLabelsPdf(labels) {
   if (!Array.isArray(labels) || !labels.length) throw new Error("No CHZ labels");
-  const fontPath = path.join(process.env.WINDIR || "C:\Windows", "Fonts", "arial.ttf");
+  const fontPath = path.join(process.env.WINDIR || "C:/Windows", "Fonts", "arial.ttf");
   const boldFontPath = path.join(process.env.WINDIR || "C:\Windows", "Fonts", "arialbd.ttf");
   if (!fs.existsSync(fontPath) || !fs.existsSync(boldFontPath)) {
     throw new Error("Windows Arial fonts are required for Cyrillic CHZ labels");
