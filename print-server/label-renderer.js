@@ -115,16 +115,32 @@ function packTsplBitmap(image) {
   }
   // TSPL raw bitmap: most-significant bit is leftmost; 0 is black, 1 is white.
   const pixels = Buffer.alloc(BYTE_W * DOT_H, 0xff);
+  let firstInkX = DOT_W;
   for (let y = 0; y < DOT_H; y++) {
     for (let x = 0; x < DOT_W; x++) {
       const i = (y * DOT_W + x) * 4;
       const alpha = png.data[i + 3] / 255;
       const lum = (png.data[i] * 0.299 + png.data[i + 1] * 0.587 + png.data[i + 2] * 0.114) * alpha + 255 * (1 - alpha);
-      if (lum < 128) pixels[y * BYTE_W + (x >> 3)] &= ~(0x80 >> (x & 7));
+      if (lum < 128) {
+        pixels[y * BYTE_W + (x >> 3)] &= ~(0x80 >> (x & 7));
+        firstInkX = Math.min(firstInkX, x);
+      }
+    }
+  }
+  // Additional 2 mm alignment correction, in physical printer dots.
+  // Leave at least 4 white dots on the left; never discard printed content.
+  const shift = Math.min(16, Math.max(0, firstInkX - 4));
+  const aligned = Buffer.alloc(pixels.length, 0xff);
+  for (let y = 0; y < DOT_H; y++) {
+    for (let x = shift; x < DOT_W; x++) {
+      if (!(pixels[y * BYTE_W + (x >> 3)] & (0x80 >> (x & 7)))) {
+        const target = x - shift;
+        aligned[y * BYTE_W + (target >> 3)] &= ~(0x80 >> (target & 7));
+      }
     }
   }
   const head = Buffer.from("SIZE 58 mm,40 mm\r\nGAP 2 mm,0 mm\r\nDENSITY 8\r\nSPEED 3\r\nDIRECTION 1\r\nCODEPAGE 1251\r\nCLS\r\nBITMAP 0,0," + BYTE_W + "," + DOT_H + ",0,", "ascii");
-  return Buffer.concat([head, pixels, Buffer.from("\r\nPRINT 1\r\n", "ascii")]);
+  return Buffer.concat([head, aligned, Buffer.from("\r\nPRINT 1\r\n", "ascii")]);
 }
 
 async function renderTspl(markup, options = {}) {
