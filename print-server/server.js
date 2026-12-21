@@ -5,7 +5,7 @@ const path = require("path");
 const { execFile } = require("child_process");
 const iconv = require("iconv-lite");
 const { chzHtml, renderTspl, browserPath } = require("./label-renderer");
-const RENDERER_VERSION = "2026-12-21-native-raster-left2mm";
+const RENDERER_VERSION = "2026-12-21-native-raster-left4mm";
 
 const app = express();
 const PORT = 3001;
