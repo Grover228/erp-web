@@ -2946,7 +2946,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
     const seenExternalOrders = new Set<string>();
     const externalCards = fboExternalDocs.filter(row => {
       const linked = row.summary.externalPvz;
-      if (row.route !== "pvz_crossdock" || !linked?.verifiedItems || !linked.orderNumber || !linked.orderId ||
+      if (!["warehouse","pvz_crossdock"].includes(row.route) || !linked?.verifiedItems || !linked.orderNumber || !linked.orderId ||
           legacyOrderRefs.has(linked.orderId) || legacyOrderRefs.has(linked.orderNumber) || legacyOrderRefs.has(linked.supplyId) ||
           seenExternalOrders.has(linked.orderId)) return false;
       seenExternalOrders.add(linked.orderId);
@@ -2992,6 +2992,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
               onDocumentsChange={setFboExternalDocs} onOpen={d=>void openQrSelection(d)} />
           </div>
 
+          {!!fboExternalDocs.filter(d=>d.summary.plan&&d.status==="draft"&&!d.summary.ozonDraftId&&!d.summary.externalPvz).length&&<div style={{...panelStyle,padding:14,display:"grid",gap:8}}><b>Планы комплектации FBO · ещё не отправлены в Ozon</b>{fboExternalDocs.filter(d=>d.summary.plan&&d.status==="draft"&&!d.summary.ozonDraftId&&!d.summary.externalPvz).map(d=><div key={d.id} style={{border:"1px solid #cbd5e1",padding:10,borderRadius:10}}><b>{d.summary.plan?.destination} · {d.boxes.length||d.summary.plan?.boxes.length} кор.</b><div>{d.summary.plan?.boxes.map((b,i)=>"№"+(i+1)+" "+b.name+" × "+b.packs+" пач.").join(" · ")}</div><small>{d.boxes.length?"Фактически собрано "+d.summary.total+" шт.":"Ожидает сканирования"}</small><div><button type="button" onClick={()=>setFboBoardQrId(d.id)} style={{marginTop:6,padding:8}}>Открыть план</button></div></div>)}</div>}
           <div style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit,minmax(250px,1fr))",

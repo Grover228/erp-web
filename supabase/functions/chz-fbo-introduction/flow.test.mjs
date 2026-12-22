@@ -52,7 +52,7 @@ function scenario(){
  const Deno={serve:fn=>{handler=fn},env:{get:k=>k==="SUPABASE_URL"?"https://mock.invalid":"mock"}};
  new Function("Deno","fetch",...Object.keys(logic),js)(Deno,fetch,...Object.values(logic));
  const call=async(action,extra={})=>(await handler(new Request("https://mock.invalid",{method:"POST",headers:{authorization:"Bearer mock","content-type":"application/json"},body:JSON.stringify({action,...extra})}))).json();
- return {call,sent:()=>realSent,ozonReads:()=>ozonReads,cancelOld:()=>oldCancelled=true,confirmOzon:()=>{orderId=100;supplyId=200;allocations=[{A:1}];}};
+ return {seedPlan:()=>{row={id:docId,created_by:user,route:"warehouse",status:"draft",document_text:"",boxes:[],summary:{packs:[],total:0,toIntroduce:null,alreadyIntroduced:null,plan:{destination:"Test",boxes:[{article:"A",packs:1}]}},updated_at:"2026-12-22T00:00:00Z"}},call,sent:()=>realSent,ozonReads:()=>ozonReads,cancelOld:()=>oldCancelled=true,confirmOzon:()=>{orderId=100;supplyId=200;allocations=[{A:1}];}};
 }
 test("phone saves, laptop validates exact Ozon boxes and sends once after signature",async()=>{
  const m=scenario();const save=await m.call("save_selection",{route:"pvz_crossdock",boxes:[[id]]});assert.equal(save.document.id,docId);assert.equal(save.document.document_text,undefined);assert.equal(save.document.summary.toIntroduce,null);assert.equal(m.sent(),0);
@@ -105,3 +105,5 @@ test("cancelled PVZ can be replaced by warehouse supply preserving confirmed CHZ
  assert.ok((await m.call("rebind_warehouse_order",{id:docId,orderId:"149525931",orderNumber:"2000079645617"})).error);m.cancelOld();const linked=await m.call("rebind_warehouse_order",{id:docId,orderId:"149525931",orderNumber:"2000079645617"});assert.equal(linked.document.status,"confirmed");assert.equal(linked.document.external_id,external);assert.equal(linked.document.summary.externalPvz.placement,"warehouse");
  const created=await m.call("warehouse_cargo_create",{id:docId});assert.equal(created.document.summary.externalPvz.cargo.creationOperationId,"cargo-operation");assert.ok((await m.call("warehouse_cargo_create",{id:docId})).error);const ready=await m.call("warehouse_cargo_check",{id:docId});assert.equal(ready.document.summary.externalPvz.cargo.contentVerified,true);assert.equal(m.sent(),1);
 });
+
+test("warehouse plan is not sent before scans; actual packing updates same row without Ozon calls",async()=>{const m=scenario();m.seedPlan();const blocked=await m.call("start_ozon",{id:docId});assert.ok(blocked.error);const saved=await m.call("save_selection",{route:"warehouse",boxes:[[id]],planId:docId});assert.equal(saved.document.id,docId);assert.equal(saved.document.summary.total,1);assert.equal(saved.document.summary.plan.destination,"Test");assert.equal(m.ozonReads(),0);assert.equal(m.sent(),0);});
