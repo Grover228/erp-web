@@ -102,6 +102,7 @@ async function ozonRead(path:string,body:any){
  const client=Deno.env.get("OZON_CLIENT_ID"),key=Deno.env.get("OZON_API_KEY");
  if(!client||!key)throw Error("Нет подключения Ozon.");
  const r=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":client,"Api-Key":key,"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(16000)});
+ if(r.status===429)throw Error("Ozon ограничил частоту запросов. Документ не отправлен. Подождите немного и повторите сверку один раз.");
  if(!r.ok)throw Error("Ozon не вернул заявку ("+r.status+").");
  return r.json();
 }
@@ -166,8 +167,20 @@ async function requireOzonMatch(row:any,boxesRequired:boolean){
  if(row.route==="pvz_crossdock"&&row.summary.externalPvz){
   const linked=row.summary.externalPvz;
   if(!linked.orderId||!linked.orderNumber||!linked.verifiedItems)throw Error("Сначала свяжите существующую поставку через API.");
+  // One successful exact order/bundle check covers the short signing flow, not every UI click.
+  // Older 208 rows with document_text were necessarily checked before that document was saved.
+  const checked=Date.parse(linked.checkedAt||(row.document_text?row.updated_at:linked.verifiedAt)||"");
+  const age=Date.now()-checked;
+  if(Number.isFinite(age)&&age>=0&&age<5*60_000)return;
   const current=await directOrder(linked.orderId,row.summary.packs);
   if(current.orderNumber!==linked.orderNumber)throw Error("Заявка Ozon изменилась.");
+  row.summary.externalPvz={...linked,checkedAt:new Date().toISOString()};
+  // Persist only the verified snapshot, including before a detached signature; never a CHZ submission.
+  if(row.document_text){
+   const refreshed=await db(DOC,"id=eq."+row.id+"&created_by=eq."+row.created_by+"&updated_at=eq."+encodeURIComponent(row.updated_at)+"&status=eq.draft","PATCH",{summary:row.summary,updated_at:new Date().toISOString()});
+   if(refreshed.length!==1)throw Error("Подборка изменена, обновите журнал.");
+   row.updated_at=refreshed[0].updated_at;
+  }
   return;
  }
  if(row.route==="pvz_direct"){
@@ -234,7 +247,7 @@ async function handle(body:any,user:string){
   if(api.orderNumber!==expectedNumber)throw Error("Номер заявки Ozon не совпадает.");
   const conflicts=await db(DOC,"created_by=eq."+user+"&summary->externalPvz->>orderId=eq."+orderId+"&select=id&limit=2");
   if(conflicts.some((r:any)=>r.id!==row.id))throw Error("Эта заявка уже связана с другой подборкой.");
-  const changed=await db(DOC,"id=eq."+row.id+"&created_by=eq."+user+"&updated_at=eq."+encodeURIComponent(row.updated_at)+"&status=eq.draft","PATCH",{summary:{...row.summary,externalPvz:{...api,verifiedAt:new Date().toISOString()}},updated_at:new Date().toISOString()});
+  const changed=await db(DOC,"id=eq."+row.id+"&created_by=eq."+user+"&updated_at=eq."+encodeURIComponent(row.updated_at)+"&status=eq.draft","PATCH",{summary:{...row.summary,externalPvz:{...api,verifiedAt:new Date().toISOString(),checkedAt:new Date().toISOString()}},updated_at:new Date().toISOString()});
   if(changed.length!==1)throw Error("Подборка изменена. Обновите журнал.");
   return {document:view(changed[0])};
  }

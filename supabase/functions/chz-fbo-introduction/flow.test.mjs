@@ -4,7 +4,7 @@ const js=ts.transpileModule(src,{compilerOptions:{target:ts.ScriptTarget.ES2022,
 const id="10000000-0000-4000-8000-000000000001",user="20000000-0000-4000-8000-000000000002",docId="30000000-0000-4000-8000-000000000003",external="40000000-0000-4000-8000-000000000004";
 const cis="010462120802303321ABCDEFGHIJKLM",inn="123456789012",gtin="4621208023033";
 function scenario(){
- let handler,row,claimed=false,realSent=0,status="APPLIED",orderId=null,supplyId=null,allocations=null;
+ let handler,row,claimed=false,realSent=0,ozonReads=0,status="APPLIED",orderId=null,supplyId=null,allocations=null;
  const json=x=>new Response(JSON.stringify(x),{headers:{"content-type":"application/json"}});
  async function fetch(url,options={}){
   const u=new URL(url),name=u.pathname.split('/').at(-1),method=options.method||"GET",b=options.body?JSON.parse(options.body):null;
@@ -14,6 +14,7 @@ function scenario(){
    if(name==="info")return json([{number:external,type:"LP_INTRODUCE_GOODS",status:"CHECKED_OK"}]);
   }
   if(u.hostname==="api-seller.ozon.ru"){
+   ozonReads++;
    if(u.pathname==="/v3/supply-order/get")return json({orders:[{order_id:"149501826",order_number:"2000079629704",state:"DATA_FILLING",supplies:[{supply_id:"2000079629704",bundle_id:"bundle"}]}]});
    if(u.pathname==="/v1/supply-order/bundle")return json({items:[{offer_id:"A",quantity:1}]});
   }
@@ -45,7 +46,7 @@ function scenario(){
  const Deno={serve:fn=>{handler=fn},env:{get:k=>k==="SUPABASE_URL"?"https://mock.invalid":"mock"}};
  new Function("Deno","fetch",...Object.keys(logic),js)(Deno,fetch,...Object.values(logic));
  const call=async(action,extra={})=>(await handler(new Request("https://mock.invalid",{method:"POST",headers:{authorization:"Bearer mock","content-type":"application/json"},body:JSON.stringify({action,...extra})}))).json();
- return {call,sent:()=>realSent,confirmOzon:()=>{orderId=100;supplyId=200;allocations=[{A:1}];}};
+ return {call,sent:()=>realSent,ozonReads:()=>ozonReads,confirmOzon:()=>{orderId=100;supplyId=200;allocations=[{A:1}];}};
 }
 test("phone saves, laptop validates exact Ozon boxes and sends once after signature",async()=>{
  const m=scenario();const save=await m.call("save_selection",{route:"pvz_crossdock",boxes:[[id]]});assert.equal(save.document.id,docId);assert.equal(save.document.document_text,undefined);assert.equal(save.document.summary.toIntroduce,null);assert.equal(m.sent(),0);
@@ -80,4 +81,6 @@ test("existing PVZ crossdock requires exact API order, never creates new supply"
  assert.ok((await m.call("start_ozon",{id:docId})).error);
  const checked=await m.call("check",{id:docId});assert.equal(checked.document.summary.toIntroduce,1);assert.equal(checked.document.summary.externalPvz.orderId,"149501826");
  assert.ok((await m.call("signing_payload",{id:docId,physicalConfirmed:false})).error);assert.equal(m.sent(),0);
+ const before=m.ozonReads(),p=await m.call("signing_payload",{id:docId,physicalConfirmed:true});assert.ok(p.documentText);
+ const submitted=await m.call("submit",{id:docId,physicalConfirmed:true,documentText:p.documentText,signature:"A".repeat(120)});assert.equal(submitted.document.status,"submitted");assert.equal(m.ozonReads(),before);assert.equal(m.sent(),1);
 });
