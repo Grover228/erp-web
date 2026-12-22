@@ -596,6 +596,9 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
   const [fboLabelOperationId, setFboLabelOperationId] = useState("");
   const [fboLabelUrl, setFboLabelUrl] = useState("");
   const [fboCards, setFboCards] = useState<SavedFboDraft[]>([]);
+  const [fboExternalDocs, setFboExternalDocs] = useState<QrSelection[]>([]);
+  const [fboBoardQrId, setFboBoardQrId] = useState("");
+  const [fboQrLoadKey, setFboQrLoadKey] = useState(0);
   const [fboView, setFboView] = useState<"board" | "picker" | "wizard">("board");
   const [fboStatusSyncing, setFboStatusSyncing] = useState(false);
   const [fboCancellingDraftId, setFboCancellingDraftId] = useState<number | null>(null);
@@ -685,6 +688,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
     if (activeTab === "fbo") {
       setFboError("");
       setFboView("board");
+      setFboBoardQrId("");
       void loadFboCards();
     }
     if (activeTab === "promotions") {
@@ -944,6 +948,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
     try {
       setFboStatusSyncing(true);
       setFboError("");
+      setFboQrLoadKey(key => key + 1);
       const { data, error: invokeError } = await supabase.functions.invoke("ozon-fbo-supply", {
         body: { action: "sync_supply_states" },
       });
@@ -2918,6 +2923,36 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
     const cardsByKanbanStage = (stage: string) =>
       fboCards.filter((row) => String(row.kanban_stage || "PREPARATION") === stage);
 
+    const externalStage = (row: QrSelection) => {
+      // A confirmed marking document is independent of Ozon's readiness to receive cargo.
+      const linked = row.summary.externalPvz as (NonNullable<QrSelection["summary"]["externalPvz"]> & {
+        cargo?: { ids?: string[]; contentVerified?: boolean; labelUrl?: string };
+      }) | undefined;
+      switch (linked?.apiState) {
+        case "READY_TO_SUPPLY": return "READY_TO_SUPPLY";
+        case "ACCEPTED_AT_SUPPLY_WAREHOUSE": return "ACCEPTED_DROPOFF";
+        case "IN_TRANSIT": return "IN_TRANSIT";
+        case "ACCEPTANCE_AT_STORAGE_WAREHOUSE": return "OZON_ACCEPTANCE";
+        case "REPORTS_CONFIRMATION_AWAITING": return "REPORTS";
+        case "COMPLETED": return "COMPLETED";
+        case "CANCELLED": return "CANCELLED";
+        case "REJECTED_AT_SUPPLY_WAREHOUSE":
+        case "REPORT_REJECTED":
+        case "EXPIRED": return "PROBLEM";
+        default: return linked?.cargo?.contentVerified || linked?.cargo?.labelUrl ? "LABELS" : "BOXES";
+      }
+    };
+    const legacyOrderRefs = new Set(fboCards.flatMap(row => [row.order_id, row.supply_id].filter(Boolean).map(String)));
+    const seenExternalOrders = new Set<string>();
+    const externalCards = fboExternalDocs.filter(row => {
+      const linked = row.summary.externalPvz;
+      if (row.route !== "pvz_crossdock" || !linked?.verifiedItems || !linked.orderNumber || !linked.orderId ||
+          legacyOrderRefs.has(linked.orderId) || legacyOrderRefs.has(linked.orderNumber) || legacyOrderRefs.has(linked.supplyId) ||
+          seenExternalOrders.has(linked.orderId)) return false;
+      seenExternalOrders.add(linked.orderId);
+      return true;
+    });
+
     if (fboView === "board") {
       return (
         <section style={{ display: "grid", gap: 14 }}>
@@ -2948,7 +2983,14 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
           </div>
 
           {fboError && <div style={{ background: "#fef2f2", color: "#b91c1c", borderRadius: 12, padding: 13 }}>{fboError}</div>}
-          <OzonFboChzPilot onOpen={d=>void openQrSelection(d)} />
+          <div id="fbo-qr-panel" style={{ display: "grid", gap: 8 }}>
+            {fboBoardQrId && <button type="button" onClick={() => setFboBoardQrId("")}
+              style={{ justifySelf: "start", border: 0, background: "#eff6ff", color: "#005bff", borderRadius: 9, padding: "7px 9px", fontWeight: 900 }}>
+              ← Все заявки с телефона
+            </button>}
+            <OzonFboChzPilot key={fboQrLoadKey} selectionId={fboBoardQrId || undefined}
+              onDocumentsChange={setFboExternalDocs} onOpen={d=>void openQrSelection(d)} />
+          </div>
 
           <div style={{
             display: "grid",
@@ -2959,6 +3001,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
           }}>
               {kanbanColumns.map((column) => {
                 const cards = cardsByKanbanStage(column.id);
+                const imported = externalCards.filter(row => externalStage(row) === column.id);
                 return (
                   <div key={column.id} style={{
                     width: "100%",
@@ -2975,7 +3018,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
                         <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 2 }}>{column.hint}</div>
                       </div>
                       <span style={{ minWidth: 25, height: 25, borderRadius: 999, display: "grid", placeItems: "center", background: "#e2e8f0", color: "#475569", fontSize: 12, fontWeight: 900 }}>
-                        {cards.length}
+                        {cards.length + imported.length}
                       </span>
                     </div>
 
@@ -3055,7 +3098,32 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
                         );
                       })}
 
-                      {!cards.length && (
+                      {imported.map(row => {
+                        const linked = row.summary.externalPvz!;
+                        const checked = row.status === "confirmed" || row.status === "already_introduced";
+                        const article = new Set(row.summary.packs.map(pack => pack.article).filter(Boolean));
+                        return (
+                          <div key={row.id} style={{ border: "1px solid #bfdbfe", background: "#fff", borderRadius: 13, padding: 13, minWidth: 0 }}>
+                            <div style={{ color: "#64748b", fontSize: 10 }}>Заявка Ozon · кросс-докинг</div>
+                            <div style={{ fontWeight: 900, fontSize: 15, marginTop: 2 }}>№{linked.orderNumber}</div>
+                            <div style={{ marginTop: 8, fontSize: 12, color: "#334155", display: "grid", gap: 4 }}>
+                              <div><b>{article.size === 1 ? Array.from(article)[0] : article.size ? `${article.size} арт.` : "Товары"}</b> · {number(row.summary.total)} шт. · {row.boxes.length} кор.</div>
+                              <div style={{ color: checked ? "#166534" : "#475569" }}>
+                                {checked ? "Честный ЗНАК: в обороте" : row.status === "submitted" ? "Честный ЗНАК: на проверке" : "Честный ЗНАК: проверьте документ"}
+                              </div>
+                              {linked.apiState === "DATA_FILLING" && <div title={linked.apiState}>Ozon: заполнение данных</div>}
+                            </div>
+                            <button type="button" onClick={() => {
+                              setFboBoardQrId(row.id);
+                              document.getElementById("fbo-qr-panel")?.scrollIntoView({ block: "start" });
+                            }} style={{ marginTop: 10, border: 0, background: "#eff6ff", color: "#005bff", borderRadius: 9, padding: "7px 9px", fontWeight: 900, fontSize: 11 }}>
+                              Открыть →
+                            </button>
+                          </div>
+                        );
+                      })}
+
+                      {!cards.length && !imported.length && (
                         <div style={{ border: "1px dashed #cbd5e1", borderRadius: 12, padding: "22px 12px", textAlign: "center", color: "#94a3b8", fontSize: 12 }}>
                           Пусто
                         </div>

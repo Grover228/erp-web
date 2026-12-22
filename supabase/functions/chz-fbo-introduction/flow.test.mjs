@@ -17,6 +17,9 @@ function scenario(){
    ozonReads++;
    if(u.pathname==="/v3/supply-order/get")return json({orders:[{order_id:"149501826",order_number:"2000079629704",state:"DATA_FILLING",supplies:[{supply_id:"2000079629704",bundle_id:"bundle"}]}]});
    if(u.pathname==="/v1/supply-order/bundle")return json({items:[{offer_id:"A",quantity:1}]});
+   if(u.pathname==="/v1/cargoes/get")return json({supply:[{supply_id:"2000079629704",cargoes:[{cargo_id:"42",bundle_id:"box",type:"BOX"}]}]});
+   if(u.pathname==="/v1/cargoes-label/create"){assert.equal(b.supply_id,2000079629704);assert.equal(b.cargoes[0].cargo_id,42);return json({operation_id:"label-job"});}
+   if(u.pathname==="/v1/cargoes-label/get")return json({status:"SUCCESS",result:{file_url:"https://example.test/box.pdf"}});
   }
   if(u.pathname==="/auth/v1/user")return json({id:user});
   if(name==="employees")return json([{app_role:"admin",is_active:true}]);
@@ -83,4 +86,13 @@ test("existing PVZ crossdock requires exact API order, never creates new supply"
  assert.ok((await m.call("signing_payload",{id:docId,physicalConfirmed:false})).error);assert.equal(m.sent(),0);
  const before=m.ozonReads(),p=await m.call("signing_payload",{id:docId,physicalConfirmed:true});assert.ok(p.documentText);
  const submitted=await m.call("submit",{id:docId,physicalConfirmed:true,documentText:p.documentText,signature:"A".repeat(120)});assert.equal(submitted.document.status,"submitted");assert.equal(m.ozonReads(),before);assert.equal(m.sent(),1);
+});
+
+test("existing box is read and its label is requested once; no new supply or cargo",async()=>{
+ const m=scenario();await m.call("save_selection",{route:"pvz_crossdock",boxes:[[id]]});
+ await m.call("bind_existing_pvz",{id:docId,orderId:"149501826",orderNumber:"2000079629704"});
+ const refreshed=await m.call("external_pvz_refresh",{id:docId});assert.deepEqual(refreshed.document.summary.externalPvz.cargo.ids,["42"]);assert.equal(refreshed.document.summary.externalPvz.cargo.contentVerified,true);
+ const created=await m.call("external_pvz_label_start",{id:docId});assert.equal(created.document.summary.externalPvz.cargo.labelOperationId,"label-job");
+ const n=m.ozonReads();await m.call("external_pvz_label_start",{id:docId});assert.equal(m.ozonReads(),n);
+ const pdf=await m.call("external_pvz_label_get",{id:docId});assert.equal(pdf.document.summary.externalPvz.cargo.labelUrl,"https://example.test/box.pdf");assert.equal(m.sent(),0);
 });

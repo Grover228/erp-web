@@ -205,7 +205,75 @@ async function requireOzonMatch(row:any,boxesRequired:boolean){
   }
  }
 }
+async function existingPvzRow(id:any,user:string){
+ const row=await getDoc(id,user,true);const linked=row.summary.externalPvz;
+ if(row.route!=="pvz_crossdock"||!linked?.verifiedItems||!/^\d+$/.test(linked.supplyId))throw Error("Сначала свяжите заявку Ozon.");
+ return {row,linked};
+}
+async function cargoSnapshot(row:any,linked:any){
+ const res=await ozonRead("/v1/cargoes/get",{supply_ids:[linked.supplyId]});
+ const supplies=res?.supply||res?.result?.supply;
+ if(!Array.isArray(supplies))throw Error("Ozon вернул неизвестный формат грузомест.");
+ const supply=supplies.find((x:any)=>String(x.supply_id)===linked.supplyId);
+ if(!supply||!Array.isArray(supply.cargoes))throw Error("Ozon не вернул грузоместа этой поставки.");
+ const cargoes=supply.cargoes;
+ const ids=cargoes.map((c:any)=>String(c.cargo_id||""));
+ if(ids.some((i:string)=>!/^\d+$/.test(i))||new Set(ids).size!==ids.length)throw Error("Некорректные ID грузомест.");
+ let contentVerified=false;
+ // This pilot prints only a single known box; no ambiguous allocation or replacement.
+ if(cargoes.length===1&&row.boxes.length===1&&cargoes[0]?.bundle_id){
+  const bundle=await ozonRead("/v1/supply-order/bundle",{bundle_ids:[String(cargoes[0].bundle_id)],is_asc:true,limit:100,query:"",sort_field:"SKU"});
+  const items=bundle?.items||bundle?.result?.items||[];
+  if(items.length){matchOzonItems(row.summary.packs,items);contentVerified=true;}
+ }
+ const old=linked.cargo||{},same=JSON.stringify(old.ids||[])===JSON.stringify(ids);
+ return {...(same?old:{}),ids,contentVerified,checkedAt:new Date().toISOString()};
+}
+async function saveLinked(row:any,linked:any){
+ const changed=await db(DOC,"id=eq."+row.id+"&created_by=eq."+row.created_by+"&updated_at=eq."+encodeURIComponent(row.updated_at),"PATCH",{summary:{...row.summary,externalPvz:linked},updated_at:new Date().toISOString()});
+ if(changed.length!==1)throw Error("Заявка изменена. Обновите журнал.");
+ return view(changed[0]);
+}
 async function handle(body:any,user:string){
+ if(body.action==="external_pvz_refresh"){
+  const {row,linked}=await existingPvzRow(body.id,user);
+  const order=await directOrder(linked.orderId,row.summary.packs);
+  if(order.orderNumber!==linked.orderNumber||order.supplyId!==linked.supplyId)throw Error("Заявка Ozon изменилась.");
+  const cargo=await cargoSnapshot(row,linked);
+  return {document:await saveLinked(row,{...linked,apiState:order.apiState,cargo})};
+ }
+ if(body.action==="external_pvz_label_start"){
+  const {row,linked}=await existingPvzRow(body.id,user);
+  const cargo=linked.cargo;
+  if(!cargo||cargo.ids?.length!==1||row.boxes.length!==1)throw Error("Сначала проверьте, что имеется ровно одно грузоместо.");
+  if(cargo.labelOperationId||cargo.labelUrl||cargo.fileGuid)return {document:view(row)};
+  if(cargo.labelAttemptAt)throw Error("Запрос этикетки уже запускался. Повтор заблокирован до сверки.");
+  const age=Date.now()-Date.parse(cargo.checkedAt);
+  if(!Number.isFinite(age)||age<0||age>5*60_000)throw Error("Сначала обновите грузоместо через Ozon API.");
+  const saved=await saveLinked(row,{...linked,cargo:{...cargo,labelAttemptAt:new Date().toISOString()}});
+  const result=await ozonRead("/v1/cargoes-label/create",{supply_id:Number(linked.supplyId),cargoes:[{cargo_id:Number(cargo.ids[0])}]});
+  const operationId=String(result.operation_id||result.result?.operation_id||"");
+  if(!operationId)throw Error("Ozon не подтвердил запрос этикетки. Повтор заблокирован.");
+  const next=await getDoc(body.id,user,true);
+  return {document:await saveLinked(next,{...next.summary.externalPvz,cargo:{...next.summary.externalPvz.cargo,labelOperationId:operationId,labelStatus:"IN_PROGRESS"}})};
+ }
+ if(body.action==="external_pvz_label_get"){
+  const {row,linked}=await existingPvzRow(body.id,user),cargo=linked.cargo;
+  if(!cargo?.labelOperationId)throw Error("Сначала запросите этикетку.");
+  const result=await ozonRead("/v1/cargoes-label/get",{operation_id:cargo.labelOperationId});
+  const status=String(result.status||result.result?.status||"IN_PROGRESS"),rawUrl=String(result.result?.file_url||""),guid=String(result.result?.file_guid||result.result?.file_id||"");
+  const labelUrl=/^https:\/\//i.test(rawUrl)?rawUrl:"";
+  const fileGuid=/^[a-zA-Z0-9_-]{1,150}$/.test(guid)?guid:"";
+  return {document:await saveLinked(row,{...linked,cargo:{...cargo,labelStatus:status,labelUrl,fileGuid}})};
+ }
+ if(body.action==="external_pvz_label_pdf"){
+  const {linked}=await existingPvzRow(body.id,user),guid=linked.cargo?.fileGuid;
+  if(!guid||!/^[-_a-zA-Z0-9]{1,150}$/.test(guid))throw Error("PDF ещё не готов.");
+  const r=await fetch("https://api-seller.ozon.ru/v1/cargoes-label/file/"+encodeURIComponent(guid),{headers:{"Client-Id":Deno.env.get("OZON_CLIENT_ID")!,"Api-Key":Deno.env.get("OZON_API_KEY")!},redirect:"error",signal:AbortSignal.timeout(20000)});
+  if(!r.ok)throw Error("Ozon не отдал файл этикетки ("+r.status+").");
+  const bytes=new Uint8Array(await r.arrayBuffer());if(bytes.length>2_000_000||new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")throw Error("Получен не PDF.");
+  let raw="";for(const b of bytes)raw+=String.fromCharCode(b);return {pdf:btoa(raw)};
+ }
  if(body.action==="pvz_lookup")return {lookup:await lookupDirectPoint()};
  if(body.action==="list")return {documents:await db(DOC,"created_by=eq."+user+"&select="+safeCols+"&order=created_at.desc&limit=20")};
  if(body.action==="save_selection"){

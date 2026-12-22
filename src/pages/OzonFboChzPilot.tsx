@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {supabase} from "../supabase";
 import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
-export type QrSelection={id:string;route:string;boxes:string[][];summary:{packs:Array<{id:string;number:string;quantity:number;article:string;name:string;gtin:string;documents:Array<{certificate_number:string;certificate_date:string}>}>;total:number;toIntroduce:number|null;alreadyIntroduced:number|null;ozonDraftId?:string;ozonAttemptAt?:string;externalPvz?:{orderId:string;orderNumber:string;supplyId:string;verifiedItems:boolean;apiState:string};direct?:{address:string;orderNumber:string;orderId?:string;verifiedItems:boolean;verification:string}};status:string;external_id?:string;upstream_status?:string;detail?:string;created_at:string};
+export type QrSelection={id:string;route:string;boxes:string[][];summary:{packs:Array<{id:string;number:string;quantity:number;article:string;name:string;gtin:string;documents:Array<{certificate_number:string;certificate_date:string}>}>;total:number;toIntroduce:number|null;alreadyIntroduced:number|null;ozonDraftId?:string;ozonAttemptAt?:string;externalPvz?:{orderId:string;orderNumber:string;supplyId:string;verifiedItems:boolean;apiState:string;cargo?:{ids:string[];contentVerified:boolean;checkedAt:string;labelOperationId?:string;labelStatus?:string;labelUrl?:string;fileGuid?:string;labelAttemptAt?:string}};direct?:{address:string;orderNumber:string;orderId?:string;verifiedItems:boolean;verification:string}};status:string;external_id?:string;upstream_status?:string;detail?:string;created_at:string};
 const btn={border:"1px solid #cbd5e1",background:"#fff",borderRadius:10,padding:"10px 12px",fontWeight:800,cursor:"pointer"} as const;
 const primary={...btn,background:"#005bff",color:"#fff",border:0};
 export async function invokeChzFbo(body:any){
@@ -11,7 +11,7 @@ export async function invokeChzFbo(body:any){
  return data;
 }
 const statusNames:Record<string,string>={draft:"Черновик",submitting:"Отправляется — не повторять",submitted:"На проверке ЧЗ",confirmed:"В обороте",already_introduced:"Уже в обороте",rejected:"Требуется сверка",uncertain:"Ответ не подтверждён"};
-export default function OzonFboChzPilot({selectionId,onOpen}:{selectionId?:string;onOpen?:(d:QrSelection)=>void}){
+export default function OzonFboChzPilot({selectionId,onOpen,onDocumentsChange}:{selectionId?:string;onOpen?:(d:QrSelection)=>void;onDocumentsChange?:(docs:QrSelection[])=>void}){
  const [docs,setDocs]=useState<QrSelection[]>([]),[selected,setSelected]=useState(selectionId||""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[physical,setPhysical]=useState(false),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState("");
  const lock=useRef(false);
  const [lookup,setLookup]=useState<any>(null);
@@ -21,6 +21,9 @@ export default function OzonFboChzPilot({selectionId,onOpen}:{selectionId?:strin
  const list=async()=>{const r=await invokeChzFbo({action:"list"});setDocs(Array.isArray(r.documents)?r.documents:[]);};
  async function work(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError("");try{await fn()}catch(e){setError(e instanceof Error?e.message:"Ошибка ERP.")}finally{setBusy(false);lock.current=false;}}
  useEffect(()=>{setSelected(selectionId||"");setPhysical(false);void work(list)},[selectionId]);
+ useEffect(()=>{onDocumentsChange?.(docs)},[docs,onDocumentsChange]);
+ const externalAction=async(action:string)=>{if(!row)return;const r=await invokeChzFbo({action,id:row.id});setDocs(prev=>prev.map(d=>d.id===row.id?r.document:d));};
+ const downloadLabel=async()=>{if(!row)return;const r=await invokeChzFbo({action:"external_pvz_label_pdf",id:row.id});const bytes=Uint8Array.from(atob(r.pdf),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));const a=document.createElement("a");a.href=url;a.download=`ozon-${row.summary.externalPvz?.orderNumber}-box.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};
  const refresh=async()=>{if(!row)return;const r=await invokeChzFbo({action:"refresh",id:row.id});setDocs(prev=>prev.map(d=>d.id===row.id?r.document:d));};
  const check=async()=>{if(!row)return;const r=await invokeChzFbo({action:"check",id:row.id});setDocs(prev=>prev.map(d=>d.id===row.id?r.document:d));setPhysical(false);};
  async function sign(){
@@ -68,7 +71,18 @@ export default function OzonFboChzPilot({selectionId,onOpen}:{selectionId?:strin
    {row.summary.direct&&<small>{row.summary.direct.address} · {row.summary.direct.verifiedItems?"Состав проверен через Ozon API":"Состав подтверждён оператором по кабинету Ozon"}</small>}
    {row.summary.ozonAttemptAt&&!row.summary.ozonDraftId&&<div style={{color:"#9a3412"}}>Создание черновика Ozon уже запущено. Проверьте журнал поставок; повторная заявка заблокирована.</div>}
    {row.route==="pvz_crossdock"&&row.status==="draft"&&!row.summary.ozonDraftId&&!row.summary.externalPvz&&!row.summary.ozonAttemptAt&&<details><summary>Связать уже оформленную поставку Ozon в ПВЗ</summary><p>Введите внутренний ID из адреса страницы Ozon и номер заявки. ERP сверит артикул и количество через Seller API; новая заявка не создаётся.</p><label>Внутренний ID Ozon<input style={{...btn,width:"100%",boxSizing:"border-box"}} value={existingId} onChange={e=>setExistingId(e.target.value)}/></label><label>Номер заявки Ozon<input style={{...btn,width:"100%",boxSizing:"border-box"}} value={existingNumber} onChange={e=>setExistingNumber(e.target.value)}/></label><button style={primary} disabled={busy||!existingId.trim()||!existingNumber.trim()} type="button" onClick={()=>void work(async()=>{const r=await invokeChzFbo({action:"bind_existing_pvz",id:row.id,orderId:existingId,orderNumber:existingNumber});setDocs(prev=>prev.map(d=>d.id===row.id?r.document:d));})}>Сверить и связать по API</button></details>}
-   {row.summary.externalPvz&&<small>Состав проверен через Ozon API. Поштучные QR Ozon и грузоместа должны быть оформлены до сдачи; их физическую наклейку ERP не подтверждает.</small>}
+   {row.summary.externalPvz&&<div style={{display:"grid",gap:8,padding:10,border:"1px solid #cbd5e1",borderRadius:10}}><b>Грузоместо и транспортная этикетка Ozon</b>
+    <small>Статус Ozon: {row.summary.externalPvz.apiState}. Поштучные QR Ozon обязательны для этой поставки; их наличие не подтверждается этикеткой коробки.</small>
+    <button style={btn} disabled={busy} type="button" onClick={()=>void work(()=>externalAction("external_pvz_refresh"))}>Обновить грузоместо и статус Ozon</button>
+    {row.summary.externalPvz.cargo&&<><div>Коробок в Ozon: <b>{row.summary.externalPvz.cargo.ids.length}</b> · состав коробки: {row.summary.externalPvz.cargo.contentVerified?"сверен":"ещё не подтверждён"}</div>
+     {row.summary.externalPvz.cargo.ids.length===1&&row.boxes.length===1&&!row.summary.externalPvz.cargo.labelOperationId&&!row.summary.externalPvz.cargo.labelAttemptAt&&<button style={primary} disabled={busy} type="button" onClick={()=>void work(()=>externalAction("external_pvz_label_start"))}>Запросить транспортную этикетку</button>}
+     {row.summary.externalPvz.cargo.labelOperationId&&!row.summary.externalPvz.cargo.labelUrl&&!row.summary.externalPvz.cargo.fileGuid&&<button style={btn} disabled={busy} type="button" onClick={()=>void work(()=>externalAction("external_pvz_label_get"))}>Проверить готовность PDF</button>}
+     {row.summary.externalPvz.cargo.labelStatus&&<small>Этикетка: {row.summary.externalPvz.cargo.labelStatus}</small>}
+     {row.summary.externalPvz.cargo.labelUrl&&<a href={row.summary.externalPvz.cargo.labelUrl} target="_blank" rel="noreferrer">Открыть транспортную этикетку PDF</a>}
+     {row.summary.externalPvz.cargo.fileGuid&&<button style={primary} disabled={busy} type="button" onClick={()=>void work(downloadLabel)}>Скачать транспортную этикетку PDF</button>}
+     {row.summary.externalPvz.cargo.ids.length!==1&&<small>Нужна сверка количества коробок. ERP не создаёт и не удаляет грузоместа автоматически.</small>}
+    </>}
+   </div>}
    {onOpen&&row.route==="pvz_crossdock"&&row.status==="draft"&&!row.summary.externalPvz&&<button style={primary} disabled={busy||!!(row.summary.ozonAttemptAt&&!row.summary.ozonDraftId)} type="button" onClick={()=>onOpen(row)}>{row.summary.ozonDraftId?"Открыть связанную поставку":"Оформить поставку Ozon"}</button>}
    {row.route==="warehouse"&&!row.summary.ozonDraftId&&<small>Для этого пилота выберите прямую или кросс-док поставку через ПВЗ.</small>}
    {(row.summary.ozonDraftId||row.summary.direct||row.summary.externalPvz)&&["draft","already_introduced"].includes(row.status)&&<button style={btn} disabled={busy} type="button" onClick={()=>void work(check)}>Сверить состав и статусы ЧЗ</button>}
