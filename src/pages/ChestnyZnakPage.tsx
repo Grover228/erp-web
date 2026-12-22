@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import ChestnyZnakConnectionPanel from "./ChestnyZnakConnectionPanel";
 import { supabase } from "../supabase";
 import { getCryptoProCertificates, signChallengeWithCryptoPro, verifyDetachedSignatureWithCryptoPro, verifyAttachedSignatureWithCryptoPro, type CryptoProCertificateInfo, type CryptoProDetachedVerification } from "../integrations/cryptopro";
 import { checkChzSignature } from "../integrations/chzSignatureCheck";
@@ -593,6 +594,10 @@ export default function ChestnyZnakPage() {
         </div>
       </section>
 
+      <ChestnyZnakConnectionPanel onRenewed={loadServerStatus} />
+      <details style={{ border: "1px solid #e2e8f0", borderRadius: 14, padding: 12, background: "#fff" }}>
+        <summary style={{ cursor: "pointer", fontWeight: 800 }}>Резервный способ: ручная настройка и подпись</summary>
+        <div style={{display:"grid",gap:14,marginTop:12}}>
       <section style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 18, padding: 18, display: "grid", gap: 14 }}>
         <div>
           <div style={{ fontWeight: 900, fontSize: 18 }}>1. Устройство СУЗ</div>
@@ -760,6 +765,9 @@ export default function ChestnyZnakPage() {
           </div>
         </details>
       </section>
+
+        </div>
+      </details>
 
       {auth && (
         <section style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#166534", borderRadius: 18, padding: 18, display: "grid", gap: 10 }}>
