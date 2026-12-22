@@ -96,7 +96,41 @@ function aggregate(items:any[]){
  return JSON.stringify([...map.entries()].sort((a,b)=>a[0].localeCompare(b[0])));
 }
 function matchOzonItems(packs:any[],items:any[]){if(aggregate(packs)!==aggregate(items))throw Error("Состав отсканированных пачек не совпадает с составом поставки Ozon.");}
+// Direct PVZ item QR labels are not published through Seller API (Ozon for dev, 14.11.2026).
+// A direct order is created in Seller. If the read API exposes it, independently check its exact composition.
+async function ozonRead(path:string,body:any){
+ const client=Deno.env.get("OZON_CLIENT_ID"),key=Deno.env.get("OZON_API_KEY");
+ if(!client||!key)throw Error("Нет подключения Ozon.");
+ const r=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":client,"Api-Key":key,"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(16000)});
+ if(!r.ok)throw Error("Ozon не вернул заявку ("+r.status+").");
+ return r.json();
+}
+async function directOrder(number:string,packs:any[]){
+ const response=await ozonRead("/v3/supply-order/get",{order_ids:[number]});
+ const orders=response?.orders||response?.result?.orders||[];
+ const order=orders.find((o:any)=>String(o.order_id)===number);
+ if(!order)throw Error("Ozon не вернул заявку с этим внутренним номером.");
+ const state=String(order.state||order.status||"");
+ if(/CANCEL|REJECT|ERROR/i.test(state))throw Error("Заявка Ozon отменена или недоступна.");
+ if(!Array.isArray(order.supplies)||order.supplies.length!==1)throw Error("В заявке несколько поставок или состав ещё не готов.");
+ const supply=order.supplies[0],bundleId=String(supply?.bundle_id||"");
+ if(!bundleId)throw Error("Ozon не вернул товарный состав.");
+ const bundle=await ozonRead("/v1/supply-order/bundle",{bundle_ids:[bundleId],is_asc:true,limit:100,query:"",sort_field:"SKU"});
+ const items=bundle?.items||bundle?.result?.items||[];
+ matchOzonItems(packs,items);
+ return {orderId:number,orderNumber:String(order.order_number||number),supplyId:String(supply.supply_id||""),apiState:state,verifiedItems:true};
+}
+function directConfirmation(row:any){
+ const d=row.summary.direct;
+ if(!d||!d.labelsConfirmed||!d.quantitiesConfirmed||!d.orderNumber||!d.address)throw Error("Сначала оформите прямую поставку в Ozon Seller и подтвердите её состав и поштучные QR-этикетки.");
+ return d;
+}
 async function requireOzonMatch(row:any,boxesRequired:boolean){
+ if(row.route==="pvz_direct"){
+  const direct=directConfirmation(row);
+  if(direct.verifiedItems)await directOrder(direct.orderId,row.summary.packs);
+  return;
+ }
  const id=row.summary.ozonDraftId;if(!id)throw Error("Сначала оформите поставку Ozon по сохранённой подборке.");
  const r=await getOzonDraft(String(id));
  matchOzonItems(row.summary.packs,r.workflow_data?.items);
@@ -123,11 +157,27 @@ async function handle(body:any,user:string){
   const claims=await db(CLAIM,"batch_id="+inFilter(ids)+"&select=batch_id,document_id");
   if(claims.length)throw Error("Одна из пачек уже включена в документ. Откройте журнал.");
   const local=await localData(body.boxes);
+  if(route==="pvz_direct"&&local.all.length>300)throw Error("Прямая поставка в ПВЗ ограничена 300 изделиями; разделите подборку.");
   const existing=await db(DOC,"created_by=eq."+user+"&route=eq."+route+"&boxes=eq."+encodeURIComponent(JSON.stringify(body.boxes))+"&select="+safeCols+"&order=created_at.desc&limit=1");
   if(existing.length)return {document:existing[0]};
   const summary={packs:local.packRows,total:local.all.length,toIntroduce:null,alreadyIntroduced:null};
   const rows=await db(DOC,"","POST",{created_by:user,route,boxes:body.boxes,summary,document_text:"",status:"draft"});
   return {document:view(rows[0])};
+ }
+ if(body.action==="bind_direct"){
+  const row=await getDoc(body.id,user,true);
+  if(row.route!=="pvz_direct"||row.status!=="draft"||row.document_text)throw Error("Нельзя изменить привязку этой подборки.");
+  const orderNumber=String(body.orderNumber||"").trim(),address=String(body.address||"").trim();
+  if(!orderNumber||orderNumber.length>100||!address||address.length>160||body.quantitiesConfirmed!==true||body.labelsConfirmed!==true)throw Error("Укажите заявку, ПВЗ и подтвердите состав и QR-этикетки.");
+  let api:any={verifiedItems:false,orderNumber};
+  if(body.manual!==true){
+   if(!/^\d+$/.test(orderNumber))throw Error("Для автоматической сверки нужен внутренний числовой order_id Ozon.");
+   api=await directOrder(orderNumber,row.summary.packs);
+  }
+  // Seller API cannot attest physical item QR labels. That fact is confirmed explicitly by the operator.
+  const direct={...api,address,labelsConfirmed:true,quantitiesConfirmed:true,confirmedAt:new Date().toISOString(),verification:api.verifiedItems?"api_items":"operator"};
+  if(row.summary.direct&&String(row.summary.direct.orderNumber)!==String(direct.orderNumber))throw Error("Подборка уже связана с другой заявкой. Нужна сверка.");
+  return {document:view(await appendStatus(row,{summary:{...row.summary,direct}},"draft"))};
  }
  if(body.action==="start_ozon"){
   const row=await getDoc(body.id,user,true);
@@ -151,7 +201,7 @@ async function handle(body:any,user:string){
   if(row.status!=="draft"&&row.status!=="already_introduced")throw Error("Проверяйте отправленный документ в журнале.");
   await requireOzonMatch(row,true);
   const {document,summary}=await evaluate(row.boxes,await token());
-  const next={...summary,ozonDraftId:row.summary.ozonDraftId,ozonAttemptAt:row.summary.ozonAttemptAt};
+  const next={...summary,ozonDraftId:row.summary.ozonDraftId,ozonAttemptAt:row.summary.ozonAttemptAt,direct:row.summary.direct};
   return {document:view(await appendStatus(row,{summary:next,document_text:document,status:summary.toIntroduce?"draft":"already_introduced"},row.status))};
  }
  if(body.action==="signing_payload"){

@@ -57,7 +57,7 @@ export default function OzonFboPackingTest(){
   }catch{setSoundStatus("unavailable");}
  },[]);
  useEffect(()=>()=>{const ctx=audioRef.current;audioRef.current=null;if(ctx&&ctx.state!=="closed")void ctx.close().catch(()=>{});},[]);
- useEffect(()=>{alive.current=true;let active=true;void supabase.auth.getUser().then(({data,error})=>{if(!active)return;if(error||!data.user){setError("Требуется вход в ERP");return;}storageKey.current="erp:fbo-packing:v2:"+data.user.id;let next={...emptyPacking(),route:"pvz_crossdock" as Route};try{localStorage.removeItem("erp:fbo-packing-test:v1:"+data.user.id);const saved=localStorage.getItem(storageKey.current);if(saved)next=restorePacking(saved);}catch{setError("Локальное сохранение недоступно");}draftRef.current=next;setDraft(next);setReady(true);});return()=>{active=false;alive.current=false;};},[]);
+ useEffect(()=>{alive.current=true;let active=true;void supabase.auth.getUser().then(({data,error})=>{if(!active)return;if(error||!data.user){setError("Требуется вход в ERP");return;}storageKey.current="erp:fbo-packing:v2:"+data.user.id;let next={...emptyPacking(),route:"pvz_direct" as Route};try{localStorage.removeItem("erp:fbo-packing-test:v1:"+data.user.id);const saved=localStorage.getItem(storageKey.current);if(saved)next=restorePacking(saved);}catch{setError("Локальное сохранение недоступно");}draftRef.current=next;setDraft(next);setReady(true);});return()=>{active=false;alive.current=false;};},[]);
  const commit=useCallback((next:Packing)=>{draftRef.current=next;setDraft(next);setPreview(false);setSavedId("");try{localStorage.setItem(storageKey.current,JSON.stringify(next));}catch{setError("Не удалось сохранить черновик на телефоне");}},[]);
  const scan=useCallback(async(raw:string)=>{
   if(lock.current||!storageKey.current)return;
@@ -99,7 +99,7 @@ export default function OzonFboPackingTest(){
    {preview&&<div style={{background:"#eff6ff",padding:12,borderRadius:10}}><b>Тестовый состав — не отправлен в Ozon</b><div>{routeNames[draft.route]}</div>{summary.items.map(i=><div key={i.article}>{i.article} — {i.quantity} шт.</div>)}<button type="button" style={{...btn,marginTop:8}} onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(summary,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="fbo-packing-test.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Скачать состав JSON</button></div>}
    {preview&&<OzonFboSupplyPreview draft={draft} />}
    <button type="button" style={btn} disabled={!ready||busy||!draft.boxes.length||!!draft.current.length} onClick={()=>{const last=draftRef.current.boxes.at(-1);if(!last)return;commit({...draftRef.current,boxes:draftRef.current.boxes.slice(0,-1),current:last.packs});}}>Открыть последнюю коробку</button>
-   <button type="button" style={btn} disabled={!ready||busy} onClick={()=>{if(window.confirm("Очистить только локальный тестовый черновик?")){commit({...emptyPacking(),route:"pvz_crossdock" as Route});setNotice("");setError("");}}}>Начать новый тест</button>
+   <button type="button" style={btn} disabled={!ready||busy} onClick={()=>{if(window.confirm("Очистить только локальный тестовый черновик?")){commit({...emptyPacking(),route:"pvz_direct" as Route});setNotice("");setError("");}}}>Начать новый тест</button>
   </section>
  </div>;
 }

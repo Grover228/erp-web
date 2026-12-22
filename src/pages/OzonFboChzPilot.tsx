@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {supabase} from "../supabase";
 import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
-export type QrSelection={id:string;route:string;boxes:string[][];summary:{packs:Array<{id:string;number:string;quantity:number;article:string;name:string;gtin:string;documents:Array<{certificate_number:string;certificate_date:string}>}>;total:number;toIntroduce:number|null;alreadyIntroduced:number|null;ozonDraftId?:string;ozonAttemptAt?:string};status:string;external_id?:string;upstream_status?:string;detail?:string;created_at:string};
+export type QrSelection={id:string;route:string;boxes:string[][];summary:{packs:Array<{id:string;number:string;quantity:number;article:string;name:string;gtin:string;documents:Array<{certificate_number:string;certificate_date:string}>}>;total:number;toIntroduce:number|null;alreadyIntroduced:number|null;ozonDraftId?:string;ozonAttemptAt?:string;direct?:{address:string;orderNumber:string;orderId?:string;verifiedItems:boolean;verification:string}};status:string;external_id?:string;upstream_status?:string;detail?:string;created_at:string};
 const btn={border:"1px solid #cbd5e1",background:"#fff",borderRadius:10,padding:"10px 12px",fontWeight:800,cursor:"pointer"} as const;
 const primary={...btn,background:"#005bff",color:"#fff",border:0};
 export async function invokeChzFbo(body:any){
@@ -14,6 +14,7 @@ const statusNames:Record<string,string>={draft:"Черновик",submitting:"О
 export default function OzonFboChzPilot({selectionId,onOpen}:{selectionId?:string;onOpen?:(d:QrSelection)=>void}){
  const [docs,setDocs]=useState<QrSelection[]>([]),[selected,setSelected]=useState(selectionId||""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[physical,setPhysical]=useState(false),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState("");
  const lock=useRef(false);
+ const [directNumber,setDirectNumber]=useState(""),[directAddress,setDirectAddress]=useState("Саранск, ул. Семашко, 9А"),[directQuantities,setDirectQuantities]=useState(false),[directLabels,setDirectLabels]=useState(false),[directManual,setDirectManual]=useState(false);
  const row=docs.find(d=>d.id===selected);
  const list=async()=>{const r=await invokeChzFbo({action:"list"});setDocs(Array.isArray(r.documents)?r.documents:[]);};
  async function work(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError("");try{await fn()}catch(e){setError(e instanceof Error?e.message:"Ошибка ERP.")}finally{setBusy(false);lock.current=false;}}
@@ -37,15 +38,28 @@ export default function OzonFboChzPilot({selectionId,onOpen}:{selectionId?:strin
   <div style={{fontWeight:900,fontSize:17}}>📦 Заявки с телефона · Честный ЗНАК</div>
   <small>Соберите коробки телефоном → откройте заявку на ноутбуке → оформите Ozon → подпишите ввод в оборот. Складские движения здесь не проводятся.</small>
   <button type="button" style={btn} disabled={busy} onClick={()=>void work(list)}>Обновить заявки</button>
-  {!selectionId&&<label>Серверные заявки<select style={{...btn,width:"100%"}} disabled={busy} value={selected} onChange={e=>{setSelected(e.target.value);setPhysical(false);setError("")}}><option value="">Выберите заявку</option>{docs.map(d=><option key={d.id} value={d.id}>{new Date(d.created_at).toLocaleString("ru-RU")} · {d.summary.total} шт. · {d.boxes.length} кор. · {statusNames[d.status]||d.status}</option>)}</select></label>}
+  {!selectionId&&<label>Серверные заявки<select style={{...btn,width:"100%"}} disabled={busy} value={selected} onChange={e=>{setSelected(e.target.value);setPhysical(false);setDirectNumber("");setDirectQuantities(false);setDirectLabels(false);setDirectManual(false);setError("")}}><option value="">Выберите заявку</option>{docs.map(d=><option key={d.id} value={d.id}>{new Date(d.created_at).toLocaleString("ru-RU")} · {d.summary.total} шт. · {d.boxes.length} кор. · {statusNames[d.status]||d.status}</option>)}</select></label>}
   {row&&<div style={{display:"grid",gap:8}}>
    <b>{row.boxes.length} коробок · {row.summary.packs.length} пачек · {row.summary.total} шт.</b>
    {row.boxes.map((box,i)=><div key={i} style={{borderTop:"1px solid #e2e8f0",paddingTop:6}}><b>Коробка {i+1}</b> {row.summary.packs.filter(p=>box.includes(p.id)).map(p=>p.number+" · "+p.article+" × "+p.quantity).join("; ")}</div>)}
-   <div>Ozon: {row.summary.ozonDraftId?"заявка №"+row.summary.ozonDraftId:"ещё не оформлена"}</div>
+   <div>Ozon: {row.summary.direct?"прямая заявка №"+row.summary.direct.orderNumber:row.summary.ozonDraftId?"заявка №"+row.summary.ozonDraftId:"ещё не оформлена"}</div>
+   {row.route==="pvz_direct"&&row.status==="draft"&&!row.summary.direct&&<div style={{display:"grid",gap:8,padding:10,border:"1px solid #cbd5e1",borderRadius:10}}>
+    <b>Прямая поставка в ПВЗ</b>
+    <div>{Object.entries(row.summary.packs.reduce<Record<string,number>>((m,p)=>({...m,[p.article]:(m[p.article]||0)+p.quantity}),{})).map(([a,q])=><div key={a}>{a} × {q} шт.</div>)}</div>
+    <a href="https://seller.ozon.ru/app/supply/orders" target="_blank" rel="noreferrer">Открыть Ozon Seller → Создать поставку в ПВЗ</a>
+    <small>Выберите прямую поставку, укажите точку и точный состав выше. Сгенерируйте, привяжите и наклейте уникальные QR Ozon в кабинете. Seller API эти QR пока не выдаёт.</small>
+    <label>Номер оформленной заявки (для сверки через API — внутренний order_id)<input style={{...btn,width:"100%",boxSizing:"border-box"}} value={directNumber} onChange={e=>setDirectNumber(e.target.value)}/></label>
+    <label>ПВЗ назначения<input style={{...btn,width:"100%",boxSizing:"border-box"}} value={directAddress} onChange={e=>setDirectAddress(e.target.value)}/></label>
+    <label><input type="checkbox" checked={directQuantities} onChange={e=>setDirectQuantities(e.target.checked)}/> Состав этой прямой поставки совпадает с QR-подборкой.</label>
+    <label><input type="checkbox" checked={directLabels} onChange={e=>setDirectLabels(e.target.checked)}/> Уникальные QR Ozon напечатаны, привязаны и наклеены на каждую упаковку.</label>
+    <label><input type="checkbox" checked={directManual} onChange={e=>setDirectManual(e.target.checked)}/> Подтвердить состав по кабинету вручную, если Ozon API не видит эту заявку.</label>
+    <button style={primary} type="button" disabled={busy||!directNumber.trim()||!directAddress.trim()||!directQuantities||!directLabels} onClick={()=>void work(async()=>{const r=await invokeChzFbo({action:"bind_direct",id:row.id,orderNumber:directNumber,address:directAddress,quantitiesConfirmed:directQuantities,labelsConfirmed:directLabels,manual:directManual});setDocs(prev=>prev.map(d=>d.id===row.id?r.document:d));})}>Связать прямую поставку</button>
+   </div>}
+   {row.summary.direct&&<small>{row.summary.direct.address} · {row.summary.direct.verifiedItems?"Состав проверен через Ozon API":"Состав подтверждён оператором по кабинету Ozon"}</small>}
    {row.summary.ozonAttemptAt&&!row.summary.ozonDraftId&&<div style={{color:"#9a3412"}}>Создание черновика Ozon уже запущено. Проверьте журнал поставок; повторная заявка заблокирована.</div>}
    {onOpen&&row.route==="pvz_crossdock"&&row.status==="draft"&&<button style={primary} disabled={busy||!!(row.summary.ozonAttemptAt&&!row.summary.ozonDraftId)} type="button" onClick={()=>onOpen(row)}>{row.summary.ozonDraftId?"Открыть связанную поставку":"Оформить поставку Ozon"}</button>}
-   {row.route!=="pvz_crossdock"&&!row.summary.ozonDraftId&&<small>В этом пилоте оформление Ozon доступно для кросс-докинга через ПВЗ.</small>}
-   {row.summary.ozonDraftId&&["draft","already_introduced"].includes(row.status)&&<button style={btn} disabled={busy} type="button" onClick={()=>void work(check)}>Сверить состав и статусы ЧЗ</button>}
+   {row.route==="warehouse"&&!row.summary.ozonDraftId&&<small>Для этого пилота выберите прямую или кросс-док поставку через ПВЗ.</small>}
+   {(row.summary.ozonDraftId||row.summary.direct)&&["draft","already_introduced"].includes(row.status)&&<button style={btn} disabled={busy} type="button" onClick={()=>void work(check)}>Сверить состав и статусы ЧЗ</button>}
    {row.summary.toIntroduce!==null&&<div>К вводу: <b>{row.summary.toIntroduce}</b> · уже в обороте: {row.summary.alreadyIntroduced}</div>}
    {row.summary.toIntroduce!==null&&<details><summary>Разрешительные документы</summary>{[...new Set(row.summary.packs.flatMap(p=>p.documents.map(d=>d.certificate_number+" от "+d.certificate_date)))].map(d=><div key={d}>{d}</div>)}</details>}
    {row.status==="draft"&&Number(row.summary.toIntroduce)>0&&<>

@@ -57,3 +57,14 @@ test("phone saves, laptop validates exact Ozon boxes and sends once after signat
  assert.ok((await m.call("submit",{id:docId,physicalConfirmed:true,documentText:p.documentText,signature:"A".repeat(120)})).error);
  assert.equal(m.sent(),1);const refreshed=await m.call("refresh",{id:docId});assert.equal(refreshed.document.status,"confirmed");
 });
+test("direct PVZ uses operator-confirmed Seller order and labels, never creates crossdock",async()=>{
+ const m=scenario();
+ const saved=await m.call("save_selection",{route:"pvz_direct",boxes:[[id]]});assert.equal(saved.document.route,"pvz_direct");
+ assert.ok((await m.call("start_ozon",{id:docId})).error);
+ assert.ok((await m.call("check",{id:docId})).error);
+ assert.ok((await m.call("bind_direct",{id:docId,manual:true,orderNumber:"ORDER-1",address:"Семашко 9А",quantitiesConfirmed:true,labelsConfirmed:false})).error);
+ const linked=await m.call("bind_direct",{id:docId,manual:true,orderNumber:"ORDER-1",address:"Семашко 9А",quantitiesConfirmed:true,labelsConfirmed:true});assert.equal(linked.document.summary.direct.verification,"operator");
+ const checked=await m.call("check",{id:docId});assert.equal(checked.document.summary.toIntroduce,1);assert.equal(checked.document.summary.direct.orderNumber,"ORDER-1");
+ const p=await m.call("signing_payload",{id:docId,physicalConfirmed:true});assert.ok(p.documentText);
+ const signed=await m.call("submit",{id:docId,physicalConfirmed:true,documentText:p.documentText,signature:"A".repeat(120)});assert.equal(signed.document.status,"submitted");assert.equal(m.sent(),1);
+});
