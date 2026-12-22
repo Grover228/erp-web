@@ -5,3 +5,5 @@
 
 /* Task cards in the editor must not inherit the circular close-button sizing. */
 .bm-check-row{display:flex;align-items:flex-start;gap:10px;margin:7px 0;min-width:0}.bm-check-row input{margin-top:15px}.bm-detail .bm-check-row .bm-task,.bm-check-row .bm-task{display:grid;flex:1 1 0%;float:none;width:auto;height:auto;min-width:0;min-height:64px;max-width:none;font-size:14px;line-height:1.4;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;word-break:normal;text-align:left;border-radius:10px;background:#fff}.bm-check-row .bm-task strong,.bm-check-row .bm-task small,.bm-check-row .bm-task .bm-status{display:block;line-height:1.4;white-space:normal;overflow-wrap:anywhere}.bm-goals{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}.bm-editor label:has(input[type=checkbox]){display:flex;flex-direction:row;gap:10px;align-items:center}.bm-editor input[type=checkbox]{width:18px;height:18px;accent-color:#20887d}
+
+.bm-month-ticks{grid-template-columns:repeat(auto-fit,minmax(48px,1fr))}.bm-cash-months small span{color:#607583;font-size:13px}.bm-cash-input label{max-width:260px}
