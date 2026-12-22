@@ -163,6 +163,13 @@ function directConfirmation(row:any){
  return d;
 }
 async function requireOzonMatch(row:any,boxesRequired:boolean){
+ if(row.route==="pvz_crossdock"&&row.summary.externalPvz){
+  const linked=row.summary.externalPvz;
+  if(!linked.orderId||!linked.orderNumber||!linked.verifiedItems)throw Error("Сначала свяжите существующую поставку через API.");
+  const current=await directOrder(linked.orderId,row.summary.packs);
+  if(current.orderNumber!==linked.orderNumber)throw Error("Заявка Ozon изменилась.");
+  return;
+ }
  if(row.route==="pvz_direct"){
   const direct=directConfirmation(row);
   if(direct.verifiedItems)await directOrder(direct.orderId,row.summary.packs);
@@ -217,16 +224,30 @@ async function handle(body:any,user:string){
   if(row.summary.direct&&String(row.summary.direct.orderNumber)!==String(direct.orderNumber))throw Error("Подборка уже связана с другой заявкой. Нужна сверка.");
   return {document:view(await appendStatus(row,{summary:{...row.summary,direct}},"draft"))};
  }
+ if(body.action==="bind_existing_pvz"){
+  const row=await getDoc(body.id,user,true);
+  if(row.route!=="pvz_crossdock"||row.status!=="draft"||row.document_text||row.summary.ozonDraftId||row.summary.ozonAttemptAt)throw Error("Нельзя изменить привязку этой подборки.");
+  const orderId=String(body.orderId||"").trim(),expectedNumber=String(body.orderNumber||"").trim();
+  if(!/^\d{1,18}$/.test(orderId)||!/^\d{1,18}$/.test(expectedNumber))throw Error("Укажите внутренний ID и номер заявки Ozon.");
+  if(row.summary.externalPvz&&row.summary.externalPvz.orderId!==orderId)throw Error("Подборка уже связана с другой поставкой.");
+  const api=await directOrder(orderId,row.summary.packs);
+  if(api.orderNumber!==expectedNumber)throw Error("Номер заявки Ozon не совпадает.");
+  const conflicts=await db(DOC,"created_by=eq."+user+"&summary->externalPvz->>orderId=eq."+orderId+"&select=id&limit=2");
+  if(conflicts.some((r:any)=>r.id!==row.id))throw Error("Эта заявка уже связана с другой подборкой.");
+  const changed=await db(DOC,"id=eq."+row.id+"&created_by=eq."+user+"&updated_at=eq."+encodeURIComponent(row.updated_at)+"&status=eq.draft","PATCH",{summary:{...row.summary,externalPvz:{...api,verifiedAt:new Date().toISOString()}},updated_at:new Date().toISOString()});
+  if(changed.length!==1)throw Error("Подборка изменена. Обновите журнал.");
+  return {document:view(changed[0])};
+ }
  if(body.action==="start_ozon"){
   const row=await getDoc(body.id,user,true);
-  if(row.status!=="draft"||row.route!=="pvz_crossdock"||row.summary.ozonDraftId||row.summary.ozonAttemptAt)throw Error("Создание заявки уже было начато. Проверьте журнал.");
+  if(row.status!=="draft"||row.route!=="pvz_crossdock"||row.summary.ozonDraftId||row.summary.ozonAttemptAt||row.summary.externalPvz)throw Error("Создание заявки уже было начато. Проверьте журнал.");
   const rows=await db(DOC,"id=eq."+row.id+"&created_by=eq."+user+"&updated_at=eq."+encodeURIComponent(row.updated_at)+"&status=eq.draft","PATCH",{summary:{...row.summary,ozonAttemptAt:new Date().toISOString()},updated_at:new Date().toISOString()});
   if(rows.length!==1)throw Error("Подборка уже изменена или обрабатывается. Обновите журнал.");
   return {document:view(rows[0])};
  }
  if(body.action==="bind_ozon"){
   const row=await getDoc(body.id,user,true);
-  if(row.status!=="draft"||row.route!=="pvz_crossdock")throw Error("Подборка не может быть связана с этой поставкой.");
+  if(row.status!=="draft"||row.route!=="pvz_crossdock"||row.summary.externalPvz)throw Error("Подборка не может быть связана с этой поставкой.");
   const draftId=String(body.draftId||"");
   if(!/^\d+$/.test(draftId))throw Error("Некорректный номер поставки.");
   if(row.summary.ozonDraftId && String(row.summary.ozonDraftId)!==draftId)throw Error("Подборка уже связана с другим черновиком Ozon.");
@@ -239,7 +260,7 @@ async function handle(body:any,user:string){
   if(row.status!=="draft"&&row.status!=="already_introduced")throw Error("Проверяйте отправленный документ в журнале.");
   await requireOzonMatch(row,true);
   const {document,summary}=await evaluate(row.boxes,await token());
-  const next={...summary,ozonDraftId:row.summary.ozonDraftId,ozonAttemptAt:row.summary.ozonAttemptAt,direct:row.summary.direct};
+  const next={...summary,ozonDraftId:row.summary.ozonDraftId,ozonAttemptAt:row.summary.ozonAttemptAt,direct:row.summary.direct,externalPvz:row.summary.externalPvz};
   return {document:view(await appendStatus(row,{summary:next,document_text:document,status:summary.toIntroduce?"draft":"already_introduced"},row.status))};
  }
  if(body.action==="signing_payload"){

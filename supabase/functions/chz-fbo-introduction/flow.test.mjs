@@ -13,6 +13,10 @@ function scenario(){
    if(name==="create"){assert.equal(b.type,"LP_INTRODUCE_GOODS");assert.equal(b.document_format,"MANUAL");assert.equal(JSON.parse(Buffer.from(b.product_document,"base64").toString()).products[0].uit_code,cis);realSent++;status="INTRODUCED";return json(external);}
    if(name==="info")return json([{number:external,type:"LP_INTRODUCE_GOODS",status:"CHECKED_OK"}]);
   }
+  if(u.hostname==="api-seller.ozon.ru"){
+   if(u.pathname==="/v3/supply-order/get")return json({orders:[{order_id:"149501826",order_number:"2000079629704",state:"DATA_FILLING",supplies:[{supply_id:"2000079629704",bundle_id:"bundle"}]}]});
+   if(u.pathname==="/v1/supply-order/bundle")return json({items:[{offer_id:"A",quantity:1}]});
+  }
   if(u.pathname==="/auth/v1/user")return json({id:user});
   if(name==="employees")return json([{app_role:"admin",is_active:true}]);
   if(name==="chz_integration_state")return json([{gis_token:"mock",gis_expires_at:"2099-01-01"}]);
@@ -67,4 +71,13 @@ test("direct PVZ uses operator-confirmed Seller order and labels, never creates 
  const checked=await m.call("check",{id:docId});assert.equal(checked.document.summary.toIntroduce,1);assert.equal(checked.document.summary.direct.orderNumber,"ORDER-1");
  const p=await m.call("signing_payload",{id:docId,physicalConfirmed:true});assert.ok(p.documentText);
  const signed=await m.call("submit",{id:docId,physicalConfirmed:true,documentText:p.documentText,signature:"A".repeat(120)});assert.equal(signed.document.status,"submitted");assert.equal(m.sent(),1);
+});
+
+test("existing PVZ crossdock requires exact API order, never creates new supply",async()=>{
+ const m=scenario();await m.call("save_selection",{route:"pvz_crossdock",boxes:[[id]]});
+ assert.ok((await m.call("bind_existing_pvz",{id:docId,orderId:"149501826",orderNumber:"999"})).error);
+ const linked=await m.call("bind_existing_pvz",{id:docId,orderId:"149501826",orderNumber:"2000079629704"});assert.equal(linked.document.summary.externalPvz.orderNumber,"2000079629704");
+ assert.ok((await m.call("start_ozon",{id:docId})).error);
+ const checked=await m.call("check",{id:docId});assert.equal(checked.document.summary.toIntroduce,1);assert.equal(checked.document.summary.externalPvz.orderId,"149501826");
+ assert.ok((await m.call("signing_payload",{id:docId,physicalConfirmed:false})).error);assert.equal(m.sent(),0);
 });
