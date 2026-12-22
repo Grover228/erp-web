@@ -143,7 +143,7 @@ async function lookupDirectPoint(){
  }
  return {points,clusterMatches:matches,clusterChecked,successful,matched:points.length>0,checkedAt:new Date().toISOString(),returned:results.size};
 }
-async function directOrder(number:string,packs:any[]){
+async function directOrder(number:string,packs:any[],withItems=false){
  const response=await ozonRead("/v3/supply-order/get",{order_ids:[number]});
  const orders=response?.orders||response?.result?.orders||[];
  const order=orders.find((o:any)=>String(o.order_id)===number);
@@ -156,7 +156,7 @@ async function directOrder(number:string,packs:any[]){
  const bundle=await ozonRead("/v1/supply-order/bundle",{bundle_ids:[bundleId],is_asc:true,limit:100,query:"",sort_field:"SKU"});
  const items=bundle?.items||bundle?.result?.items||[];
  matchOzonItems(packs,items);
- return {orderId:number,orderNumber:String(order.order_number||number),supplyId:String(supply.supply_id||""),apiState:state,verifiedItems:true};
+ return {orderId:number,orderNumber:String(order.order_number||number),supplyId:String(supply.supply_id||""),apiState:state,verifiedItems:true,...(withItems?{items}: {})};
 }
 function directConfirmation(row:any){
  const d=row.summary.direct;
@@ -215,8 +215,8 @@ async function cargoSnapshot(row:any,linked:any){
  const supplies=res?.supply||res?.result?.supply;
  if(!Array.isArray(supplies))throw Error("Ozon вернул неизвестный формат грузомест.");
  const supply=supplies.find((x:any)=>String(x.supply_id)===linked.supplyId);
- if(!supply||!Array.isArray(supply.cargoes))throw Error("Ozon не вернул грузоместа этой поставки.");
- const cargoes=supply.cargoes;
+ if(supply&&!Array.isArray(supply.cargoes))throw Error("Ozon не вернул грузоместа этой поставки.");
+ const cargoes=supply?.cargoes||[];
  const ids=cargoes.map((c:any)=>String(c.cargo_id||""));
  if(ids.some((i:string)=>!/^\d+$/.test(i))||new Set(ids).size!==ids.length)throw Error("Некорректные ID грузомест.");
  let contentVerified=false;
@@ -235,6 +235,45 @@ async function saveLinked(row:any,linked:any){
  return view(changed[0]);
 }
 async function handle(body:any,user:string){
+ if(body.action==="rebind_warehouse_order"){
+  const {row,linked}=await existingPvzRow(body.id,user);
+  if(row.status!=="confirmed"&&row.status!=="already_introduced")throw Error("Сначала завершите проверку маркировки.");
+  const orderId=String(body.orderId||"").trim(),expectedNumber=String(body.orderNumber||"").trim();
+  if(!/^\d{1,18}$/.test(orderId)||!/^\d{1,18}$/.test(expectedNumber)||orderId===linked.orderId)throw Error("Укажите новую складскую заявку.");
+  const oldRes=await ozonRead("/v3/supply-order/get",{order_ids:[linked.orderId]});
+  const old=(oldRes?.orders||oldRes?.result?.orders||[]).find((o:any)=>String(o.order_id)===linked.orderId);
+  if(!old||String(old.state||old.status)!=="CANCELLED")throw Error("Ozon ещё не подтвердил отмену предыдущей заявки.");
+  const next=await directOrder(orderId,row.summary.packs);
+  if(next.orderNumber!==expectedNumber)throw Error("Номер новой заявки не совпадает.");
+  const conflicts=await db(DOC,"created_by=eq."+user+"&summary->externalPvz->>orderId=eq."+orderId+"&select=id&limit=2");
+  if(conflicts.some((r:any)=>r.id!==row.id))throw Error("Заявка уже связана с другой подборкой.");
+  return {document:await saveLinked(row,{...next,placement:"warehouse",verifiedAt:new Date().toISOString(),previousOrders:[...(linked.previousOrders||[]),{orderId:linked.orderId,orderNumber:linked.orderNumber,apiState:"CANCELLED"}]})};
+ }
+ if(body.action==="warehouse_cargo_create"){
+  const {row,linked}=await existingPvzRow(body.id,user);
+  if(linked.placement!=="warehouse"||row.boxes.length!==1)throw Error("Действие доступно только для одной складской коробки.");
+  if(linked.cargo?.creationAttemptAt||linked.cargo?.creationOperationId)throw Error("Операция уже запускалась. Проверьте грузоместо.");
+  const order=await directOrder(linked.orderId,row.summary.packs,true);
+  if(order.orderNumber!==linked.orderNumber||order.supplyId!==linked.supplyId||order.apiState!=="DATA_FILLING")throw Error("Ozon не разрешает заполнение этой поставки.");
+  const cargo=await cargoSnapshot(row,linked);
+  if(cargo.ids.length)throw Error("Грузоместо уже существует. ERP не заменяет напечатанные этикетки.");
+  const items=(order as any).items.map((i:any)=>({offer_id:String(i.offer_id||i.contractor_item_code||""),barcode:String(i.barcode||""),quant:Math.max(1,Number(i.quant||1)),quantity:Number(i.quantity)}));
+  if(items.some((i:any)=>!i.offer_id||!i.barcode||!Number.isSafeInteger(i.quantity)||i.quantity<=0))throw Error("Ozon не вернул штрихкод или точный состав.");
+  await saveLinked(row,{...linked,cargo:{...cargo,creationAttemptAt:new Date().toISOString()}});
+  const result=await ozonRead("/v1/cargoes/create",{supply_id:Number(linked.supplyId),delete_current_version:false,cargoes:[{key:"box-001",value:{type:"BOX",items}}]});
+  const operationId=String(result.operation_id||result.result?.operation_id||"");
+  if(!operationId)throw Error("Запрос грузоместа не подтверждён. Повтор заблокирован до сверки.");
+  const current=await getDoc(body.id,user,true);return {document:await saveLinked(current,{...current.summary.externalPvz,cargo:{...current.summary.externalPvz.cargo,creationOperationId:operationId}})};
+ }
+ if(body.action==="warehouse_cargo_check"){
+  const {row,linked}=await existingPvzRow(body.id,user),op=linked.cargo?.creationOperationId;
+  if(!op)throw Error("Сначала отправьте состав коробки.");
+  const result=await ozonRead("/v2/cargoes/create/info",{operation_id:op});
+  const status=String(result.status||result.result?.status||"IN_PROGRESS");
+  if(status==="FAILED")throw Error("Ozon отказал в создании грузоместа. Повтор заблокирован до сверки.");
+  if(status!=="SUCCESS")return {document:view(row)};
+  const cargo=await cargoSnapshot(row,linked);return {document:await saveLinked(row,{...linked,cargo:{...cargo,creationOperationId:op}})};
+ }
  if(body.action==="external_pvz_refresh"){
   const {row,linked}=await existingPvzRow(body.id,user);
   const order=await directOrder(linked.orderId,row.summary.packs);
@@ -246,6 +285,7 @@ async function handle(body:any,user:string){
   const {row,linked}=await existingPvzRow(body.id,user);
   const cargo=linked.cargo;
   if(!cargo||cargo.ids?.length!==1||row.boxes.length!==1)throw Error("Сначала проверьте, что имеется ровно одно грузоместо.");
+  if(linked.placement==="warehouse"&&!cargo.contentVerified)throw Error("Сначала подтвердите точный состав коробки через Ozon API.");
   if(cargo.labelOperationId||cargo.labelUrl||cargo.fileGuid)return {document:view(row)};
   if(cargo.labelAttemptAt)throw Error("Запрос этикетки уже запускался. Повтор заблокирован до сверки.");
   const age=Date.now()-Date.parse(cargo.checkedAt);

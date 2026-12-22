@@ -4,7 +4,7 @@ const js=ts.transpileModule(src,{compilerOptions:{target:ts.ScriptTarget.ES2022,
 const id="10000000-0000-4000-8000-000000000001",user="20000000-0000-4000-8000-000000000002",docId="30000000-0000-4000-8000-000000000003",external="40000000-0000-4000-8000-000000000004";
 const cis="010462120802303321ABCDEFGHIJKLM",inn="123456789012",gtin="4621208023033";
 function scenario(){
- let handler,row,claimed=false,realSent=0,ozonReads=0,status="APPLIED",orderId=null,supplyId=null,allocations=null;
+ let handler,row,claimed=false,realSent=0,ozonReads=0,status="APPLIED",oldCancelled=false,warehouseCargo=false,orderId=null,supplyId=null,allocations=null;
  const json=x=>new Response(JSON.stringify(x),{headers:{"content-type":"application/json"}});
  async function fetch(url,options={}){
   const u=new URL(url),name=u.pathname.split('/').at(-1),method=options.method||"GET",b=options.body?JSON.parse(options.body):null;
@@ -16,9 +16,11 @@ function scenario(){
   if(u.hostname==="ir-20.ozone.ru"){assert.equal(options.headers,undefined);return new Response("%PDF-1.4\nTEST");}
   if(u.hostname==="api-seller.ozon.ru"){
    ozonReads++;
-   if(u.pathname==="/v3/supply-order/get")return json({orders:[{order_id:"149501826",order_number:"2000079629704",state:"DATA_FILLING",supplies:[{supply_id:"2000079629704",bundle_id:"bundle"}]}]});
-   if(u.pathname==="/v1/supply-order/bundle")return json({items:[{offer_id:"A",quantity:1}]});
-   if(u.pathname==="/v1/cargoes/get")return json({supply:[{supply_id:"2000079629704",cargoes:[{cargo_id:"42",bundle_id:"box",type:"BOX"}]}]});
+   if(u.pathname==="/v3/supply-order/get"){const id=String(b.order_ids[0]),isNew=id==="149525931";return json({orders:[{order_id:id,order_number:isNew?"2000079645617":"2000079629704",state:!isNew&&oldCancelled?"CANCELLED":"DATA_FILLING",supplies:[{supply_id:isNew?"2000079645617":"2000079629704",bundle_id:"bundle"}]}]});}
+   if(u.pathname==="/v1/supply-order/bundle")return json({items:[{offer_id:"A",quantity:1,barcode:"1234567890123",quant:1}]});
+   if(u.pathname==="/v1/cargoes/get"){const id=String(b.supply_ids[0]);return json({supply:[{supply_id:id,cargoes:id==="2000079645617"&&!warehouseCargo?[]:[{cargo_id:"42",bundle_id:"box",type:"BOX"}]}]});}
+   if(u.pathname==="/v1/cargoes/create"){assert.equal(b.delete_current_version,false);assert.equal(b.cargoes[0].value.items[0].quantity,1);warehouseCargo=true;return json({operation_id:"cargo-operation"});}
+   if(u.pathname==="/v2/cargoes/create/info")return json({status:"SUCCESS"});
    if(u.pathname==="/v1/cargoes-label/create"){assert.equal(b.supply_id,2000079629704);assert.equal(b.cargoes[0].cargo_id,42);return json({operation_id:"label-job"});}
    if(u.pathname==="/v1/cargoes-label/get")return json({status:"SUCCESS",result:{file_url:"https://ir-20.ozone.ru/s3/supplier-document-parser/box.pdf"}});
   }
@@ -50,7 +52,7 @@ function scenario(){
  const Deno={serve:fn=>{handler=fn},env:{get:k=>k==="SUPABASE_URL"?"https://mock.invalid":"mock"}};
  new Function("Deno","fetch",...Object.keys(logic),js)(Deno,fetch,...Object.values(logic));
  const call=async(action,extra={})=>(await handler(new Request("https://mock.invalid",{method:"POST",headers:{authorization:"Bearer mock","content-type":"application/json"},body:JSON.stringify({action,...extra})}))).json();
- return {call,sent:()=>realSent,ozonReads:()=>ozonReads,confirmOzon:()=>{orderId=100;supplyId=200;allocations=[{A:1}];}};
+ return {call,sent:()=>realSent,ozonReads:()=>ozonReads,cancelOld:()=>oldCancelled=true,confirmOzon:()=>{orderId=100;supplyId=200;allocations=[{A:1}];}};
 }
 test("phone saves, laptop validates exact Ozon boxes and sends once after signature",async()=>{
  const m=scenario();const save=await m.call("save_selection",{route:"pvz_crossdock",boxes:[[id]]});assert.equal(save.document.id,docId);assert.equal(save.document.document_text,undefined);assert.equal(save.document.summary.toIntroduce,null);assert.equal(m.sent(),0);
@@ -96,4 +98,10 @@ test("existing box is read and its label is requested once; no new supply or car
  const created=await m.call("external_pvz_label_start",{id:docId});assert.equal(created.document.summary.externalPvz.cargo.labelOperationId,"label-job");
  const n=m.ozonReads();await m.call("external_pvz_label_start",{id:docId});assert.equal(m.ozonReads(),n);
  const pdf=await m.call("external_pvz_label_get",{id:docId});assert.equal(pdf.document.summary.externalPvz.cargo.labelUrl,"https://ir-20.ozone.ru/s3/supplier-document-parser/box.pdf");const downloaded=await m.call("external_pvz_label_pdf",{id:docId,format:"original"});assert.equal(Buffer.from(downloaded.pdf,"base64").toString(),"%PDF-1.4\nTEST");assert.equal(m.sent(),0);
+});
+
+test("cancelled PVZ can be replaced by warehouse supply preserving confirmed CHZ and creating exact mono cargo once",async()=>{
+ const m=scenario();await m.call("save_selection",{route:"pvz_crossdock",boxes:[[id]]});await m.call("bind_existing_pvz",{id:docId,orderId:"149501826",orderNumber:"2000079629704"});await m.call("check",{id:docId});const p=await m.call("signing_payload",{id:docId,physicalConfirmed:true});await m.call("submit",{id:docId,physicalConfirmed:true,documentText:p.documentText,signature:"A".repeat(120)});await m.call("refresh",{id:docId});
+ assert.ok((await m.call("rebind_warehouse_order",{id:docId,orderId:"149525931",orderNumber:"2000079645617"})).error);m.cancelOld();const linked=await m.call("rebind_warehouse_order",{id:docId,orderId:"149525931",orderNumber:"2000079645617"});assert.equal(linked.document.status,"confirmed");assert.equal(linked.document.external_id,external);assert.equal(linked.document.summary.externalPvz.placement,"warehouse");
+ const created=await m.call("warehouse_cargo_create",{id:docId});assert.equal(created.document.summary.externalPvz.cargo.creationOperationId,"cargo-operation");assert.ok((await m.call("warehouse_cargo_create",{id:docId})).error);const ready=await m.call("warehouse_cargo_check",{id:docId});assert.equal(ready.document.summary.externalPvz.cargo.contentVerified,true);assert.equal(m.sent(),1);
 });
