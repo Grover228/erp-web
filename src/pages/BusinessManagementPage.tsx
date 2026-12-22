@@ -1,12 +1,12 @@
 import {useEffect,useState} from "react";
 import {supabase} from "../supabase";
 import "./businessManagement.css";
-import BusinessCashForecast,{type FinanceForecast} from "./BusinessCashForecast";
+import BusinessCashForecast,{type FinanceForecast,type FinanceBaseline,type FinanceActuals} from "./BusinessCashForecast";
 
 type Status = "done" | "active" | "planned" | "risk";
 type Task = {id:string; parent_id:string|null; title:string; branch:string; description:string; next_step:string; status:Status; due_on:string|null; remind_on:string|null; completed_at:string|null;is_goal:boolean;goal_quantity:number|null;goal_unit:string;goal_budget:string;goal_return:string};
 type Metric = {label:string; plan:number; actual:number|null; unit:string; note:string};
-type Plan = {updated:string; metrics:Metric[];finance?:FinanceForecast};
+type Plan = {updated:string; metrics:Metric[];finance?:FinanceForecast;financePlanBaseline?:FinanceBaseline;financeActuals?:FinanceActuals};
 type Comment = {id:string;task_id:string;body:string;created_at:string};
 type Draft = Pick<Task,"title"|"branch"|"description"|"next_step"|"status"|"due_on"|"remind_on"|"is_goal"|"goal_quantity"|"goal_unit"|"goal_budget"|"goal_return">;
 const statusLabel:Record<Status,string>={done:"Выполнено",active:"В работе",planned:"Запланировано",risk:"Требует решения"};
@@ -52,7 +52,7 @@ export default function BusinessManagementPage(){
     </article>})}</div>
     <div className="bm-goal-bottom"><strong>Не смешиваем планы и текущие дела.</strong> Оперативные задачи производства, отгрузок и ERP находятся в «Списке задач».</div>
   </section>}
-  {tab==="Финансовый календарь"&&<BusinessCashForecast model={plan?.finance}/>}
+  {tab==="Финансовый календарь"&&<BusinessCashForecast model={plan?.finance} baseline={plan?.financePlanBaseline} actuals={plan?.financeActuals}/>}
   {tab==="Таймлайн"&&<div className="bm-project-timeline">{goals.map(g=><section key={g.id} className="bm-branch"><h2>{g.title} · {g.goal_quantity?.toLocaleString("ru-RU")} {g.goal_unit}</h2><div className="bm-timeline">{[...descendants(g.id).filter(t=>t.due_on),g].filter(t=>t.due_on).sort((a,b)=>a.due_on!.localeCompare(b.due_on!)).map(t=><div className="bm-timeline-row" key={t.id}><time>{formatDate(t.due_on)}</time><div>{card(t)}</div></div>)}</div><small className="bm-updated">Этапы без согласованных дат — внутри проекта.</small></section>)}</div>}
   {tab==="План-факт"&&<><div className="bm-metrics">{(plan?.metrics??[]).map(m=><article key={m.label}><h2>{m.label}</h2><div><span>План <strong>{m.plan.toLocaleString("ru-RU")} {m.unit}</strong></span><span>Факт <strong>{m.actual===null?"Не сверено":m.actual.toLocaleString("ru-RU")+" "+m.unit}</strong></span></div>{m.actual!==null&&m.plan>0&&<><progress value={Math.max(0,Math.min(100,m.actual/m.plan*100))} max={100}/><small>{Math.round(m.actual/m.plan*100)}% плана · {m.actual-m.plan>0?"+":""}{(m.actual-m.plan).toLocaleString("ru-RU")} {m.unit}</small></>}<p>{m.note}</p></article>)}</div><p className="bm-updated">Деньги предприятия — данные ERP; внешние и личные остатки — отдельная сверка «Фабрики к маю». Не складываем дважды.</p></>}
   {tab==="Риски и решения"&&<div className="bm-risks">{tasks.filter(t=>(strategicIds.has(t.id)||t.branch==="Стратегия и деньги")&&(t.status==="risk"||t.status==="active")).map(t=><section key={t.id}>{card(t)}<p>{t.description}</p><b>Следующий шаг: {t.next_step||"Уточнить по факту"}</b></section>)}</div>}
