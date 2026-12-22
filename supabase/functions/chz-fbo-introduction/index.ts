@@ -328,6 +328,26 @@ async function handle(body:any,user:string){
   }
   let raw="";for(const b of result)raw+=String.fromCharCode(b);return {pdf:btoa(raw)};
  }
+ if(body.action==="sync_linked_statuses"){
+  const rows=await db(DOC,"created_by=eq."+user+"&select=*&order=created_at.desc&limit=60");
+  const confirmedStates=new Set(["ACCEPTED_AT_SUPPLY_WAREHOUSE","IN_TRANSIT","ACCEPTANCE_AT_STORAGE_WAREHOUSE","REPORTS_CONFIRMATION_AWAITING","COMPLETED"]);
+  const external=rows.filter((r:any)=>r.summary.externalPvz?.verifiedItems&&/^\d+$/.test(String(r.summary.externalPvz.orderId))&&!["COMPLETED","CANCELLED","EXPIRED"].includes(r.summary.externalPvz.apiState));
+  let states=new Map<string,string>();
+  if(external.length){const raw=await ozonRead("/v3/supply-order/get",{order_ids:external.map((r:any)=>String(r.summary.externalPvz.orderId))});for(const o of raw?.orders||raw?.result?.orders||[])if(o?.state)states.set(String(o.order_id),String(o.state));}
+  const now=new Date().toISOString();
+  for(const row of rows){
+   const linked=row.summary.externalPvz,draftId=row.summary.ozonDraftId;
+   let state=linked?states.get(String(linked.orderId))||linked.apiState:"";
+   if(!linked&&draftId&&/^\d+$/.test(String(draftId))){const drafts=await db("ozon_fbo_drafts","draft_id=eq."+draftId+"&select=ozon_state&limit=1");state=drafts[0]?.ozon_state||"";}
+   if(!state)continue;
+   const shipment=row.summary.shipment||{};
+   const first=confirmedStates.has(state)&&!shipment.handoffObservedAt;
+   const stateChanged=linked&&linked.apiState!==state;
+   if(!first&&!stateChanged)continue;
+   await db(DOC,"id=eq."+row.id+"&created_by=eq."+user+"&updated_at=eq."+encodeURIComponent(row.updated_at),"PATCH",{summary:{...row.summary,...(stateChanged?{externalPvz:{...linked,apiState:state}}:{}),shipment:{...shipment,...(first?{handoffObservedAt:now}:{})}},updated_at:now});
+  }
+  return {ok:true};
+ }
  if(body.action==="wizard_labels_pdf"){
   const row=await getDoc(body.id,user,true);
   if(!row.summary.ozonDraftId||row.summary.externalPvz||row.route!=="warehouse")throw Error("Нет складской заявки с QR-подборкой.");

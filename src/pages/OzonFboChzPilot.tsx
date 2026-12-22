@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {supabase} from "../supabase";
 import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
-export type QrSelection={id:string;route:string;boxes:string[][];summary:{packs:Array<{id:string;number:string;quantity:number;article:string;name:string;gtin:string;documents:Array<{certificate_number:string;certificate_date:string}>}>;total:number;plan?:{destination:string;dropoff:string;boxes:Array<{article:string;name:string;packs:number;quantity?:number}>};toIntroduce:number|null;alreadyIntroduced:number|null;ozonDraftId?:string;ozonAttemptAt?:string;externalPvz?:{orderId:string;orderNumber:string;supplyId:string;verifiedItems:boolean;apiState:string;placement?:string;cargo?:{ids:string[];contentVerified:boolean;checkedAt:string;labelOperationId?:string;labelStatus?:string;labelUrl?:string;fileGuid?:string;labelAttemptAt?:string;creationAttemptAt?:string;creationOperationId?:string}};direct?:{address:string;orderNumber:string;orderId?:string;verifiedItems:boolean;verification:string}};status:string;external_id?:string;upstream_status?:string;detail?:string;created_at:string};
+export type QrSelection={id:string;route:string;boxes:string[][];summary:{packs:Array<{id:string;number:string;quantity:number;article:string;name:string;gtin:string;documents:Array<{certificate_number:string;certificate_date:string}>}>;total:number;shipment?:{destination:string;dropoffName?:string;dropoffAddress?:string;slotFrom?:string;slotTo?:string;handoffAt?:string;handoffObservedAt?:string;deliveryEstimate?:number;acceptanceEstimate?:number;source?:string};plan?:{destination:string;dropoff:string;boxes:Array<{article:string;name:string;packs:number;quantity?:number}>};toIntroduce:number|null;alreadyIntroduced:number|null;ozonDraftId?:string;ozonAttemptAt?:string;externalPvz?:{orderId:string;orderNumber:string;supplyId:string;verifiedItems:boolean;apiState:string;placement?:string;cargo?:{ids:string[];contentVerified:boolean;checkedAt:string;labelOperationId?:string;labelStatus?:string;labelUrl?:string;fileGuid?:string;labelAttemptAt?:string;creationAttemptAt?:string;creationOperationId?:string}};direct?:{address:string;orderNumber:string;orderId?:string;verifiedItems:boolean;verification:string}};status:string;external_id?:string;upstream_status?:string;detail?:string;created_at:string};
 const btn={border:"1px solid #cbd5e1",background:"#fff",borderRadius:10,padding:"10px 12px",fontWeight:800,cursor:"pointer"} as const;
 const primary={...btn,background:"#005bff",color:"#fff",border:0};
 export async function invokeChzFbo(body:any){
@@ -9,6 +9,26 @@ export async function invokeChzFbo(body:any){
  if(error){let msg=error.message;try{msg=(await (error as any).context.json())?.error||msg}catch{}throw Error(msg);}
  if(data?.error)throw Error(data.error);
  return data;
+}
+export async function printFboLabels(row:QrSelection){
+ const preview=window.open("","_blank");
+ if(!preview)throw Error("Разрешите всплывающие окна для печати.");
+ preview.document.title="Печать транспортных этикеток";
+ preview.document.body.textContent="Подготавливаю этикетки А4…";
+ try{
+  const action=row.summary.externalPvz?"external_pvz_label_pdf":"wizard_labels_pdf";
+  const r=await invokeChzFbo({action,id:row.id});
+  const bytes=Uint8Array.from(atob(r.pdf),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+  if(preview.closed){URL.revokeObjectURL(url);return;}
+  const doc=preview.document;doc.body.replaceChildren();doc.body.style.margin="0";
+  const toolbar=doc.createElement("div");toolbar.style.cssText="padding:10px;background:#fff;display:flex;align-items:center;gap:12px;font:14px sans-serif";
+  const button=doc.createElement("button");button.textContent="Печать А4";button.style.cssText="padding:10px 20px;background:#005bff;color:white;border:0;border-radius:8px;font-weight:bold";toolbar.append(button);
+  const hint=doc.createElement("span");hint.textContent="Выберите принтер и масштаб 100%. Если диалог не открылся, используйте значок печати в PDF.";toolbar.append(hint);
+  const frame=doc.createElement("iframe");frame.title="Транспортные этикетки А4";frame.style.cssText="border:0;width:100%;height:calc(100vh - 64px);display:block";
+  const print=()=>{try{frame.contentWindow?.focus();frame.contentWindow?.print()}catch{hint.textContent="Нажмите значок принтера в просмотре PDF."}};
+  button.onclick=print;frame.onload=()=>{preview.focus();print()};frame.src=url;doc.body.append(toolbar,frame);
+  preview.addEventListener("pagehide",()=>URL.revokeObjectURL(url),{once:true});
+ }catch(e){if(!preview.closed)preview.document.body.textContent=e instanceof Error?e.message:"Не удалось подготовить PDF";throw e}
 }
 const statusNames:Record<string,string>={draft:"Черновик",submitting:"Отправляется — не повторять",submitted:"На проверке ЧЗ",confirmed:"В обороте",already_introduced:"Уже в обороте",rejected:"Требуется сверка",uncertain:"Ответ не подтверждён"};
 export default function OzonFboChzPilot({selectionId,onOpen,onDocumentsChange}:{selectionId?:string;onOpen?:(d:QrSelection)=>void;onDocumentsChange?:(docs:QrSelection[])=>void}){
@@ -84,14 +104,14 @@ export default function OzonFboChzPilot({selectionId,onOpen,onDocumentsChange}:{
      {row.summary.externalPvz.cargo.labelOperationId&&!row.summary.externalPvz.cargo.labelUrl&&!row.summary.externalPvz.cargo.fileGuid&&<button style={btn} disabled={busy} type="button" onClick={()=>void work(()=>externalAction("external_pvz_label_get"))}>Проверить готовность PDF</button>}
      {row.summary.externalPvz.cargo.labelStatus&&<small>Этикетка: {row.summary.externalPvz.cargo.labelStatus}</small>}
      {row.summary.externalPvz.cargo.labelUrl&&<a href={row.summary.externalPvz.cargo.labelUrl} target="_blank" rel="noreferrer">Оригинальная этикетка Ozon (PDF)</a>}
-     {row.summary.externalPvz.cargo.fileGuid&&<button style={primary} disabled={busy} type="button" onClick={()=>void work(downloadLabel)}>Скачать этикетку А4 (А5 сверху)</button>}
+     {row.summary.externalPvz.cargo.fileGuid&&<div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button style={primary} disabled={busy} type="button" onClick={()=>void work(()=>printFboLabels(row))}>Печатать этикетки А4</button><button style={btn} disabled={busy} type="button" onClick={()=>void work(downloadLabel)}>Скачать этикетку А4 (А5 сверху)</button></div>}
      {row.summary.externalPvz.cargo.ids.length!==1&&<small>Нужна сверка количества коробок. ERP не создаёт и не удаляет грузоместа автоматически.</small>}
     </>}
    </div>}
    {onOpen&&["warehouse","pvz_crossdock"].includes(row.route)&&row.boxes.length>0&&row.status==="draft"&&!row.summary.externalPvz&&<button style={primary} disabled={busy||!!(row.summary.ozonAttemptAt&&!row.summary.ozonDraftId)} type="button" onClick={()=>onOpen(row)}>{row.summary.ozonDraftId?"Открыть связанную поставку":"Оформить поставку Ozon"}</button>}
 
    {(row.summary.ozonDraftId||row.summary.direct||row.summary.externalPvz)&&["draft","already_introduced"].includes(row.status)&&<button style={btn} disabled={busy} type="button" onClick={()=>void work(check)}>Сверить состав и статусы ЧЗ</button>}
-   {row.route==="warehouse"&&row.summary.ozonDraftId&&<button type="button" style={primary} disabled={busy} onClick={()=>void work(downloadWizardLabels)}>Скачать все этикетки А4 (две А5 на листе)</button>}
+   {row.route==="warehouse"&&row.summary.ozonDraftId&&<div style={{display:"flex",flexWrap:"wrap",gap:8}}><button type="button" style={primary} disabled={busy} onClick={()=>void work(()=>printFboLabels(row))}>Печатать этикетки А4</button><button type="button" style={btn} disabled={busy} onClick={()=>void work(downloadWizardLabels)}>Скачать все этикетки А4 (две А5 на листе)</button></div>}
    {row.summary.toIntroduce!==null&&<div>К вводу: <b>{row.status==="confirmed"||row.status==="already_introduced"?0:row.summary.toIntroduce}</b> · уже в обороте: {row.status==="confirmed"||row.status==="already_introduced"?row.summary.total:row.summary.alreadyIntroduced}</div>}
    {row.summary.toIntroduce!==null&&<details><summary>Разрешительные документы</summary>{[...new Set(row.summary.packs.flatMap(p=>p.documents.map(d=>d.certificate_number+" от "+d.certificate_date)))].map(d=><div key={d}>{d}</div>)}</details>}
    {row.status==="draft"&&Number(row.summary.toIntroduce)>0&&<>
