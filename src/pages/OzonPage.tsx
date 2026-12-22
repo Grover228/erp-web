@@ -598,6 +598,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
   const [fboCards, setFboCards] = useState<SavedFboDraft[]>([]);
   const [fboExternalDocs, setFboExternalDocs] = useState<QrSelection[]>([]);
   const [fboBoardQrId, setFboBoardQrId] = useState("");
+  const [packingPlanId,setPackingPlanId]=useState("");
   const [fboQrLoadKey, setFboQrLoadKey] = useState(0);
   const [fboView, setFboView] = useState<"board" | "picker" | "wizard">("board");
   const [fboStatusSyncing, setFboStatusSyncing] = useState(false);
@@ -2974,7 +2975,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
                 >
                   {fboStatusSyncing ? "⏳ Проверяю Ozon…" : "🔄 Обновить статусы Ozon"}
                 </button>
-                <button type="button" onClick={()=>setActiveTab("packing-test")} style={{border:"1px solid #cbd5e1",background:"#fff",borderRadius:11,padding:"10px 13px",fontWeight:800}}>📷 Сканировать пачки</button>
+                <button type="button" onClick={()=>{setPackingPlanId("");setActiveTab("packing-test")}} style={{border:"1px solid #cbd5e1",background:"#fff",borderRadius:11,padding:"10px 13px",fontWeight:800}}>📷 Сканировать пачки</button>
                 <button type="button" onClick={startNewFboSupply} style={{ border: 0, background: "#005bff", color: "#fff", borderRadius: 11, padding: "11px 16px", fontWeight: 900, cursor: "pointer" }}>
                   ➕ Новая поставка
                 </button>
@@ -2983,16 +2984,17 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
           </div>
 
           {fboError && <div style={{ background: "#fef2f2", color: "#b91c1c", borderRadius: 12, padding: 13 }}>{fboError}</div>}
-          <div id="fbo-qr-panel" style={{ display: "grid", gap: 8 }}>
+          {!!fboExternalDocs.filter(d=>d.summary.plan&&d.status==="draft"&&!d.summary.ozonDraftId&&!d.summary.externalPvz).length&&<div style={{...panelStyle,padding:14,display:"grid",gap:8}}><b>Планы комплектации FBO · ещё не отправлены в Ozon</b>{fboExternalDocs.filter(d=>d.summary.plan&&d.status==="draft"&&!d.summary.ozonDraftId&&!d.summary.externalPvz).map(d=><div key={d.id} style={{border:"1px solid #cbd5e1",padding:10,borderRadius:10}}><b>{d.summary.plan?.destination} · {d.boxes.length||d.summary.plan?.boxes.length} кор.</b><div>{d.summary.plan?.boxes.map((b,i)=>"№"+(i+1)+" "+b.name+" × "+(b.quantity??"—")+" шт. ("+b.packs+" пач.)").join(" · ")}</div><small>{d.boxes.length?"Фактически собрано "+d.summary.total+" шт.":"Ожидает сканирования"}</small><div><button type="button" onClick={()=>{if(d.boxes.length){setFboBoardQrId(d.id)}else{setPackingPlanId(d.id);setActiveTab("packing-test")}}} style={{marginTop:8,padding:"12px 14px",background:"#005bff",color:"#fff",fontWeight:850,border:0,borderRadius:10,width:"100%"}}>{d.boxes.length?"Оформить собранную поставку":"Комплектовать коробки"}</button></div></div>)}</div>}
+          <details open={Boolean(fboBoardQrId)||window.innerWidth>=768} id="fbo-qr-panel" style={{ display: "grid", gap: 8 }}><summary style={{cursor:"pointer",fontWeight:750,padding:10}}>Документы и заявки с телефона</summary>
             {fboBoardQrId && <button type="button" onClick={() => setFboBoardQrId("")}
               style={{ justifySelf: "start", border: 0, background: "#eff6ff", color: "#005bff", borderRadius: 9, padding: "7px 9px", fontWeight: 900 }}>
               ← Все заявки с телефона
             </button>}
             <OzonFboChzPilot key={fboQrLoadKey} selectionId={fboBoardQrId || undefined}
               onDocumentsChange={setFboExternalDocs} onOpen={d=>void openQrSelection(d)} />
-          </div>
+          </details>
 
-          {!!fboExternalDocs.filter(d=>d.summary.plan&&d.status==="draft"&&!d.summary.ozonDraftId&&!d.summary.externalPvz).length&&<div style={{...panelStyle,padding:14,display:"grid",gap:8}}><b>Планы комплектации FBO · ещё не отправлены в Ozon</b>{fboExternalDocs.filter(d=>d.summary.plan&&d.status==="draft"&&!d.summary.ozonDraftId&&!d.summary.externalPvz).map(d=><div key={d.id} style={{border:"1px solid #cbd5e1",padding:10,borderRadius:10}}><b>{d.summary.plan?.destination} · {d.boxes.length||d.summary.plan?.boxes.length} кор.</b><div>{d.summary.plan?.boxes.map((b,i)=>"№"+(i+1)+" "+b.name+" × "+(b.quantity??"—")+" шт. ("+b.packs+" пач.)").join(" · ")}</div><small>{d.boxes.length?"Фактически собрано "+d.summary.total+" шт.":"Ожидает сканирования"}</small><div><button type="button" onClick={()=>setFboBoardQrId(d.id)} style={{marginTop:6,padding:8}}>Открыть план</button></div></div>)}</div>}
+
           <div style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit,minmax(250px,1fr))",
@@ -3945,7 +3947,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
       {activeTab === "stock-accounting-preview" && <OzonStockAccountingPreview />}
       {activeTab === "fbs-publication-preview" && <OzonFbsPublicationPreview />}
       {activeTab === "warehouse-channels" && <OzonWarehouseChannels remoteStocks={stocks} remoteFetchedAt={stocksFetchedAt} remoteError={stocksError} remoteLoading={stocksLoading} refreshRemote={() => void loadStocks()} />}
-      {activeTab === "packing-test" && <OzonFboPackingTest />}
+      {activeTab === "packing-test" && <OzonFboPackingTest key={packingPlanId||"free"} initialPlanId={packingPlanId} onBack={()=>setActiveTab("fbo")} />}
       {activeTab === "stocks" && Stocks()}
       {activeTab === "stocks" && stockDrill && <OzonStockRowDrill key={stockDrill.view + ":" + stockDrill.row.article} selection={stockDrill} close={() => setStockDrill(null)} />}
       {activeTab === "matching" && <Matching />}
