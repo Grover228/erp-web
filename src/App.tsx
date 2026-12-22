@@ -11,6 +11,7 @@ import PushNotificationsPanel from "./components/PushNotificationsPanel";
 import FinancePage from "./pages/FinancePage";
 import OzonPage from "./pages/OzonPage";
 import ChestnyZnakPage from "./pages/ChestnyZnakPage";
+import ChestnyZnakAuthTestPage from "./pages/ChestnyZnakAuthTestPage";
 import WarehousePage from "./pages/WarehousePage";
 import { OzonShipmentStatuses } from "./pages/warehouse/OzonShipmentJournal";
 import StatusesDirectory from "./directories/StatusesDirectory";
@@ -35,6 +36,7 @@ type Screen =
   | "finance"
   | "ozon"
   | "chestny-znak"
+  | "chestny-znak-test"
   | "scanner"
   | "valera"
   | "employee-home"
@@ -75,7 +77,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.21-199";
+const APP_BUILD = "2026.12.22-200";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -91,6 +93,7 @@ function isScreen(value: string | null): value is Screen {
     value === "finance" ||
     value === "ozon" ||
     value === "chestny-znak" ||
+    value === "chestny-znak-test" ||
     value === "scanner" ||
     value === "valera" ||
     value === "employee-home" ||
@@ -205,6 +208,7 @@ function App() {
     canViewFinance && { key: "finance" as Screen, label: "Финансы 💰" },
     canViewOzon && { key: "ozon" as Screen, label: "Ozon 🟦" },
     canViewChestnyZnak && { key: "chestny-znak" as Screen, label: "Честный ЗНАК 🟨" },
+    canViewChestnyZnak && { key: "chestny-znak-test" as Screen, label: "Честный ЗНАК — тест 🧪" },
     { key: "employee-home" as Screen, label: "Моя смена 👤" },
     canManageDirectories && {
       key: "directories" as Screen,
@@ -231,6 +235,8 @@ function App() {
       ? "Финансы"
       : currentScreen === "ozon"
       ? "Ozon"
+      : currentScreen === "chestny-znak-test"
+      ? "Честный ЗНАК — тест"
       : currentScreen === "chestny-znak"
       ? "Честный ЗНАК"
       : currentScreen === "directories"
@@ -286,6 +292,8 @@ function App() {
       ? "Счета, платежи и движение средств"
       : currentScreen === "ozon"
       ? "Начисления, удержания, себестоимость и прибыль"
+      : currentScreen === "chestny-znak-test"
+      ? "Проверка УКЭП в демонстрационном контуре"
       : currentScreen === "chestny-znak"
       ? "Маркировка, СУЗ и коды идентификации"
       : currentScreen === "directories"
@@ -446,7 +454,7 @@ function App() {
       return;
     }
 
-    if (currentScreen === "chestny-znak" && !canViewChestnyZnak) {
+    if ((currentScreen === "chestny-znak" || currentScreen === "chestny-znak-test") && !canViewChestnyZnak) {
       setCurrentScreen("employee-home");
       return;
     }
@@ -928,6 +936,11 @@ function App() {
       return null;
     }
 
+    if (currentScreen === "chestny-znak-test") {
+      if (!canViewChestnyZnak) return renderAccessDenied();
+      return <ChestnyZnakAuthTestPage />;
+    }
+
     if (currentScreen === "chestny-znak") {
       if (!canViewChestnyZnak) return renderAccessDenied();
 
@@ -1224,6 +1237,9 @@ function App() {
                           break;
                         case "chestny-znak":
                           setCurrentScreen("chestny-znak");
+                          break;
+                        case "chestny-znak-test":
+                          setCurrentScreen("chestny-znak-test");
                           break;
                         case "valera":
                           setCurrentScreen("valera");
