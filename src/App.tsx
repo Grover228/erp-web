@@ -77,7 +77,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.22-201";
+const APP_BUILD = "2026.12.22-202";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -293,7 +293,7 @@ function App() {
       : currentScreen === "ozon"
       ? "Начисления, удержания, себестоимость и прибыль"
       : currentScreen === "chestny-znak-test"
-      ? "Проверка УКЭП в демонстрационном контуре"
+      ? "Проверка УКЭП и чтение рабочего кабинета"
       : currentScreen === "chestny-znak"
       ? "Маркировка, СУЗ и коды идентификации"
       : currentScreen === "directories"
