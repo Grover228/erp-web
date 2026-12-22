@@ -1,0 +1,59 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import ts from 'typescript';import * as logic from './logic.mjs';
+const src=readFileSync(new URL('./index.ts',import.meta.url),'utf8').replace(/^import .*?\n/,'');
+const js=ts.transpileModule(src,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
+const id="10000000-0000-4000-8000-000000000001",user="20000000-0000-4000-8000-000000000002",docId="30000000-0000-4000-8000-000000000003",external="40000000-0000-4000-8000-000000000004";
+const cis="010462120802303321ABCDEFGHIJKLM",inn="123456789012",gtin="4621208023033";
+function scenario(){
+ let handler,row,claimed=false,realSent=0,status="APPLIED",orderId=null,supplyId=null,allocations=null;
+ const json=x=>new Response(JSON.stringify(x),{headers:{"content-type":"application/json"}});
+ async function fetch(url,options={}){
+  const u=new URL(url),name=u.pathname.split('/').at(-1),method=options.method||"GET",b=options.body?JSON.parse(options.body):null;
+  if(u.hostname==="markirovka.crpt.ru"){
+   if(name==="info"&&u.pathname.includes("cises"))return json([{cisInfo:{requestedCis:cis,cis,gtin:"0"+gtin,ownerInn:inn,producerInn:inn,productGroup:"lp",packageType:"UNIT",emissionType:"LOCAL",status,statusEx:"EMPTY"}}]);
+   if(name==="create"){assert.equal(b.type,"LP_INTRODUCE_GOODS");assert.equal(b.document_format,"MANUAL");assert.equal(JSON.parse(Buffer.from(b.product_document,"base64").toString()).products[0].uit_code,cis);realSent++;status="INTRODUCED";return json(external);}
+   if(name==="info")return json([{number:external,type:"LP_INTRODUCE_GOODS",status:"CHECKED_OK"}]);
+  }
+  if(u.pathname==="/auth/v1/user")return json({id:user});
+  if(name==="employees")return json([{app_role:"admin",is_active:true}]);
+  if(name==="chz_integration_state")return json([{gis_token:"mock",gis_expires_at:"2099-01-01"}]);
+  if(name==="production_batches")return json([{id,batch_number:"PK-1",production_order_id:"o",status:"done",quantity:1,completed_quantity:1,current_operation_order:2,chz_gtin:gtin,chz_codes_allocated:1}]);
+  if(name==="production_orders")return json([{id:"o",product_id:"p",product:{article:"A",name:"Test"}}]);
+  if(name==="production_order_operations")return json([{production_order_id:"o",sort_order:2}]);
+  if(name==="chz_product_mappings")return json([{product_id:"p",gtin,tnved:"6505009000",good_mark_flag:true,good_turn_flag:true,raw_data:{producer_inn:inn,good_attrs:[{attr_name:"Декларация о соответствии",attr_value:"TEST:::2026-06-22"}]}}]);
+  if(name==="chz_marking_codes")return json([{id:"c",code:cis+"\x1d91ABCD\x1d92MOCK",production_batch_id:id,status:"printed",printed_at:"2026-12-20"}]);
+  if(name==="ozon_fbo_drafts")return json([{draft_id:123,status:"SUCCESS",archived:false,kanban_stage:"BOXES",order_id:orderId,supply_id:supplyId,workflow_data:{items:[{offerId:"A",quantity:1}],supplyItems:[{offer_id:"A",quantity:1}],boxAllocations:allocations}}]);
+  if(name==="chz_fbo_intro_batch_claims"){
+   if(method==="GET")return json(claimed?[{batch_id:id,document_id:docId}]:[]);
+   if(claimed)return new Response("",{status:409});
+   claimed=true;return json(b);
+  }
+  if(name==="chz_fbo_intro_documents"){
+   if(method==="GET")return json(row?[row]:[]);
+   if(method==="POST"){row={id:docId,updated_at:"2026-12-22T00:00:00Z",created_at:"2026-12-22T00:00:00Z",...b};return json([row]);}
+   if(method==="PATCH"){
+    if(u.searchParams.has("status")&&u.searchParams.get("status")!=="eq."+row.status)return json([]);
+    if(u.searchParams.has("updated_at")&&u.searchParams.get("updated_at")!=="eq."+row.updated_at)return json([]);
+    Object.assign(row,b);return json([row]);
+   }
+  }
+  throw Error("Unexpected "+u.pathname);
+ }
+ const Deno={serve:fn=>{handler=fn},env:{get:k=>k==="SUPABASE_URL"?"https://mock.invalid":"mock"}};
+ new Function("Deno","fetch",...Object.keys(logic),js)(Deno,fetch,...Object.values(logic));
+ const call=async(action,extra={})=>(await handler(new Request("https://mock.invalid",{method:"POST",headers:{authorization:"Bearer mock","content-type":"application/json"},body:JSON.stringify({action,...extra})}))).json();
+ return {call,sent:()=>realSent,confirmOzon:()=>{orderId=100;supplyId=200;allocations=[{A:1}];}};
+}
+test("phone saves, laptop validates exact Ozon boxes and sends once after signature",async()=>{
+ const m=scenario();const save=await m.call("save_selection",{route:"pvz_crossdock",boxes:[[id]]});assert.equal(save.document.id,docId);assert.equal(save.document.document_text,undefined);assert.equal(save.document.summary.toIntroduce,null);assert.equal(m.sent(),0);
+ const list=await m.call("list");assert.equal(list.documents[0].id,docId);
+ assert.ok((await m.call("signing_payload",{id:docId,physicalConfirmed:true})).error);
+ assert.ok((await m.call("start_ozon",{id:docId})).document);assert.ok((await m.call("start_ozon",{id:docId})).error);
+ assert.ok((await m.call("bind_ozon",{id:docId,draftId:123})).document);
+ assert.ok((await m.call("check",{id:docId})).error);m.confirmOzon();
+ const checked=await m.call("check",{id:docId});assert.equal(checked.document.summary.toIntroduce,1);
+ assert.ok((await m.call("signing_payload",{id:docId,physicalConfirmed:false})).error);
+ const p=await m.call("signing_payload",{id:docId,physicalConfirmed:true});assert.ok(p.documentText);
+ const signed=await m.call("submit",{id:docId,physicalConfirmed:true,documentText:p.documentText,signature:"A".repeat(120)});assert.equal(signed.document.status,"submitted");
+ assert.ok((await m.call("submit",{id:docId,physicalConfirmed:true,documentText:p.documentText,signature:"A".repeat(120)})).error);
+ assert.equal(m.sent(),1);const refreshed=await m.call("refresh",{id:docId});assert.equal(refreshed.document.status,"confirmed");
+});

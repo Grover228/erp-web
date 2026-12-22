@@ -1,3 +1,5 @@
+import OzonFboChzPilot,{invokeChzFbo,type QrSelection} from "./OzonFboChzPilot";
+import {quantityByArticle,qrAllocations} from "./ozonFboQrBridge.mjs";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import OzonFbsOrders from "./OzonFbsOrders";
@@ -166,8 +168,8 @@ const ozonSections = [
       },
       {
         "id": "packing-test",
-        "label": "Комплектация QR (тест)",
-        "description": "Сборка коробок по готовым пачкам без отправки в Ozon"
+        "label": "Комплектация QR",
+        "description": "Сбор коробок на телефоне и сохранение серверной заявки"
       },
       {
         "id": "transfer",
@@ -602,6 +604,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
   const [fboQuantity, setFboQuantity] = useState(1);
   const [fboProductSearch, setFboProductSearch] = useState("");
   const [fboSupplyDraft, setFboSupplyDraft] = useState<Record<string, number>>({});
+  const [fboQrSelection,setFboQrSelection]=useState<QrSelection|null>(null);
 
   const localSummary = useMemo(() => operations.reduce(
     (sum, row) => ({
@@ -1000,6 +1003,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
 
   function restoreFboCard(row: SavedFboDraft) {
     const workflow = row.workflow_data && typeof row.workflow_data === "object" ? row.workflow_data : {};
+    setFboQrSelection(workflow.qrSelection || null);
     setFboDraftId(Number(row.draft_id));
     setFboResolvedSku(Number(row.sku || 0) || null);
     setFboSelectedArticle(String(row.offer_id || ""));
@@ -1073,6 +1077,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
   }
 
   function startNewFboSupply() {
+    setFboQrSelection(null);
     setFboDraftId(null);
     setFboResolvedSku(null);
     setFboDraftInfo(null);
@@ -1104,6 +1109,25 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
     setFboMessage("");
     setFboStep(1);
     setFboView("picker");
+  }
+
+  async function openQrSelection(selection:QrSelection){
+    try{
+      setFboError("");
+      if(selection.summary.ozonDraftId){
+        const {data,error}=await supabase.from("ozon_fbo_drafts").select("*").eq("draft_id",Number(selection.summary.ozonDraftId)).single();
+        if(error||!data||data.archived||data.kanban_stage==="CANCELLED")throw Error("Связанная поставка недоступна.");
+        openFboCard(data as SavedFboDraft);setFboQrSelection(selection);return;
+      }
+      const quantities=quantityByArticle(selection.summary.packs);
+      if(!Object.keys(quantities).every(a=>stocks.some(row=>row.article===a&&row.fboSku)))throw Error("Загрузите остатки Ozon и проверьте артикулы QR-подборки.");
+      startNewFboSupply();
+      setFboQrSelection(selection);setFboSupplyDraft(quantities);
+      setFboSelectedArticle(Object.keys(quantities)[0]);setFboSelectedName("Поставка из QR-пачек");
+      setFboQuantity(selection.summary.total);
+      setFboBoxes(selection.boxes.map(b=>selection.summary.packs.filter(p=>b.includes(p.id)).reduce((sum,p)=>sum+p.quantity,0)));
+      setFboStep(1);setFboView("wizard");
+    }catch(e){setFboError(e instanceof Error?e.message:"Не удалось открыть QR-подборку.");}
   }
 
   async function updateFboWorkflow(step?: number, workflowData?: Record<string, any>) {
@@ -1374,6 +1398,11 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
         }));
 
       if (!selectedItems.length) throw new Error("Добавьте хотя бы один товар в поставку.");
+      if(fboQrSelection){
+        if(fboQrSelection.summary.ozonDraftId) throw Error("У этой QR-подборки уже есть черновик Ozon.");
+        const expected=quantityByArticle(fboQrSelection.summary.packs);
+        if(selectedItems.length!==Object.keys(expected).length||selectedItems.some(i=>expected[i.offerId]!==i.quantity))throw Error("Количество в заявке изменилось. Вернитесь к QR-подборке.");
+      }
 
       const sellerWarehouseId = Number(fboSellerWarehouseId || 0);
 
@@ -1382,6 +1411,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
       );
       if (!dropoff) throw new Error("Найдите и выберите точку отгрузки Ozon.");
 
+      if(fboQrSelection) await invokeChzFbo({action:"start_ozon",id:fboQrSelection.id});
       const { data, error: invokeError } = await supabase.functions.invoke("ozon-fbo-supply", {
         body: {
           action: "create_crossdock_draft",
@@ -1410,6 +1440,12 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
       if (!draftId) throw new Error("Ozon не вернул draft_id.");
 
       setFboDraftId(draftId);
+      if(fboQrSelection){
+        const bound=await invokeChzFbo({action:"bind_ozon",id:fboQrSelection.id,draftId});
+        setFboQrSelection(bound.document);
+        const saved=await supabase.functions.invoke("ozon-fbo-supply",{body:{action:"workflow_update",draftId,workflowData:{qrSelection:bound.document}}});
+        if(saved.error||saved.data?.error)throw Error("Черновик Ozon создан, но этап QR не сохранился. Откройте его через заявки с телефона.");
+      }
       setFboResolvedSku(resolvedSku || null);
       setFboDraftInfo({ status: "CREATED" });
       setFboDiagnostics([]);
@@ -1658,8 +1694,8 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
         .map((row) => ({ offerId: row.article, quantity: Number(fboSupplyDraft[row.article] || 0) }));
       const totalQuantity = savedItems.reduce((sum, row) => sum + row.quantity, 0) || fboQuantity;
       setFboQuantity(totalQuantity);
-      const resolvedAllocations = initialAllocations.length ? initialAllocations : [{ [supplyItemKey(items[0])]: totalQuantity }];
-      const resolvedBoxes = initialBoxes.length ? initialBoxes : [totalQuantity];
+      const resolvedAllocations = fboQrSelection ? qrAllocations(fboQrSelection,items) : initialAllocations.length ? initialAllocations : [{ [supplyItemKey(items[0])]: totalQuantity }];
+      const resolvedBoxes = fboQrSelection ? resolvedAllocations.map(a=>Object.values(a).reduce((sum,n)=>sum+Number(n),0)) : initialBoxes.length ? initialBoxes : [totalQuantity];
       setFboBoxes(resolvedBoxes);
       setFboBoxAllocations(resolvedAllocations);
       setFboBoxLabels({});
@@ -1730,6 +1766,11 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
       );
 
       if (!fboBoxAllocations.length) throw new Error("Добавьте хотя бы одну коробку.");
+      if(fboQrSelection){
+        const expected=qrAllocations(fboQrSelection,fboSupplyItems);
+        const canonical=(rows:any[])=>JSON.stringify(rows.map(r=>Object.entries(r).filter(([,q])=>Number(q)>0).sort(([a],[b])=>a.localeCompare(b))));
+        if(canonical(expected)!==canonical(fboBoxAllocations))throw Error("Коробки отличаются от QR-подборки. В Ozon не отправлены.");
+      }
       if (fboBoxAllocations.length > 30) throw new Error("Ozon разрешает не больше 30 коробок в одном запросе.");
 
       const boxTotals = fboBoxAllocations.map((allocation) =>
@@ -2884,7 +2925,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <div>
                 <div style={{ fontWeight: 900, fontSize: 22 }}>🚚 Канбан поставок FBO</div>
-                <small style={{ display: "block", color: "#64748b", marginTop: 8 }}>Пробная комплектация QR доступна в диагностике.</small>
+                <small style={{ display: "block", color: "#64748b", marginTop: 8 }}>Комплектация коробок на телефоне доступна здесь.</small>
                 <div style={{ color: "#64748b", marginTop: 5 }}>
                   Подготовительные этапы ведёт ERP, после отгрузки статус приходит из Ozon.
                 </div>
@@ -2898,6 +2939,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
                 >
                   {fboStatusSyncing ? "⏳ Проверяю Ozon…" : "🔄 Обновить статусы Ozon"}
                 </button>
+                <button type="button" onClick={()=>setActiveTab("packing-test")} style={{border:"1px solid #cbd5e1",background:"#fff",borderRadius:11,padding:"10px 13px",fontWeight:800}}>📷 Сканировать пачки</button>
                 <button type="button" onClick={startNewFboSupply} style={{ border: 0, background: "#005bff", color: "#fff", borderRadius: 11, padding: "11px 16px", fontWeight: 900, cursor: "pointer" }}>
                   ➕ Новая поставка
                 </button>
@@ -2906,6 +2948,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
           </div>
 
           {fboError && <div style={{ background: "#fef2f2", color: "#b91c1c", borderRadius: 12, padding: 13 }}>{fboError}</div>}
+          <OzonFboChzPilot onOpen={d=>void openQrSelection(d)} />
 
           <div style={{
             display: "grid",
@@ -3165,6 +3208,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
 
     return (
       <section style={{ ...panelStyle, padding: 18, maxWidth: 980, width: "100%", margin: "0 auto" }}>
+        {fboQrSelection && <div style={{background:"#eff6ff",padding:10,borderRadius:10}}>QR-подборка: {fboQrSelection.summary.total} шт., {fboQrSelection.boxes.length} коробок. Состав зафиксирован.</div>}
         <button type="button" onClick={() => { setFboView("board"); void loadFboCards(); }} style={{ border: 0, background: "transparent", color: "#005bff", fontWeight: 900, padding: "0 0 12px", cursor: "pointer" }}>← К поставкам</button>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
           <div>
@@ -3177,6 +3221,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
             Шаг {fboStep} из 9
           </span>
         </div>
+        {fboQrSelection?.summary.ozonDraftId && fboStep>=6 && <OzonFboChzPilot selectionId={fboQrSelection.id}/>}
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(9,minmax(82px,1fr))", gap: 6, marginTop: 16, overflowX: "auto" }}>
           {stepNames.map((name, index) => {
@@ -3397,8 +3442,8 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
                   </div>
                   <button
                     type="button"
-                    onClick={() => void loadCreatedFboOrder(fboOrderId || 2000070131119)}
-                    disabled={fboLoading}
+                    onClick={() => void loadCreatedFboOrder(fboQrSelection ? Number(fboOrderId || 0) : (fboOrderId || 2000070131119))}
+                    disabled={fboLoading || (!!fboQrSelection && !fboOrderId)}
                     style={{ justifySelf: "start", border: 0, background: fboLoading ? "#94a3b8" : "#005bff", color: "#fff", borderRadius: 10, padding: "11px 15px", fontWeight: 900 }}
                   >
                     {fboLoading ? "Загружаю…" : "Загрузить данные поставки"}
@@ -3409,7 +3454,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
               {fboSupplyId && (
                 <>
                   <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", color: "#1d4ed8", borderRadius: 12, padding: 12 }}>
-                    Сейчас основной режим — ручная комплектация. В одной коробке можно указать один или несколько SKU. Сканирование QR добавим отдельно в мобильный интерфейс.
+                    {fboQrSelection?"Состав коробок перенесён из отсканированных пачек.":"Состав коробок вводится вручную, если QR-подборка не использована."}
                   </div>
 
                   <div style={{ display: "grid", gap: 8, border: "1px solid #e2e8f0", borderRadius: 12, padding: 12, background: "#f8fafc" }}>
@@ -3440,7 +3485,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
                               <span style={{ fontWeight: 900 }}>{boxTotal} шт.</span>
                               <button
                                 type="button"
-                                disabled={fboBoxAllocations.length <= 1}
+                                disabled={!!fboQrSelection || fboBoxAllocations.length <= 1}
                                 onClick={() => {
                                   const nextAllocations = fboBoxAllocations.filter((_, index) => index !== boxIndex);
                                   setFboBoxAllocations(nextAllocations);
@@ -3497,7 +3542,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
                         setFboBoxAllocations(nextAllocations);
                         setFboBoxes([...fboBoxes, 0]);
                       }}
-                      disabled={fboBoxAllocations.length >= 30}
+                      disabled={!!fboQrSelection || fboBoxAllocations.length >= 30}
                       style={{ border: "1px solid #cbd5e1", background: "#fff", borderRadius: 10, padding: "9px 12px", fontWeight: 800 }}
                     >
                       + Добавить коробку
@@ -3661,7 +3706,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
           {fboStep === 9 && (
             <div style={{ display: "grid", gap: 18 }}>
               <div>
-                <div style={{ fontWeight: 900, fontSize: 22 }}>Готово к отгрузке</div>
+                <div style={{ fontWeight: 900, fontSize: 22 }}>{fboQrSelection?"Печать и проверка ввода в оборот":"Готово к отгрузке"}</div>
                 <div style={{ color: "#64748b", marginTop: 5 }}>Раскладка сохранена, грузоместа зарегистрированы. Ниже каждая этикетка уже привязана к своей коробке.</div>
               </div>
 

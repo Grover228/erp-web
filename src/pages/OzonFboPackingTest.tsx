@@ -1,3 +1,4 @@
+import {invokeChzFbo} from "./OzonFboChzPilot";
 import {useCallback,useEffect,useId,useRef,useState} from "react";
 import {Html5Qrcode} from "html5-qrcode";
 import {supabase} from "../supabase";
@@ -20,7 +21,17 @@ function Camera({onScan,onError}:{onScan:(s:string)=>void;onError:(s:string)=>vo
 }
 export default function OzonFboPackingTest(){
  const [draft,setDraft]=useState<Packing>(emptyPacking),draftRef=useRef(draft),[ready,setReady]=useState(false),storageKey=useRef(""),[busy,setBusy]=useState(false),lock=useRef(false),[camera,setCamera]=useState(false),[manual,setManual]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState(""),[preview,setPreview]=useState(false);
- const last=useRef({text:"",time:0}),alive=useRef(true);
+ const last=useRef({text:"",time:0}),alive=useRef(true),[savedId,setSavedId]=useState(""),[saving,setSaving]=useState(false);
+ async function saveSelection(){
+  if(saving||lock.current||!draftRef.current.boxes.length||draftRef.current.current.length)return;
+  setSaving(true);setError("");setNotice("");
+  try{
+   const d=draftRef.current;
+   const result=await invokeChzFbo({action:"save_selection",route:d.route,boxes:d.boxes.map(b=>b.packs.map(p=>p.id))});
+   if(!result?.document?.id)throw Error("Сервер не подтвердил заявку.");
+   setSavedId(result.document.id);setNotice("Заявка сохранена. Откройте Ozon → Склад → Поставки FBO на ноутбуке.");
+  }catch(e){setError(e instanceof Error?e.message:"Не удалось сохранить заявку.");}finally{setSaving(false);}
+ }
  const audioRef=useRef<AudioContext|null>(null);
  const [soundStatus,setSoundStatus]=useState<"idle"|"ready"|"unavailable">("idle");
  // Mobile browsers require audio to be unlocked directly by a user gesture.
@@ -46,8 +57,8 @@ export default function OzonFboPackingTest(){
   }catch{setSoundStatus("unavailable");}
  },[]);
  useEffect(()=>()=>{const ctx=audioRef.current;audioRef.current=null;if(ctx&&ctx.state!=="closed")void ctx.close().catch(()=>{});},[]);
- useEffect(()=>{alive.current=true;let active=true;void supabase.auth.getUser().then(({data,error})=>{if(!active)return;if(error||!data.user){setError("Требуется вход в ERP");return;}storageKey.current="erp:fbo-packing-test:v1:"+data.user.id;let next=emptyPacking();try{next=restorePacking(localStorage.getItem(storageKey.current));}catch{setError("Локальное сохранение недоступно");}draftRef.current=next;setDraft(next);setReady(true);});return()=>{active=false;alive.current=false;};},[]);
- const commit=useCallback((next:Packing)=>{draftRef.current=next;setDraft(next);setPreview(false);try{localStorage.setItem(storageKey.current,JSON.stringify(next));}catch{setError("Не удалось сохранить черновик на телефоне");}},[]);
+ useEffect(()=>{alive.current=true;let active=true;void supabase.auth.getUser().then(({data,error})=>{if(!active)return;if(error||!data.user){setError("Требуется вход в ERP");return;}storageKey.current="erp:fbo-packing:v2:"+data.user.id;let next={...emptyPacking(),route:"pvz_crossdock" as Route};try{localStorage.removeItem("erp:fbo-packing-test:v1:"+data.user.id);const saved=localStorage.getItem(storageKey.current);if(saved)next=restorePacking(saved);}catch{setError("Локальное сохранение недоступно");}draftRef.current=next;setDraft(next);setReady(true);});return()=>{active=false;alive.current=false;};},[]);
+ const commit=useCallback((next:Packing)=>{draftRef.current=next;setDraft(next);setPreview(false);setSavedId("");try{localStorage.setItem(storageKey.current,JSON.stringify(next));}catch{setError("Не удалось сохранить черновик на телефоне");}},[]);
  const scan=useCallback(async(raw:string)=>{
   if(lock.current||!storageKey.current)return;
   if(raw===last.current.text&&Date.now()-last.current.time<1800)return;
@@ -68,7 +79,7 @@ export default function OzonFboPackingTest(){
  },[commit,beep]);
  const summary=summarizePacking(draft),currentQty=draft.current.reduce((s,p)=>s+p.quantity,0);
  return <div style={{display:"grid",gap:12,minWidth:0,maxWidth:720,margin:"0 auto"}}>
-  <section style={panel}><b style={{fontSize:20}}>Комплектация коробок — тест</b><div style={{color:"#92400e",background:"#fffbeb",padding:10,borderRadius:8,fontSize:13}}>Локальный черновик на этом устройстве. Только чтение ERP. Не создаёт заявку Ozon, не резервирует и не списывает товары. Повтор пачки проверяется только внутри этого черновика.</div>
+  <section style={panel}><b style={{fontSize:20}}>Комплектация коробок FBO</b><div style={{color:"#92400e",background:"#fffbeb",padding:10,borderRadius:8,fontSize:13}}>Сканируйте на телефоне, закрывайте коробки и сохраните заявку на сервере. На ноутбуке откройте её в поставках FBO, оформите Ozon и подпишите ввод кодов в оборот.</div>
    <label>Способ поставки (план)<select disabled={!ready||busy} value={draft.route} onChange={e=>commit({...draftRef.current,route:e.target.value as Route})} style={{...btn,width:"100%",marginTop:5}}>{Object.entries(routeNames).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
    {draft.route!=="warehouse"&&<small>Для размещения в ПВЗ требуются уникальные этикетки Ozon на каждом товаре. QR пачек — только внутренний учёт. Доступность и тарифы проверяются перед реальной заявкой.</small>}
   </section>
@@ -82,11 +93,13 @@ export default function OzonFboPackingTest(){
    <button type="button" disabled={!ready||busy||!draft.current.length||draft.boxes.length>=30} onClick={()=>{commit(closeBox(draftRef.current));setNotice("Коробка закрыта");setError("");}} style={{...primary,background:"#15803d"}}>Закрыть коробку</button>
   </section>
   <section style={panel}><b>Готово: коробок — {summary.boxes.length} · пачек — {summary.packCount} · изделий — {summary.quantity}</b>{summary.boxes.map(b=><div key={b.number} style={{borderTop:"1px solid #e2e8f0",paddingTop:8}}><b>Коробка {b.number} · {b.quantity} шт.</b><div>{b.items.map(i=>i.article+" × "+i.quantity).join(" · ")}</div><small>{b.packs.join(", ")}</small></div>)}
-   <button type="button" disabled={!ready||busy||!summary.boxes.length||!!draft.current.length} style={primary} onClick={()=>{setCamera(false);setPreview(true)}}>Сформировать тестовую заявку</button>
+   <button type="button" disabled={!ready||busy||saving||!!savedId||!summary.boxes.length||!!draft.current.length} style={primary} onClick={()=>{setCamera(false);void saveSelection()}}>{savedId?"Заявка сохранена":saving?"Сохраняю…":"Сохранить заявку для ноутбука"}</button>
+   {savedId&&<div style={{background:"#dcfce7",color:"#166534",padding:10,borderRadius:8}}>Готово. На ноутбуке: Ozon → Склад → Поставки FBO → Заявки с телефона.</div>}
+   <button type="button" disabled={!ready||busy||!summary.boxes.length||!!draft.current.length} style={btn} onClick={()=>{setCamera(false);setPreview(true)}}>Предварительная сверка состава</button>
    {preview&&<div style={{background:"#eff6ff",padding:12,borderRadius:10}}><b>Тестовый состав — не отправлен в Ozon</b><div>{routeNames[draft.route]}</div>{summary.items.map(i=><div key={i.article}>{i.article} — {i.quantity} шт.</div>)}<button type="button" style={{...btn,marginTop:8}} onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(summary,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="fbo-packing-test.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Скачать состав JSON</button></div>}
    {preview&&<OzonFboSupplyPreview draft={draft} />}
    <button type="button" style={btn} disabled={!ready||busy||!draft.boxes.length||!!draft.current.length} onClick={()=>{const last=draftRef.current.boxes.at(-1);if(!last)return;commit({...draftRef.current,boxes:draftRef.current.boxes.slice(0,-1),current:last.packs});}}>Открыть последнюю коробку</button>
-   <button type="button" style={btn} disabled={!ready||busy} onClick={()=>{if(window.confirm("Очистить только локальный тестовый черновик?")){commit(emptyPacking());setNotice("");setError("");}}}>Начать новый тест</button>
+   <button type="button" style={btn} disabled={!ready||busy} onClick={()=>{if(window.confirm("Очистить только локальный тестовый черновик?")){commit({...emptyPacking(),route:"pvz_crossdock" as Route});setNotice("");setError("");}}}>Начать новый тест</button>
   </section>
  </div>;
 }

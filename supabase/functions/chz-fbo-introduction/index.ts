@@ -1,0 +1,213 @@
+import { packing, prepareLocal, classify, makeDocument, responseId, docStatus, uuid } from "./logic.mjs";
+const allowed=new Set(["https://streetstream.ru","https://www.streetstream.ru"]);
+const TRUE3="https://markirovka.crpt.ru/api/v3/true-api";
+const TRUE4="https://markirovka.crpt.ru/api/v4/true-api";
+const DOC="chz_fbo_intro_documents", CLAIM="chz_fbo_intro_batch_claims";
+const safeCols="id,route,boxes,summary,status,external_id,upstream_status,detail,created_at,updated_at";
+function env(){
+ const url=Deno.env.get("SUPABASE_URL"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),anon=Deno.env.get("SUPABASE_ANON_KEY");
+ if(!url||!service||!anon) throw Error("Нет настройки ERP.");
+ return {url,service,anon};
+}
+function response(req:Request,v:any,status=200){
+ const origin=req.headers.get("origin")||"";
+ return new Response(JSON.stringify(v),{status,headers:{...(allowed.has(origin)?{"Access-Control-Allow-Origin":origin}:{}),"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Cache-Control":"no-store","Content-Type":"application/json","Vary":"Origin"}});
+}
+async function db(table:string,query="",method="GET",body?:any){
+ const {url,service}=env();
+ const r=await fetch(url+"/rest/v1/"+table+"?"+query,{
+  method,headers:{Authorization:"Bearer "+service,apikey:service,"Content-Type":"application/json",Prefer:"return=representation"},
+  ...(body!==undefined?{body:JSON.stringify(body)}:{}),redirect:"error",signal:AbortSignal.timeout(15000)});
+ if(!r.ok){if(r.status===409)throw Error("Пачка уже входит в другой сохранённый документ. Проверьте журнал.");throw Error("ERP не подтвердила операцию ("+r.status+").");}
+ return r.json();
+}
+const inFilter=(ids:string[])=>"in.("+ids.join(",")+")";
+async function admin(req:Request){
+ const {url,anon}=env(),auth=req.headers.get("authorization")||"";
+ if(!/^Bearer \S+$/i.test(auth))throw Error("Войдите в ERP.");
+ const r=await fetch(url+"/auth/v1/user",{headers:{Authorization:auth,apikey:anon},redirect:"error",signal:AbortSignal.timeout(12000)});
+ if(!r.ok)throw Error("Войдите в ERP.");
+ const u=await r.json();if(!uuid(u.id))throw Error("Войдите в ERP.");
+ const rows=await db("employees","auth_user_id=eq."+u.id+"&select=app_role,is_active&limit=2");
+ if(rows.length!==1||rows[0].app_role!=="admin"||rows[0].is_active===false)throw Error("Доступ только администратору.");
+ return u.id;
+}
+async function token(){
+ const rows=await db("chz_integration_state","key=eq.default&select=gis_token,gis_expires_at&limit=1");
+ const s=rows[0];if(!s?.gis_token||Date.parse(s.gis_expires_at)<=Date.now())throw Error("Сессия ГИС МТ истекла. Войдите в основном разделе Честный ЗНАК.");
+ return String(s.gis_token);
+}
+async function gis(path:string,t:string,body?:any){
+ const r=await fetch(path,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+t,Accept:"application/json","Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:"error",signal:AbortSignal.timeout(35000)});
+ const text=await r.text();let value;try{value=JSON.parse(text)}catch{value=text}
+ if(!r.ok)throw Error("Честный ЗНАК ответил HTTP "+r.status+". Проверьте подключение и документ.");
+ return value;
+}
+async function localData(boxes:any){
+ const ids=packing(boxes);
+ const batches=await db("production_batches","select=id,batch_number,production_order_id,status,current_operation_order,quantity,completed_quantity,chz_gtin,chz_codes_allocated,product_name,product_article&id="+inFilter(ids)+"&order=id");
+ if(batches.length!==ids.length)throw Error("Не найдены все отсканированные пачки.");
+ const orderIds=[...new Set<string>(batches.map((b:any)=>b.production_order_id))];
+ const [orders,operations]=await Promise.all([
+  db("production_orders","select=id,product_id,product:products(name,article)&id="+inFilter(orderIds)+"&order=id"),
+  db("production_order_operations","select=production_order_id,sort_order&production_order_id="+inFilter(orderIds)),
+ ]);
+ const productIds=[...new Set<string>(orders.map((o:any)=>o.product_id))];
+ if(!productIds.length)throw Error("Нет изделий в производстве.");
+ const [mappings,codes]=await Promise.all([
+  db("chz_product_mappings","select=product_id,gtin,tnved,good_mark_flag,good_turn_flag,raw_data&product_id="+inFilter(productIds)),
+  db("chz_marking_codes","select=id,code,production_batch_id,status,printed_at,applied_at&production_batch_id="+inFilter(ids)+"&order=id&limit=1000"),
+ ]);
+ return prepareLocal(boxes,batches,orders,operations,mappings,codes);
+}
+async function evaluate(boxes:any,t:string){
+ const local=await localData(boxes);
+ const result=classify(local,await gis(TRUE3+"/cises/info?pg=lp",t,local.all.map(c=>c.cis)));
+ const document=makeDocument(local,result.needs);
+ const summary={packs:local.packRows,total:local.all.length,toIntroduce:result.needs.length,alreadyIntroduced:result.already.length};
+ return {local,result,document,summary};
+}
+function view(row:any){
+ const {document_text,created_by,...safe}=row;return safe;
+}
+async function getDoc(id:unknown,user:string,all=false){
+ if(!uuid(id))throw Error("Укажите документ.");
+ const rows=await db(DOC,"id=eq."+id+"&created_by=eq."+user+"&select="+(all?"*":safeCols)+"&limit=1");
+ if(rows.length!==1)throw Error("Документ не найден.");
+ return rows[0];
+}
+async function appendStatus(row:any,patch:any,expected?:string){
+ const rows=await db(DOC,"id=eq."+row.id+"&created_by=eq."+row.created_by+(expected?"&status=eq."+expected:""),"PATCH",{...patch,updated_at:new Date().toISOString()});
+ if(rows.length!==1)throw Error("Документ изменился. Обновите журнал.");
+ return rows[0];
+}
+function b64(s:string){let x="";for(const b of new TextEncoder().encode(s))x+=String.fromCharCode(b);return btoa(x);}
+async function getOzonDraft(id:string){
+ const rows=await db("ozon_fbo_drafts","draft_id=eq."+id+"&select=draft_id,order_id,supply_id,status,archived,kanban_stage,workflow_data&limit=2");
+ if(rows.length!==1||rows[0].archived||rows[0].kanban_stage==="CANCELLED")throw Error("Черновик Ozon отсутствует или отменён.");
+ return rows[0];
+}
+function aggregate(items:any[]){
+ if(!Array.isArray(items)||!items.length)throw Error("Нет товарного состава поставки.");
+ const map=new Map<string,number>();
+ for(const i of items){const name=String(i.article||i.offerId||i.offer_id||i.contractor_item_code||"").toLowerCase(),n=Number(i.quantity);
+ if(!name||!Number.isSafeInteger(n)||n<=0)throw Error("Некорректный состав поставки.");
+ map.set(name,(map.get(name)||0)+n);}
+ return JSON.stringify([...map.entries()].sort((a,b)=>a[0].localeCompare(b[0])));
+}
+function matchOzonItems(packs:any[],items:any[]){if(aggregate(packs)!==aggregate(items))throw Error("Состав отсканированных пачек не совпадает с составом поставки Ozon.");}
+async function requireOzonMatch(row:any,boxesRequired:boolean){
+ const id=row.summary.ozonDraftId;if(!id)throw Error("Сначала оформите поставку Ozon по сохранённой подборке.");
+ const r=await getOzonDraft(String(id));
+ matchOzonItems(row.summary.packs,r.workflow_data?.items);
+ if(!r.order_id||!r.supply_id||r.status!=="SUCCESS")throw Error("Ozon ещё не подтвердил реальную поставку.");
+ const supplyItems=r.workflow_data?.supplyItems;
+ matchOzonItems(row.summary.packs,supplyItems);
+ if(boxesRequired){
+  const actual=r.workflow_data?.boxAllocations;
+  if(!Array.isArray(actual)||actual.length!==row.boxes.length)throw Error("Сначала сохраните комплектацию грузомест Ozon.");
+  const keys=new Map<string,string>(supplyItems.map((i:any)=>[String(i.contractor_item_code||i.offer_id||i.sku||i.barcode||""),String(i.offer_id||i.contractor_item_code||"")]));
+  for(let j=0;j<row.boxes.length;j++){
+   const expected=row.summary.packs.filter((p:any)=>row.boxes[j].includes(p.id));
+   const packed=Object.entries(actual[j]||{}).filter(([,q])=>Number(q)>0).map(([key,quantity])=>({article:keys.get(key),quantity}));
+   matchOzonItems(expected,packed);
+  }
+ }
+}
+async function handle(body:any,user:string){
+ if(body.action==="list")return {documents:await db(DOC,"created_by=eq."+user+"&select="+safeCols+"&order=created_at.desc&limit=20")};
+ if(body.action==="save_selection"){
+  const route=String(body.route||"");
+  if(!["warehouse","pvz_direct","pvz_crossdock"].includes(route))throw Error("Выберите способ поставки.");
+  const ids=packing(body.boxes);
+  const claims=await db(CLAIM,"batch_id="+inFilter(ids)+"&select=batch_id,document_id");
+  if(claims.length)throw Error("Одна из пачек уже включена в документ. Откройте журнал.");
+  const local=await localData(body.boxes);
+  const existing=await db(DOC,"created_by=eq."+user+"&route=eq."+route+"&boxes=eq."+encodeURIComponent(JSON.stringify(body.boxes))+"&select="+safeCols+"&order=created_at.desc&limit=1");
+  if(existing.length)return {document:existing[0]};
+  const summary={packs:local.packRows,total:local.all.length,toIntroduce:null,alreadyIntroduced:null};
+  const rows=await db(DOC,"","POST",{created_by:user,route,boxes:body.boxes,summary,document_text:"",status:"draft"});
+  return {document:view(rows[0])};
+ }
+ if(body.action==="start_ozon"){
+  const row=await getDoc(body.id,user,true);
+  if(row.status!=="draft"||row.route!=="pvz_crossdock"||row.summary.ozonDraftId||row.summary.ozonAttemptAt)throw Error("Создание заявки уже было начато. Проверьте журнал.");
+  const rows=await db(DOC,"id=eq."+row.id+"&created_by=eq."+user+"&updated_at=eq."+encodeURIComponent(row.updated_at)+"&status=eq.draft","PATCH",{summary:{...row.summary,ozonAttemptAt:new Date().toISOString()},updated_at:new Date().toISOString()});
+  if(rows.length!==1)throw Error("Подборка уже изменена или обрабатывается. Обновите журнал.");
+  return {document:view(rows[0])};
+ }
+ if(body.action==="bind_ozon"){
+  const row=await getDoc(body.id,user,true);
+  if(row.status!=="draft"||row.route!=="pvz_crossdock")throw Error("Подборка не может быть связана с этой поставкой.");
+  const draftId=String(body.draftId||"");
+  if(!/^\d+$/.test(draftId))throw Error("Некорректный номер поставки.");
+  if(row.summary.ozonDraftId && String(row.summary.ozonDraftId)!==draftId)throw Error("Подборка уже связана с другим черновиком Ozon.");
+  const r=await getOzonDraft(draftId);
+  matchOzonItems(row.summary.packs,r.workflow_data?.items);
+  return {document:view(await appendStatus(row,{summary:{...row.summary,ozonDraftId:draftId}},"draft"))};
+ }
+ if(body.action==="check"){
+  const row=await getDoc(body.id,user,true);
+  if(row.status!=="draft"&&row.status!=="already_introduced")throw Error("Проверяйте отправленный документ в журнале.");
+  await requireOzonMatch(row,true);
+  const {document,summary}=await evaluate(row.boxes,await token());
+  const next={...summary,ozonDraftId:row.summary.ozonDraftId,ozonAttemptAt:row.summary.ozonAttemptAt};
+  return {document:view(await appendStatus(row,{summary:next,document_text:document,status:summary.toIntroduce?"draft":"already_introduced"},row.status))};
+ }
+ if(body.action==="signing_payload"){
+  const row=await getDoc(body.id,user,true);
+  if(row.status!=="draft"||!row.document_text||!row.summary.toIntroduce)throw Error("Сначала проверьте коды ЧЗ.");
+  await requireOzonMatch(row,true);
+  if(body.physicalConfirmed!==true)throw Error("Подтвердите, что отобранные изделия промаркированы.");
+  const {document}=await evaluate(row.boxes,await token());
+  if(document!==row.document_text)throw Error("Состав/статусы изменились. Сформируйте новую подборку.");
+  return {id:row.id,documentText:row.document_text};
+ }
+ if(body.action==="submit"){
+  const row=await getDoc(body.id,user,true);
+  if(row.status!=="draft"||!row.document_text||!row.summary.toIntroduce)throw Error("Документ уже отправляется или ещё не подготовлен.");
+  await requireOzonMatch(row,true);
+  const signature=String(body.signature||"").replace(/\s+/g,"");
+  if(body.physicalConfirmed!==true||!/^[-+\/A-Za-z0-9=]+$/.test(signature)||signature.length<100||signature.length>120000)throw Error("Требуется подтверждение нанесения и откреплённая подпись УКЭП.");
+  const t=await token(),{document}=await evaluate(row.boxes,t);
+  if(document!==row.document_text||body.documentText!==document)throw Error("Состав или статусы изменились. Не отправлено; сформируйте подборку заново.");
+  await appendStatus(row,{status:"submitting"},"draft");
+  try{
+   await db(CLAIM,"","POST",packing(row.boxes).map(batch_id=>({batch_id,document_id:row.id})));
+  }catch{
+   await appendStatus(row,{status:"rejected",detail:"Пачки уже заняты либо ERP не подтвердила блокировку; документ не отправлен."},"submitting");
+   throw Error("Не удалось заблокировать пачки. В ЧЗ ничего не отправлено.");
+  }
+  try{
+   const result=await gis(TRUE3+"/lk/documents/create?pg=lp",t,{document_format:"MANUAL",type:"LP_INTRODUCE_GOODS",product_document:b64(document),signature});
+   const externalId=responseId(result);
+   const updated=await appendStatus(row,{status:"submitted",external_id:externalId,detail:null},"submitting");
+   return {document:view(updated)};
+  }catch(e){
+   try{await appendStatus(row,{status:"uncertain",detail:e instanceof Error?e.message:"Ответ не подтверждён."},"submitting")}catch{}
+   throw Error("Отправка не подтверждена. Повтор заблокирован до сверки в Честном знаке.");
+  }
+ }
+ if(body.action==="refresh"){
+  const row=await getDoc(body.id,user,true);
+  if(!row.external_id)return {document:view(row)};
+  const t=await token();
+  const status=docStatus(await gis(TRUE4+"/doc/"+encodeURIComponent(row.external_id)+"/info?pg=lp",t),row.external_id);
+  if(status==="CHECKED_OK"){
+   const {summary}=await evaluate(row.boxes,t);
+   if(summary.toIntroduce===0)return {document:view(await appendStatus(row,{status:"confirmed",upstream_status:status,detail:null}))};
+   return {document:view(await appendStatus(row,{upstream_status:status,detail:"Документ обработан, но статусы всех кодов ещё не подтверждены."}))};
+  }
+  if(["CHECKED_NOT_OK","PARSE_ERROR","REJECTED","FAILED"].includes(status))return {document:view(await appendStatus(row,{status:"rejected",upstream_status:status,detail:"Документ не принят. Нужна сверка в личном кабинете."}))};
+  return {document:view(await appendStatus(row,{upstream_status:status}))};
+ }
+ throw Error("Неизвестное действие.");
+}
+Deno.serve(async(req:Request)=>{
+ const origin=req.headers.get("origin")||"";
+ if(origin&&!allowed.has(origin))return response(req,{error:"Источник не разрешён."},403);
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers:response(req,{}).headers});
+ if(req.method!=="POST")return response(req,{error:"Метод не разрешён."},405);
+ try{const user=await admin(req);const raw=await req.text();if(raw.length>360000)throw Error("Слишком большой запрос.");return response(req,await handle(JSON.parse(raw),user));}
+ catch(e){return response(req,{error:e instanceof Error?e.message:"Не удалось выполнить операцию."},400);}
+});
