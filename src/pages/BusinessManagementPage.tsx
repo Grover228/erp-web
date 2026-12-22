@@ -42,7 +42,7 @@ export default function BusinessManagementPage(){
   {loading&&<p>Загружаю актуальный план…</p>}{error&&<div role="alert" className="bm-alert">{error}</div>}
   {plan&&<small className="bm-updated">Актуальность показателей: {plan.updated} · цели и прогнозы не равны факту</small>}
   {tab==="Карта развития"&&<section className="bm-strategic">
-    <h2>Крупные проекты 2027</h2><p className="bm-updated">Три ориентира развития · деньги и результаты предварительные, не утверждённые закупки</p>
+    <h2>Крупные проекты 2027</h2><p className="bm-updated">{goals.length} проекта · бюджеты и результаты предварительные, не утверждённые закупки</p>
     <div className="bm-goals">{goals.map((g,index)=>{const steps=descendants(g.id),done=steps.filter(t=>t.status==="done").length;return <article key={g.id} className={"bm-goal bm-goal-"+index%3}>
       <div className="bm-goal-top"><span>ПРОЕКТ {String(index+1).padStart(2,"0")}</span><span>{statusLabel[g.status]}</span></div>
       <h3>{g.title}</h3><div className="bm-quantity">{g.goal_quantity===null?"—":Number(g.goal_quantity).toLocaleString("ru-RU")} <small>{g.goal_unit}</small></div>
