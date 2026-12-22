@@ -328,6 +328,34 @@ async function handle(body:any,user:string){
   }
   let raw="";for(const b of result)raw+=String.fromCharCode(b);return {pdf:btoa(raw)};
  }
+ if(body.action==="wizard_labels_pdf"){
+  const row=await getDoc(body.id,user,true);
+  if(!row.summary.ozonDraftId||row.summary.externalPvz||row.route!=="warehouse")throw Error("Нет складской заявки с QR-подборкой.");
+  await requireOzonMatch(row,true);
+  const draft=await getOzonDraft(String(row.summary.ozonDraftId)), data=draft.workflow_data;
+  const cargoes=data?.cargoes,labels=data?.boxLabels;
+  if(!Array.isArray(cargoes)||cargoes.length!==row.boxes.length||!labels)throw Error("Количество грузомест не совпадает.");
+  const {imposeBoxLabels}=await import("./label-layout.mjs");
+  const [pdfLib,fontkit]=await Promise.all([import("npm:pdf-lib@1.17.1"),import("npm:@pdf-lib/fontkit@1.1.1")]);
+  const ordered=await pdfLib.PDFDocument.create(),used=new Set();
+  const storageUrl=(value:any,cargoId:string)=>{try{const u=new URL(String(value));const disp=u.searchParams.get("response-content-disposition")||"";return u.protocol==="https:"&&!u.username&&!u.password&&/^ir-\d+\.ozone\.ru$/i.test(u.hostname)&&u.pathname.startsWith("/s3/supplier-document-parser/")&&disp.includes('filename="tag_'+cargoId+'.pdf"')?u.href:null;}catch{return null;}};
+  for(let i=0;i<row.boxes.length;i++){
+   const key="box-"+String(i+1).padStart(3,"0"),matches=cargoes.filter((c:any)=>c.key===key);
+   const id=String(matches[0]?.value?.cargo_id||"");
+   if(matches.length!==1||!/^\d+$/.test(id)||used.has(id))throw Error("Нельзя однозначно связать коробку "+(i+1)+" с грузоместом.");
+   used.add(id);const label=labels[id];if(label?.status!=="SUCCESS"||!label.operationId)throw Error("Этикетка коробки "+(i+1)+" ещё не готова.");
+   let href=storageUrl(label.fileUrl,id),r:Response|undefined;
+   if(href)r=await fetch(href,{redirect:"error",signal:AbortSignal.timeout(20000)});
+   if((!r||[403,404].includes(r.status))&&label.operationId){const fresh=await ozonRead("/v1/cargoes-label/get",{operation_id:label.operationId});href=storageUrl(fresh.result?.file_url,id);if(href)r=await fetch(href,{redirect:"error",signal:AbortSignal.timeout(20000)});}
+   if(!r?.ok)throw Error("Ozon не отдал PDF для коробки "+(i+1)+".");
+   const bytes=new Uint8Array(await r.arrayBuffer());
+   if(bytes.length>2_000_000||new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")throw Error("Неверная этикетка коробки "+(i+1)+".");
+   const src=await pdfLib.PDFDocument.load(bytes);if(src.getPageCount()!==1)throw Error("Ожидалась одна этикетка для коробки "+(i+1)+".");
+   for(const page of await ordered.copyPages(src,[0]))ordered.addPage(page);
+  }
+  const result=await imposeBoxLabels(await ordered.save(),row.boxes.map((ids:string[])=>row.summary.packs.filter((p:any)=>ids.includes(p.id))),pdfLib,fontkit);
+  let raw="";for(const b of result)raw+=String.fromCharCode(b);return {pdf:btoa(raw)};
+ }
  if(body.action==="pvz_lookup")return {lookup:await lookupDirectPoint()};
  if(body.action==="list")return {documents:await db(DOC,"created_by=eq."+user+"&select="+safeCols+"&order=created_at.desc&limit=20")};
  if(body.action==="inspect_pack"){
