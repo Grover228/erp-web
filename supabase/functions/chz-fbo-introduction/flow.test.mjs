@@ -52,7 +52,7 @@ function scenario(){
  const Deno={serve:fn=>{handler=fn},env:{get:k=>k==="SUPABASE_URL"?"https://mock.invalid":"mock"}};
  new Function("Deno","fetch",...Object.keys(logic),js)(Deno,fetch,...Object.values(logic));
  const call=async(action,extra={})=>(await handler(new Request("https://mock.invalid",{method:"POST",headers:{authorization:"Bearer mock","content-type":"application/json"},body:JSON.stringify({action,...extra})}))).json();
- return {seedPlan:()=>{row={id:docId,created_by:user,route:"warehouse",status:"draft",document_text:"",boxes:[],summary:{packs:[],total:0,toIntroduce:null,alreadyIntroduced:null,plan:{destination:"Test",boxes:[{article:"A",packs:1}]}},updated_at:"2026-12-22T00:00:00Z"}},call,sent:()=>realSent,ozonReads:()=>ozonReads,cancelOld:()=>oldCancelled=true,confirmOzon:()=>{orderId=100;supplyId=200;allocations=[{A:1}];}};
+ return {seedPlan:(quantity=1)=>{row={id:docId,created_by:user,route:"warehouse",status:"draft",document_text:"",boxes:[],summary:{packs:[],total:0,toIntroduce:null,alreadyIntroduced:null,plan:{destination:"Test",boxes:[{article:"A",packs:1,quantity}]}},updated_at:"2026-12-22T00:00:00Z"}},call,sent:()=>realSent,ozonReads:()=>ozonReads,cancelOld:()=>oldCancelled=true,confirmOzon:()=>{orderId=100;supplyId=200;allocations=[{A:1}];}};
 }
 test("phone saves, laptop validates exact Ozon boxes and sends once after signature",async()=>{
  const m=scenario();const save=await m.call("save_selection",{route:"pvz_crossdock",boxes:[[id]]});assert.equal(save.document.id,docId);assert.equal(save.document.document_text,undefined);assert.equal(save.document.summary.toIntroduce,null);assert.equal(m.sent(),0);
@@ -107,3 +107,5 @@ test("cancelled PVZ can be replaced by warehouse supply preserving confirmed CHZ
 });
 
 test("warehouse plan is not sent before scans; actual packing updates same row without Ozon calls",async()=>{const m=scenario();m.seedPlan();const blocked=await m.call("start_ozon",{id:docId});assert.ok(blocked.error);const saved=await m.call("save_selection",{route:"warehouse",boxes:[[id]],planId:docId});assert.equal(saved.document.id,docId);assert.equal(saved.document.summary.total,1);assert.equal(saved.document.summary.plan.destination,"Test");assert.equal(m.ozonReads(),0);assert.equal(m.sent(),0);});
+
+test("planned number can differ from actual only after deliberate confirmation",async()=>{const m=scenario();m.seedPlan(2);assert.match((await m.call("save_selection",{route:"warehouse",boxes:[[id]],planId:docId})).error,/отличается от плана/);const result=await m.call("save_selection",{route:"warehouse",boxes:[[id]],planId:docId,acceptPlanDifference:true});assert.equal(result.document.summary.total,1);assert.equal(result.document.summary.plan.boxes[0].quantity,2);assert.equal(m.ozonReads(),0);});

@@ -346,6 +346,13 @@ async function handle(body:any,user:string){
    const plan=await getDoc(body.planId,user,true);
    if(plan.route!=="warehouse"||route!=="warehouse"||plan.status!=="draft"||!plan.summary.plan||plan.document_text||plan.summary.ozonAttemptAt||plan.summary.ozonDraftId||plan.summary.externalPvz)throw Error("План уже оформляется или недоступен.");
    if(plan.boxes.length&&JSON.stringify(plan.boxes)!==JSON.stringify(body.boxes)&&body.replaceConfirmed!==true)throw Error("Подтвердите изменение фактического состава.");
+   const planned=plan.summary.plan.boxes;
+   if(!Array.isArray(planned)||!planned.length)throw Error("План коробок некорректен.");
+   const differs=planned.length!==body.boxes.length||body.boxes.some((ids:string[],i:number)=>{
+    const packs=local.packRows.filter((p:any)=>ids.includes(p.id)), expected=planned[i];
+    return !expected||packs.length!==expected.packs||packs.some((p:any)=>p.article!==expected.article)||(expected.quantity!==undefined&&packs.reduce((n:number,p:any)=>n+p.quantity,0)!==expected.quantity);
+   });
+   if(differs&&body.acceptPlanDifference!==true)throw Error("Факт отличается от плана. Подтвердите сохранение фактического состава.");
    const changed=await db(DOC,"id=eq."+plan.id+"&created_by=eq."+user+"&updated_at=eq."+encodeURIComponent(plan.updated_at)+"&status=eq.draft","PATCH",{boxes:body.boxes,summary:{...summary,plan:plan.summary.plan},updated_at:new Date().toISOString()});
    if(changed.length!==1)throw Error("План изменился. Обновите список.");
    return {document:view(changed[0])};
