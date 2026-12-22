@@ -15,6 +15,7 @@ import OzonStockHistory from "./OzonStockHistory";
 import OzonStockRowDrill, { OzonStockRowButton, type OzonStockDrillSelection } from "./OzonStockRowDrill";
 import OzonWarehouseChannels from "./OzonWarehouseChannels";
 import OzonFboPackingTest from "./OzonFboPackingTest";
+import FboMobilePage from "./FboMobilePage";
 import OzonFinanceControl from "./OzonFinanceControl";
 import OzonBankStatement,{type StatementPreview} from "../components/OzonBankStatement";
 import OzonLocality from "./OzonLocality";
@@ -84,7 +85,8 @@ const ozonSections = [
         "id": "fbo",
         "label": "Поставки FBO",
         "description": "Подготовка, комплектация, отгрузка и приёмка поставок"
-      }
+      },
+      {"id":"quick-pack","label":"Быстрая комплектация","description":"Сканирование пачек и сбор коробок на телефоне"}
     ]
   },
   {
@@ -3950,6 +3952,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
       {activeTab === "card-import" && <OzonCatalogPilot key="catalog" />}
       {activeTab === "catalog-diagnostics" && <OzonCatalogPilot key="catalog-diagnostics" diagnostics />}
       {activeTab === "fbo" && FboSupply()}
+      {activeTab === "quick-pack" && <FboMobilePage />}
       {activeTab === "fbs" && <OzonFbsOrders />}
       {activeTab === "order-sync" && <OzonOrderSync />}
       {activeTab === "transfer" && <TransferTest />}

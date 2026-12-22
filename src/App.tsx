@@ -11,6 +11,8 @@ import PushNotificationsPanel from "./components/PushNotificationsPanel";
 import FinancePage from "./pages/FinancePage";
 import OzonPage from "./pages/OzonPage";
 import FboMobilePage from "./pages/FboMobilePage";
+import BusinessManagementPage from "./pages/BusinessManagementPage";
+import DashboardBatchLabels from "./pages/DashboardBatchLabels";
 import ChestnyZnakPage from "./pages/ChestnyZnakPage";
 import ChestnyZnakAuthTestPage from "./pages/ChestnyZnakAuthTestPage";
 import WarehousePage from "./pages/WarehousePage";
@@ -30,6 +32,7 @@ import ValeraPage from "./valera/ValeraPage";
 import { readValeraLaunchContext } from "./valera/bridge";
 
 type Screen =
+  | "business-management"
   | "dashboard"
   | "production"
   | "production-planning"
@@ -72,6 +75,7 @@ type Employee = {
   notes: string | null;
   created_at: string | null;
   app_role?: string | null;
+  business_app_role?: string | null;
   can_use_scanner?: boolean | null;
   can_manage_production?: boolean | null;
   can_manage_directories?: boolean | null;
@@ -79,7 +83,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.22-221";
+const APP_BUILD = "2026.12.22-222";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -88,7 +92,7 @@ function StartupScreen({label}:{label:string}) {
 }
 
 function isScreen(value: string | null): value is Screen {
-  return value === "dashboard" ||
+  return value === "business-management" || value === "dashboard" ||
     value === "production" ||
     value === "production-planning" ||
     value === "warehouse" ||
@@ -119,6 +123,8 @@ function isScreen(value: string | null): value is Screen {
 
 function App() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [chzPrintOpen,setChzPrintOpen]=useState(false);
+  const [chzTestOpen,setChzTestOpen]=useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [employeesOpen, setEmployeesOpen] = useState(true);
   const [currentScreen, setCurrentScreen] = useState<Screen>(() => {
@@ -185,6 +191,7 @@ function App() {
     currentEmployee?.app_role || currentEmployee?.role || "employee";
   const isAdmin = currentRoleCode === "admin";
   const isManager = currentRoleCode === "manager";
+  const canManageBusiness = isAdmin && currentEmployee?.business_app_role === "admin";
   const hasFullLayout = isAdmin || isManager;
 
   const canViewDashboard =
@@ -202,6 +209,7 @@ function App() {
 
   const menuItems = [
     canViewDashboard && { key: "dashboard" as Screen, label: "Дашборд 📊" },
+    canManageBusiness && { key: "business-management" as Screen, label: "Управление бизнесом 🧭" },
     canManageProduction && {
       key: "production" as Screen,
       label: "Производство 🏭",
@@ -209,9 +217,7 @@ function App() {
     canViewWarehouse && { key: "warehouse" as Screen, label: "Склад 📦" },
     canViewFinance && { key: "finance" as Screen, label: "Финансы 💰" },
     canViewOzon && { key: "ozon" as Screen, label: "Ozon 🟦" },
-    canViewOzon && { key: "fbo-mobile" as Screen, label: "Быстрая комплектация 📦" },
     canViewChestnyZnak && { key: "chestny-znak" as Screen, label: "Честный ЗНАК 🟨" },
-    canViewChestnyZnak && { key: "chestny-znak-test" as Screen, label: "Честный ЗНАК — тест 🧪" },
     { key: "employee-home" as Screen, label: "Моя смена 👤" },
     canManageDirectories && {
       key: "directories" as Screen,
@@ -228,6 +234,8 @@ function App() {
       ? "Уведомления"
       : currentScreen === "dashboard"
       ? "Дашборд"
+      : currentScreen === "business-management"
+      ? "Управление бизнесом"
       : currentScreen === "production"
       ? "Производство"
       : currentScreen === "production-planning"
@@ -287,6 +295,8 @@ function App() {
       ? "Подключение телефона и тест push-уведомлений"
       : currentScreen === "dashboard"
       ? "Главный экран ERP"
+      : currentScreen === "business-management"
+      ? "Стратегия, сроки, план-факт и решения"
       : currentScreen === "production"
       ? "Управление производством"
       : currentScreen === "production-planning"
@@ -432,6 +442,10 @@ function App() {
       return;
     }
 
+    if (currentScreen === "business-management" && !canManageBusiness) {
+      setCurrentScreen("employee-home");
+      return;
+    }
     if (currentScreen === "dashboard" && !canViewDashboard) {
       setCurrentScreen("employee-home");
       return;
@@ -493,6 +507,7 @@ function App() {
     currentScreen,
     canUseScanner,
     canViewDashboard,
+    canManageBusiness,
     canManageProduction,
     canViewWarehouse,
     canViewFinance,
@@ -550,6 +565,7 @@ function App() {
 
       setCurrentEmployee({
         ...employee,
+        business_app_role: employee.app_role || employee.role || "employee",
         app_role: profileRole || employee.app_role || employee.role || "employee",
       });
     } catch (error) {
@@ -894,7 +910,7 @@ function App() {
 
       return (
         <DashboardPage
-          showBatchLabels={isAdmin}
+          showBatchLabels={false}
           onOpenFbs={canViewOzon ? () => {
             setOzonFbsRequest(previous => previous + 1);
             setCurrentScreen("ozon");
@@ -910,6 +926,8 @@ function App() {
         />
       );
     }
+
+    if (currentScreen === "business-management") return canManageBusiness ? <BusinessManagementPage /> : renderAccessDenied();
 
     if (currentScreen === "production") {
       if (!canManageProduction) return renderAccessDenied();
@@ -954,7 +972,7 @@ function App() {
     if (currentScreen === "chestny-znak") {
       if (!canViewChestnyZnak) return renderAccessDenied();
 
-      return <ChestnyZnakPage />;
+      return <div style={{display:"grid",gap:16}}><ChestnyZnakPage /><details onToggle={e=>setChzPrintOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Ручная печать этикеток (резерв)</summary>{chzPrintOpen&&<DashboardBatchLabels />}</details><details onToggle={e=>setChzTestOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Диагностика подключения Честного знака</summary>{chzTestOpen&&<ChestnyZnakAuthTestPage />}</details></div>;
     }
 
     if (currentScreen === "directories") {
@@ -1190,6 +1208,7 @@ function App() {
               {menuItems.map((item) => {
                 const isActive =
                   (item.key === "dashboard" && currentScreen === "dashboard") ||
+                  (item.key === "business-management" && currentScreen === "business-management") ||
                   (item.key === "production" &&
                     currentScreen === "production") ||
                   (item.key === "production-planning" &&
@@ -1197,7 +1216,8 @@ function App() {
                   (item.key === "warehouse" &&
                     currentScreen === "warehouse") ||
                   (item.key === "finance" && currentScreen === "finance") ||
-                  (item.key === "ozon" && currentScreen === "ozon") ||
+                  (item.key === "ozon" && (currentScreen === "ozon" || currentScreen === "fbo-mobile")) ||
+                  (item.key === "chestny-znak" && (currentScreen === "chestny-znak" || currentScreen === "chestny-znak-test")) ||
                   (item.key === "fbo-mobile" && currentScreen === "fbo-mobile") ||
                   (item.key === "valera" && currentScreen === "valera") ||
                   (item.key === "directories" &&
@@ -1227,6 +1247,9 @@ function App() {
                     key={item.key}
                     onClick={() => {
                       switch (item.key) {
+                        case "business-management":
+                          setCurrentScreen("business-management");
+                          break;
                         case "dashboard":
                           setCurrentScreen("dashboard");
                           break;
