@@ -8,3 +8,4 @@ export function addPack(draft:Packing,pack:Pack):Packing;
 export function closeBox(draft:Packing):Packing;
 export function summarizePacking(draft:Packing):{test:boolean;route:Route;boxes:{number:number;packs:string[];items:{article:string;quantity:number}[];quantity:number}[];items:{article:string;quantity:number}[];quantity:number;packCount:number};
 export function restorePacking(raw:string|null):Packing;
+export function planVariance(planned:Array<{article:string;name?:string;quantity?:number}>|undefined,boxes:Packing["boxes"],current?:Pack[]):Array<{article:string;name:string;planned:number;actual:number;difference:number}>;

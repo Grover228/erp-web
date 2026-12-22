@@ -37,3 +37,11 @@ export function restorePacking(raw){
   if(all.some(p=>!p||typeof p.id!=="string"||typeof p.number!=="string"||typeof p.article!=="string"||typeof p.name!=="string"||!Number.isSafeInteger(p.quantity)||p.quantity<=0)||new Set(all.map(p=>p.id)).size!==all.length||new Set(all.map(p=>p.number)).size!==all.length)return emptyPacking();
   return {boxes:d.boxes,current:d.current,route:d.route};}catch{return emptyPacking()}
 }
+
+// Compare SKU totals, not merely the order of boxes. Quantities are actual scanned units.
+export function planVariance(planned,boxes,current=[]){
+ const rows=new Map();
+ for(const p of planned||[]){const key=p.article;const r=rows.get(key)||{article:key,name:p.name||key,planned:0,actual:0};r.planned+=Number(p.quantity||0);rows.set(key,r);}
+ for(const p of [...boxes.flatMap(b=>b.packs),...current]){const key=p.article;const r=rows.get(key)||{article:key,name:p.name||key,planned:0,actual:0};r.actual+=Number(p.quantity||0);rows.set(key,r);}
+ return [...rows.values()].map(r=>({...r,difference:r.actual-r.planned}));
+}
