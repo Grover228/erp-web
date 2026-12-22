@@ -686,7 +686,9 @@ export default function Production({
           if (invokeError) throw invokeError;
           if (data?.error) throw new Error(String(data.error));
 
-          chzSuffix = ` Заказ ЧЗ подготовлен: GTIN ${chzMapping.gtin}, ${Number(quantity)} кодов.`;
+          chzSuffix = data?.covered
+            ? " Свободных кодов ЧЗ достаточно, новый заказ не нужен."
+            : ` Заказ ЧЗ подготовлен: ${Number(data?.item?.requested_quantity || 0)} недостающих кодов. Подпишите его в карточке заказа.`;
         } catch (chzError) {
           setError(
             `Производственный заказ ${orderNumber} создан, но заказ ЧЗ не подготовлен: ${
@@ -706,6 +708,7 @@ export default function Production({
 
       await loadProductionOrders();
       setTab("jobs");
+      setSelectedJobId(orderId);
     } catch (error) {
       setError(
         error instanceof Error

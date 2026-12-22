@@ -1,3 +1,4 @@
+import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../../integrations/cryptoproTest";
 import { printUnifiedChzLabels } from "./chzLabelPrint";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../../supabase";
@@ -131,6 +132,11 @@ export default function ProductionOrderModal({
   const [chzMessage, setChzMessage] = useState("");
   const [chzOrder, setChzOrder] = useState<any>(null);
   const [chzItem, setChzItem] = useState<any>(null);
+  const [chzDemand,setChzDemand] = useState<any>(null);
+  const [certificates,setCertificates] = useState<CryptoProCertificateInfo[]>([]);
+  const [certificate,setCertificate] = useState("");
+  const signOrderLock = useRef(false);
+  const pendingSubmission = ["submitting","submission_uncertain"].includes(String(chzOrder?.status||""));
   const [suzPayloadString, setSuzPayloadString] = useState("");
   const [suzSignature, setSuzSignature] = useState("");
   const [receivedSuzCodes, setReceivedSuzCodes] = useState<string[]>([]);
@@ -165,6 +171,7 @@ export default function ProductionOrderModal({
 
       setChzOrder(data?.codeOrder || null);
       setChzItem(data?.codeItem || null);
+      setChzDemand(data?.demand || null);
 
       const markingCodes = Array.isArray(data?.markingCodes) ? data.markingCodes : [];
       const restoredCodes = markingCodes
@@ -254,6 +261,11 @@ export default function ProductionOrderModal({
 
       if (error) throw new Error(await getInvokeErrorMessage(error));
       if (data?.error) throw new Error(String(data.error));
+      if(data?.covered) {
+        setChzDemand(data.demand);
+        setChzMessage("Свободных кодов достаточно. Покупать повторно не нужно.");
+        return;
+      }
       if (!data?.prepared || !data?.codeOrder?.id || !data?.item?.id) {
         throw new Error("Сервер не подтвердил создание черновика ЧЗ.");
       }
@@ -265,6 +277,37 @@ export default function ProductionOrderModal({
     } finally {
       setChzLoading(false);
     }
+  }
+
+  async function signAndSubmitOrder() {
+    if(!sourceOrder?.id || !chzItem || chzOrder?.external_order_id || pendingSubmission || signOrderLock.current) return;
+    signOrderLock.current=true;
+    setChzLoading(true);setChzMessage("");setChzError("");
+    let signingError="";
+    try {
+      const now=Date.now();
+      let certs=certificates;
+      if(!certs.length) {
+        certs=(await getCryptoProCertificates()).filter(c=>c.hasPrivateKey && new Date(c.validFrom).getTime()<=now && new Date(c.validTo).getTime()>now);
+        setCertificates(certs);
+      }
+      if(!certs.length) throw new Error("Действующий сертификат УКЭП не найден.");
+      let selected=certs.find(c=>c.thumbprint===certificate);
+      if(!selected && certs.length===1) selected=certs[0];
+      if(!selected) {setChzMessage("Выберите сертификат для подписи заказа.");return;}
+      const {data:prepared,error:prepareError}=await supabase.functions.invoke("chestny-znak-auth",{body:{action:"prepare_suz_order_submission",productionOrderId:sourceOrder.id}});
+      if(prepareError) throw new Error(await getInvokeErrorMessage(prepareError));
+      if(prepared?.error) throw new Error(String(prepared.error));
+      if(!prepared?.payloadString || Number(prepared.codeItem?.requested_quantity)!==Number(chzItem.requested_quantity) || prepared.codeItem?.gtin!==chzItem.gtin) throw new Error("Заказ изменился. Обновите карточку и проверьте количество.");
+      const signature=await signChallengeWithCryptoPro(String(prepared.payloadString),selected.thumbprint,true);
+      if(!signature) throw new Error("КриптоПро не вернул подпись.");
+      const {data,error}=await supabase.functions.invoke("chestny-znak-auth",{body:{action:"submit_suz_order",productionOrderId:sourceOrder.id,payloadString:prepared.payloadString,signature}});
+      if(error) throw new Error(await getInvokeErrorMessage(error));
+      if(data?.error) throw new Error(String(data.error));
+      if(!data?.submitted || !data?.orderId) throw new Error("СУЗ не подтвердил отправку заказа. Проверьте статус.");
+      setChzMessage("Заказ кодов отправлен в СУЗ. Закрывать производство не требуется.");
+    }catch(cause) {signingError=cause instanceof Error?cause.message:"Не удалось подписать заказ.";}
+    finally {await loadChzOrderStatus();if(signingError)setChzError(signingError);setChzLoading(false);signOrderLock.current=false;}
   }
 
   async function prepareSuzSubmission() {
@@ -760,18 +803,28 @@ export default function ProductionOrderModal({
                     <OverviewRow label="orderId СУЗ" value={String(chzOrder.external_order_id || "ещё не отправлен")} />
                   </div>
 
-                  {!chzOrder.external_order_id && !suzPayloadString && (
+                  {!chzOrder.external_order_id && pendingSubmission && (
+                    <div role="alert" style={{color:"#9a3412",background:"#fff7ed",padding:10}}>Предыдущая отправка не подтверждена. Повторный заказ заблокирован до сверки с СУЗ.</div>
+                  )}
+                  {!chzOrder.external_order_id && !pendingSubmission && (
+                    <div style={{display:"grid",gap:8}}>
+                      <div>К оплате: {Number(chzItem.requested_quantity||0)} кодов · {(Number(chzItem.requested_quantity||0)*0.61).toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</div>
+                      {certificates.length>1 && <select aria-label="Сертификат УКЭП для заказа" value={certificate} onChange={e=>setCertificate(e.target.value)} disabled={chzLoading}><option value="">Выберите сертификат УКЭП</option>{certificates.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName.split(",")[0]} — до {new Date(c.validTo).toLocaleDateString("ru-RU")}</option>)}</select>}
+                      <button type="button" onClick={()=>void signAndSubmitOrder()} disabled={chzLoading || (certificates.length>1&&!certificate)} style={primaryBlueButtonStyle}>{chzLoading?"Подготавливаю…":`Подписать и заказать ${Number(chzItem.requested_quantity||0)} кодов`}</button>
+                    </div>
+                  )}
+                  {!chzOrder.external_order_id && !pendingSubmission && !suzPayloadString && (
                     <button
                       type="button"
                       onClick={() => void prepareSuzSubmission()}
                       disabled={chzLoading}
                       style={primaryBlueButtonStyle}
                     >
-                      {chzLoading ? "Подготовка…" : "Подготовить реальную отправку в СУЗ"}
+                      {chzLoading ? "Подготовка…" : "Резерв: ручная подпись"}
                     </button>
                   )}
 
-                  {!chzOrder.external_order_id && suzPayloadString && (
+                  {!chzOrder.external_order_id && !pendingSubmission && suzPayloadString && (
                     <div style={{ display: "grid", gap: 9 }}>
                       <div style={{ color: "#475569", fontSize: 12, fontWeight: 800 }}>
                         Строка JSON для подписи — подписать без изменений
@@ -964,18 +1017,18 @@ export default function ProductionOrderModal({
               ) : (
                 <div style={{ display: "grid", gap: 10 }}>
                   <div style={emptySmallStyle}>
-                    Связанный черновик ЧЗ для этого задания не найден.
+                    {chzDemand?.toOrder===0 ? "Свободных кодов достаточно. Заказывать новые не нужно." : chzDemand ? `К заказу: ${chzDemand.toOrder} шт. Свободные сверх потребностей других партий: ${chzDemand.covered} шт.` : "Связанный черновик ЧЗ для этого задания не найден."}
                   </div>
                   <button
                     type="button"
                     onClick={() => void prepareMissingChzDraft()}
-                    disabled={chzLoading || !sourceOrder?.id}
+                    disabled={chzLoading || !sourceOrder?.id || chzDemand?.toOrder===0}
                     style={{ ...primaryBlueButtonStyle, justifySelf: "start" }}
                   >
                     Подготовить черновик ЧЗ для этого заказа
                   </button>
                   <div style={{ color: "#64748b", fontSize: 12 }}>
-                    По GTIN изделия и количеству производственного заказа. В СУЗ коды пока не заказываются.
+                    Только недостающие коды по GTIN этого изделия. В СУЗ коды пока не заказываются.
                   </div>
                   {chzError && (
                     <div role="alert" style={{ padding: 10, borderRadius: 10, background: "#fef2f2", color: "#b91c1c" }}>

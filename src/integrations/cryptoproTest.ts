@@ -76,6 +76,7 @@ export async function getCryptoProCertificates(): Promise<CryptoProCertificateIn
 export async function signChallengeWithCryptoPro(
   challenge: string,
   thumbprint: string,
+  detached = false,
 ): Promise<string> {
   const {api:plugin} = await getPlugin();
   const normalizedThumbprint = thumbprint.replace(/\s+/g, "").toUpperCase();
@@ -106,7 +107,7 @@ export async function signChallengeWithCryptoPro(
     const signature = await signedData.SignCades(
       signer,
       plugin.CADESCOM_CADES_BES,
-      false, // True API simpleSignIn requires an attached CMS/CAdES signature.
+      detached, // Sign-in is attached; SUZ order JSON requires detached CMS/CAdES.
     );
 
     return String(signature || "").replace(/\s+/g, "");

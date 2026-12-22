@@ -1,3 +1,4 @@
+import { calculateDemand, isOpenProduction, hasPendingSubmission } from "./demand.mjs";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -697,6 +698,43 @@ async function getProductionCodeOrder(productionOrderId: string) {
   return { productionOrder, codeOrder, codeItem };
 }
 
+// Read every page, not the default PostgREST 1000-row cap. No raw DataMatrix in this calculation.
+async function serviceSelectPaged(path: string) {
+  const result: any[] = [];
+  for (let offset=0; offset<100000; offset+=500) {
+    const page = await serviceSelect(path + `&limit=500&offset=${offset}`);
+    result.push(...page);
+    if (page.length < 500) return result;
+  }
+  throw new Error("Слишком много записей для безопасного расчёта кодов.");
+}
+
+async function productionCodeDemand(productionOrder: any, gtin: string) {
+  const mappings = await serviceSelectPaged(`chz_product_mappings?select=id,product_id&gtin=eq.${encodeURIComponent(gtin)}&order=id`);
+  const productIds = new Set(mappings.map((x:any)=>String(x.product_id)));
+  const [allOrders,batches,codes] = await Promise.all([
+    serviceSelectPaged("production_orders?select=id,product_id,quantity,status&order=id"),
+    serviceSelectPaged("production_batches?select=id,production_order_id&order=id"),
+    serviceSelectPaged(`chz_marking_codes?select=id,status,production_batch_id,printed_at,applied_at,chz_code_order_items!inner(gtin)&chz_code_order_items.gtin=eq.${encodeURIComponent(gtin)}&order=id`),
+  ]);
+  const batchOrders = new Map<string,string>(batches.map((b:any)=>[String(b.id),String(b.production_order_id)]));
+  const assigned = new Map<string,number>();
+  let free=0;
+  for (const code of codes) {
+    if (code.production_batch_id) {
+      const orderId=batchOrders.get(String(code.production_batch_id));
+      if(orderId) assigned.set(orderId,(assigned.get(orderId)||0)+1);
+    } else if (code.status==="received" && !code.printed_at && !code.applied_at) free++;
+  }
+  const currentId=String(productionOrder.id);
+  let otherDemand=0;
+  for (const order of allOrders) {
+    if (String(order.id) === currentId || !productIds.has(String(order.product_id)) || !isOpenProduction(order.status)) continue;
+    otherDemand += Math.max(0,Math.trunc(Number(order.quantity))-(assigned.get(String(order.id))||0));
+  }
+  return calculateDemand({quantity:Math.trunc(Number(productionOrder.quantity)),allocated:assigned.get(currentId)||0,free,otherDemand});
+}
+
 async function saveMarkingCodes(
   orderId: string,
   orderItemId: string,
@@ -725,7 +763,7 @@ async function saveMarkingCodes(
         Authorization: `Bearer ${serviceRoleKey}`,
         apikey: serviceRoleKey,
         "Content-Type": "application/json",
-        Prefer: "resolution=merge-duplicates,return=representation",
+        Prefer: "resolution=ignore-duplicates,return=representation",
       },
       body: JSON.stringify(rows),
     },
@@ -741,8 +779,8 @@ async function saveMarkingCodes(
 
 async function getStoredMarkingCodes(orderItemId: string) {
   if (!orderItemId) return [];
-  return serviceSelect(
-    `chz_marking_codes?order_item_id=eq.${encodeURIComponent(orderItemId)}&select=id,code,block_id,status,received_at,printed_at,applied_at&order=received_at.asc`,
+  return serviceSelectPaged(
+    `chz_marking_codes?order_item_id=eq.${encodeURIComponent(orderItemId)}&select=id,code,block_id,status,received_at,printed_at,applied_at&order=received_at.asc,id.asc`,
   );
 }
 
@@ -773,12 +811,12 @@ async function patchServiceRow(path: string, values: Record<string, unknown>) {
       const markingCodes = codeItem?.id
         ? await getStoredMarkingCodes(String(codeItem.id))
         : [];
-      return json({
-        productionOrder,
-        codeOrder,
-        codeItem,
-        markingCodes,
-      });
+      let demand = null;
+      if (!codeOrder && isOpenProduction(productionOrder.status)) {
+        const mapping = (await serviceSelect(`chz_product_mappings?product_id=eq.${encodeURIComponent(String(productionOrder.product_id))}&select=gtin&limit=1`))?.[0];
+        if (mapping?.gtin) demand = await productionCodeDemand(productionOrder,String(mapping.gtin));
+      }
+      return json({productionOrder,codeOrder,codeItem,markingCodes,demand});
     }
 
     if (action === "prepare_suz_order_submission") {
@@ -792,6 +830,7 @@ async function patchServiceRow(path: string, values: Record<string, unknown>) {
       if (codeOrder.external_order_id) {
         throw new Error("Этот заказ уже отправлен в СУЗ.");
       }
+      if (hasPendingSubmission(codeOrder.status)) throw new Error("Предыдущая отправка не подтверждена. Сначала сверить заказ в кабинете СУЗ.");
 
       const gtin = String(codeItem.gtin || "");
       const quantity = Math.trunc(Number(codeItem.requested_quantity || 0));
@@ -844,6 +883,13 @@ async function patchServiceRow(path: string, values: Record<string, unknown>) {
         throw new Error("Подписанное тело заказа изменилось. Подготовьте подпись заново.");
       }
 
+      if (hasPendingSubmission(codeOrder.status)) throw new Error("Предыдущая отправка не подтверждена. Повторная отправка заблокирована до сверки с СУЗ.");
+      const claimed = await patchServiceRow(
+        `chz_code_orders?id=eq.${encodeURIComponent(String(codeOrder.id))}&external_order_id=is.null&status=eq.${encodeURIComponent(String(codeOrder.status))}`,
+        {status:"submitting",error_message:null,updated_at:new Date().toISOString()},
+      );
+      if (!claimed?.length) throw new Error("Заказ изменился или уже отправляется. Обновите статус.");
+      // On an ambiguous network failure the submitting state is intentionally retained.
       const response = await fetch(
         `${SUZ_API_BASE}/order?omsId=${encodeURIComponent(String(state.oms_id))}`,
         {
@@ -881,6 +927,7 @@ async function patchServiceRow(path: string, values: Record<string, unknown>) {
             `chz_code_orders?id=eq.${encodeURIComponent(String(codeOrder.id))}`,
             {
               error_message: exactError,
+              status: [400,401,403,422].includes(response.status) ? "draft" : "submission_uncertain",
               updated_at: new Date().toISOString(),
             },
           );
@@ -1208,7 +1255,15 @@ async function patchServiceRow(path: string, values: Record<string, unknown>) {
         throw new Error("У выбранного изделия нет связи с GTIN Честного ЗНАКа.");
       }
 
-      const requestedQuantity = Math.trunc(Number(productionOrder.quantity || 0));
+      const existing = await getProductionCodeOrder(productionOrderId);
+      if (existing.codeOrder && existing.codeItem) {
+        return json({prepared:true,existing:true,codeOrder:existing.codeOrder,item:existing.codeItem,productionOrder,mapping});
+      }
+      if (!isOpenProduction(productionOrder.status)) throw new Error("Заказ производства уже закрыт.");
+      if (existing.codeOrder && (existing.codeOrder.status !== "draft" || existing.codeOrder.external_order_id)) throw new Error("Связанный заказ ЧЗ требует сверки, повторное создание запрещено.");
+      const demand = await productionCodeDemand(productionOrder,String(mapping.gtin));
+      const requestedQuantity = existing.codeOrder ? Number(existing.codeOrder.total_requested) : demand.toOrder;
+      if (requestedQuantity === 0) return json({prepared:false,covered:true,demand,productionOrder,mapping});
       if (!Number.isFinite(requestedQuantity) || requestedQuantity <= 0) {
         throw new Error("Количество производственного заказа должно быть больше 0.");
       }
@@ -1216,7 +1271,7 @@ async function patchServiceRow(path: string, values: Record<string, unknown>) {
       const { url, serviceRoleKey } = getSupabaseEnv();
       const internalNumber = String(productionOrder.order_number || productionOrder.id);
 
-      const orderResponse = await fetch(
+      const orderResponse = existing.codeOrder ? null : await fetch(
         `${url}/rest/v1/chz_code_orders?on_conflict=internal_number`,
         {
           method: "POST",
@@ -1224,7 +1279,7 @@ async function patchServiceRow(path: string, values: Record<string, unknown>) {
             Authorization: `Bearer ${serviceRoleKey}`,
             apikey: serviceRoleKey,
             "Content-Type": "application/json",
-            Prefer: "resolution=merge-duplicates,return=representation",
+            Prefer: "resolution=ignore-duplicates,return=representation",
           },
           body: JSON.stringify([{
             internal_number: internalNumber,
@@ -1236,14 +1291,15 @@ async function patchServiceRow(path: string, values: Record<string, unknown>) {
           }]),
         },
       );
-      if (!orderResponse.ok) {
+      if (orderResponse && !orderResponse.ok) {
         const text = await orderResponse.text();
         throw new Error(`Не удалось создать связанный заказ ЧЗ: ${text.slice(0, 300)}`);
       }
 
-      const orderRows = await orderResponse.json();
-      const codeOrder = orderRows?.[0];
+      const orderRows = orderResponse ? await orderResponse.json() : [];
+      const codeOrder = existing.codeOrder || orderRows?.[0] || (await getProductionCodeOrder(productionOrderId)).codeOrder;
       if (!codeOrder?.id) throw new Error("Не удалось получить идентификатор заказа ЧЗ.");
+      if (codeOrder.status !== "draft" || codeOrder.external_order_id) throw new Error("Заказ уже обрабатывается. Обновите статус.");
 
       const itemResponse = await fetch(
         `${url}/rest/v1/chz_code_order_items?on_conflict=order_id,gtin`,
@@ -1253,12 +1309,12 @@ async function patchServiceRow(path: string, values: Record<string, unknown>) {
             Authorization: `Bearer ${serviceRoleKey}`,
             apikey: serviceRoleKey,
             "Content-Type": "application/json",
-            Prefer: "resolution=merge-duplicates,return=representation",
+            Prefer: "resolution=ignore-duplicates,return=representation",
           },
           body: JSON.stringify([{
             order_id: codeOrder.id,
             gtin: String(mapping.gtin),
-            requested_quantity: requestedQuantity,
+            requested_quantity: Number(codeOrder.total_requested),
             received_quantity: 0,
             status: "draft",
             updated_at: new Date().toISOString(),
@@ -1275,7 +1331,8 @@ async function patchServiceRow(path: string, values: Record<string, unknown>) {
       return json({
         prepared: true,
         codeOrder,
-        item: itemRows?.[0] || null,
+        item: itemRows?.[0] || (await getProductionCodeOrder(productionOrderId)).codeItem,
+        demand,
         productionOrder: {
           id: productionOrder.id,
           orderNumber: productionOrder.order_number,
