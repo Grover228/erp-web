@@ -105,6 +105,43 @@ async function ozonRead(path:string,body:any){
  if(!r.ok)throw Error("Ozon не вернул заявку ("+r.status+").");
  return r.json();
 }
+function targetMatch(row:any){
+ const s=(String(row.name||"")+" "+String(row.address||"")).toLowerCase().replace(/ё/g,"е").replace(/a/g,"а");
+ return s.includes("саранск")&&s.includes("семашко")&&/(?:^|[^0-9])9\s*[а](?:[^а-я0-9]|$)/u.test(s)&&["WAREHOUSE_TYPE_DELIVERY_POINT","WAREHOUSE_TYPE_ORDERS_RECEIVING_POINT"].includes(String(row.warehouse_type));
+}
+async function lookupDirectPoint(){
+ const queries=["Саранск Семашко 9А","Семашко","САРАНСК_СЕМАШКО"];
+ const results=new Map<string,any>();let successful=0;const errors=[];
+ for(const search of queries){
+  try{
+   const data=await ozonRead("/v1/warehouse/fbo/list",{filter_by_supply_type:["CREATE_TYPE_DIRECT"],search});
+   const rows=data?.search||data?.result?.search||data?.result||[];
+   if(!Array.isArray(rows))throw Error("Неожиданный ответ Ozon.");
+   successful++;
+   for(const row of rows){if(row?.warehouse_id)results.set(String(row.warehouse_id),row);}
+   if([...results.values()].some(targetMatch))break;
+  }catch(e){errors.push(e instanceof Error?e.message:"Ошибка API");}
+ }
+ if(!successful)throw Error("Проверка прямых точек не удалась. "+errors.join("; "));
+ const candidates=[...results.values()].filter(targetMatch);
+ const points=candidates.map(r=>({id:String(r.warehouse_id),name:String(r.name||""),address:String(r.address||""),type:String(r.warehouse_type||"")}));
+ // The cluster endpoint must independently show the same point among storage warehouses.
+ const matches:any[]=[];
+ let clusterChecked=false;
+ if(points.length){
+  try{
+   const raw=await ozonRead("/v1/cluster/list",{cluster_type:"CLUSTER_TYPE_OZON"});
+   const clusters=raw?.clusters||raw?.result?.clusters||[];
+   if(!Array.isArray(clusters))throw Error("Некорректный список кластеров");
+   clusterChecked=true;
+   for(const c of clusters){
+    const warehouses=(c.logistic_clusters||[]).flatMap((l:any)=>l.warehouses||[]);
+    for(const point of points)if(warehouses.some((w:any)=>String(w.warehouse_id)===point.id))matches.push({pointId:point.id,clusterId:String(c.id),clusterName:String(c.name||"")});
+   }
+  }catch{}
+ }
+ return {points,clusterMatches:matches,clusterChecked,successful,matched:points.length>0,checkedAt:new Date().toISOString(),returned:results.size};
+}
 async function directOrder(number:string,packs:any[]){
  const response=await ozonRead("/v3/supply-order/get",{order_ids:[number]});
  const orders=response?.orders||response?.result?.orders||[];
@@ -149,6 +186,7 @@ async function requireOzonMatch(row:any,boxesRequired:boolean){
  }
 }
 async function handle(body:any,user:string){
+ if(body.action==="pvz_lookup")return {lookup:await lookupDirectPoint()};
  if(body.action==="list")return {documents:await db(DOC,"created_by=eq."+user+"&select="+safeCols+"&order=created_at.desc&limit=20")};
  if(body.action==="save_selection"){
   const route=String(body.route||"");

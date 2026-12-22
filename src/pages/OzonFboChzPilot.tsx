@@ -14,6 +14,7 @@ const statusNames:Record<string,string>={draft:"Черновик",submitting:"О
 export default function OzonFboChzPilot({selectionId,onOpen}:{selectionId?:string;onOpen?:(d:QrSelection)=>void}){
  const [docs,setDocs]=useState<QrSelection[]>([]),[selected,setSelected]=useState(selectionId||""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[physical,setPhysical]=useState(false),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState("");
  const lock=useRef(false);
+ const [lookup,setLookup]=useState<any>(null);
  const [directNumber,setDirectNumber]=useState(""),[directAddress,setDirectAddress]=useState("Саранск, ул. Семашко, 9А"),[directQuantities,setDirectQuantities]=useState(false),[directLabels,setDirectLabels]=useState(false),[directManual,setDirectManual]=useState(false);
  const row=docs.find(d=>d.id===selected);
  const list=async()=>{const r=await invokeChzFbo({action:"list"});setDocs(Array.isArray(r.documents)?r.documents:[]);};
@@ -45,6 +46,14 @@ export default function OzonFboChzPilot({selectionId,onOpen}:{selectionId?:strin
    <div>Ozon: {row.summary.direct?"прямая заявка №"+row.summary.direct.orderNumber:row.summary.ozonDraftId?"заявка №"+row.summary.ozonDraftId:"ещё не оформлена"}</div>
    {row.route==="pvz_direct"&&row.status==="draft"&&!row.summary.direct&&<div style={{display:"grid",gap:8,padding:10,border:"1px solid #cbd5e1",borderRadius:10}}>
     <b>Прямая поставка в ПВЗ</b>
+    <button type="button" style={btn} disabled={busy} onClick={()=>void work(async()=>{setLookup(null);const r=await invokeChzFbo({action:"pvz_lookup"});setLookup(r.lookup);})}>Проверить Семашко, 9А через API Ozon</button>
+    {lookup&&<div style={{background:lookup.matched?"#eff6ff":"#fff7ed",borderRadius:8,padding:8}}>
+      <b>{lookup.matched?"Ozon вернул точку для прямой поставки":"Ozon не вернул Семашко, 9А в ответах поиска прямых точек"}</b>
+      {lookup.points?.map((p:any)=><div key={p.id}>{p.name} · {p.address} · ID {p.id}</div>)}
+      {lookup.clusterMatches?.map((p:any)=><div key={p.pointId}>Кластер размещения: {p.clusterName}</div>)}
+      {lookup.matched&&lookup.clusterChecked&&!lookup.clusterMatches.length&&<small>Точка есть в поиске, но не найдена в списке складов размещения API.</small>}
+      <small>Проверка {new Date(lookup.checkedAt).toLocaleString("ru-RU")} — это ещё не созданная заявка.</small>
+    </div>}
     <div>{Object.entries(row.summary.packs.reduce<Record<string,number>>((m,p)=>({...m,[p.article]:(m[p.article]||0)+p.quantity}),{})).map(([a,q])=><div key={a}>{a} × {q} шт.</div>)}</div>
     <a href="https://seller.ozon.ru/app/supply/orders" target="_blank" rel="noreferrer">Открыть Ozon Seller → Создать поставку в ПВЗ</a>
     <small>Выберите прямую поставку, укажите точку и точный состав выше. Сгенерируйте, привяжите и наклейте уникальные QR Ozon в кабинете. Seller API эти QR пока не выдаёт.</small>
