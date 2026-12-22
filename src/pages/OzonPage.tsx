@@ -70,14 +70,20 @@ const ozonSections = [
         "description": "Текущие остатки FBO и FBS"
       },
       {
-        "id": "fbo",
-        "label": "Поставки FBO",
-        "description": "Подготовка и сопровождение поставок"
-      },
-      {
         "id": "return-acceptance",
         "label": "Возвраты и приёмка",
         "description": "Сверка возвратов и актов без проводок"
+      }
+    ]
+  },
+  {
+    "id": "supplies",
+    "label": "Поставки FBO",
+    "tabs": [
+      {
+        "id": "fbo",
+        "label": "Поставки FBO",
+        "description": "Подготовка, комплектация, отгрузка и приёмка поставок"
       }
     ]
   },
