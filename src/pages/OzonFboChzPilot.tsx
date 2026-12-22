@@ -23,7 +23,7 @@ export default function OzonFboChzPilot({selectionId,onOpen,onDocumentsChange}:{
  useEffect(()=>{setSelected(selectionId||"");setPhysical(false);void work(list)},[selectionId]);
  useEffect(()=>{onDocumentsChange?.(docs)},[docs,onDocumentsChange]);
  const externalAction=async(action:string)=>{if(!row)return;const r=await invokeChzFbo({action,id:row.id});setDocs(prev=>prev.map(d=>d.id===row.id?r.document:d));};
- const downloadLabel=async()=>{if(!row)return;const r=await invokeChzFbo({action:"external_pvz_label_pdf",id:row.id});const bytes=Uint8Array.from(atob(r.pdf),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));const a=document.createElement("a");a.href=url;a.download=`ozon-${row.summary.externalPvz?.orderNumber}-box.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};
+ const downloadLabel=async()=>{if(!row)return;const r=await invokeChzFbo({action:"external_pvz_label_pdf",id:row.id});const bytes=Uint8Array.from(atob(r.pdf),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));const a=document.createElement("a");a.href=url;a.download=`ozon-${row.summary.externalPvz?.orderNumber}-A4.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};
  const refresh=async()=>{if(!row)return;const r=await invokeChzFbo({action:"refresh",id:row.id});setDocs(prev=>prev.map(d=>d.id===row.id?r.document:d));};
  const check=async()=>{if(!row)return;const r=await invokeChzFbo({action:"check",id:row.id});setDocs(prev=>prev.map(d=>d.id===row.id?r.document:d));setPhysical(false);};
  async function sign(){
@@ -78,15 +78,15 @@ export default function OzonFboChzPilot({selectionId,onOpen,onDocumentsChange}:{
      {row.summary.externalPvz.cargo.ids.length===1&&row.boxes.length===1&&!row.summary.externalPvz.cargo.labelOperationId&&!row.summary.externalPvz.cargo.labelAttemptAt&&<button style={primary} disabled={busy} type="button" onClick={()=>void work(()=>externalAction("external_pvz_label_start"))}>Запросить транспортную этикетку</button>}
      {row.summary.externalPvz.cargo.labelOperationId&&!row.summary.externalPvz.cargo.labelUrl&&!row.summary.externalPvz.cargo.fileGuid&&<button style={btn} disabled={busy} type="button" onClick={()=>void work(()=>externalAction("external_pvz_label_get"))}>Проверить готовность PDF</button>}
      {row.summary.externalPvz.cargo.labelStatus&&<small>Этикетка: {row.summary.externalPvz.cargo.labelStatus}</small>}
-     {row.summary.externalPvz.cargo.labelUrl&&<a href={row.summary.externalPvz.cargo.labelUrl} target="_blank" rel="noreferrer">Открыть транспортную этикетку PDF</a>}
-     {row.summary.externalPvz.cargo.fileGuid&&<button style={primary} disabled={busy} type="button" onClick={()=>void work(downloadLabel)}>Скачать транспортную этикетку PDF</button>}
+     {row.summary.externalPvz.cargo.labelUrl&&<a href={row.summary.externalPvz.cargo.labelUrl} target="_blank" rel="noreferrer">Оригинальная этикетка Ozon (PDF)</a>}
+     {row.summary.externalPvz.cargo.fileGuid&&<button style={primary} disabled={busy} type="button" onClick={()=>void work(downloadLabel)}>Скачать этикетку А4 (А5 сверху)</button>}
      {row.summary.externalPvz.cargo.ids.length!==1&&<small>Нужна сверка количества коробок. ERP не создаёт и не удаляет грузоместа автоматически.</small>}
     </>}
    </div>}
    {onOpen&&row.route==="pvz_crossdock"&&row.status==="draft"&&!row.summary.externalPvz&&<button style={primary} disabled={busy||!!(row.summary.ozonAttemptAt&&!row.summary.ozonDraftId)} type="button" onClick={()=>onOpen(row)}>{row.summary.ozonDraftId?"Открыть связанную поставку":"Оформить поставку Ozon"}</button>}
    {row.route==="warehouse"&&!row.summary.ozonDraftId&&<small>Для этого пилота выберите прямую или кросс-док поставку через ПВЗ.</small>}
    {(row.summary.ozonDraftId||row.summary.direct||row.summary.externalPvz)&&["draft","already_introduced"].includes(row.status)&&<button style={btn} disabled={busy} type="button" onClick={()=>void work(check)}>Сверить состав и статусы ЧЗ</button>}
-   {row.summary.toIntroduce!==null&&<div>К вводу: <b>{row.summary.toIntroduce}</b> · уже в обороте: {row.summary.alreadyIntroduced}</div>}
+   {row.summary.toIntroduce!==null&&<div>К вводу: <b>{row.status==="confirmed"||row.status==="already_introduced"?0:row.summary.toIntroduce}</b> · уже в обороте: {row.status==="confirmed"||row.status==="already_introduced"?row.summary.total:row.summary.alreadyIntroduced}</div>}
    {row.summary.toIntroduce!==null&&<details><summary>Разрешительные документы</summary>{[...new Set(row.summary.packs.flatMap(p=>p.documents.map(d=>d.certificate_number+" от "+d.certificate_date)))].map(d=><div key={d}>{d}</div>)}</details>}
    {row.status==="draft"&&Number(row.summary.toIntroduce)>0&&<>
     <label style={{display:"flex",gap:8,alignItems:"start"}}><input type="checkbox" checked={physical} onChange={e=>setPhysical(e.target.checked)} disabled={busy}/>Подтверждаю: именно эти изделия промаркированы, упакованы и входят в выбранную поставку.</label>

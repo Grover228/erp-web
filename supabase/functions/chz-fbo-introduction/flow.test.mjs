@@ -13,13 +13,14 @@ function scenario(){
    if(name==="create"){assert.equal(b.type,"LP_INTRODUCE_GOODS");assert.equal(b.document_format,"MANUAL");assert.equal(JSON.parse(Buffer.from(b.product_document,"base64").toString()).products[0].uit_code,cis);realSent++;status="INTRODUCED";return json(external);}
    if(name==="info")return json([{number:external,type:"LP_INTRODUCE_GOODS",status:"CHECKED_OK"}]);
   }
+  if(u.hostname==="ir-20.ozone.ru"){assert.equal(options.headers,undefined);return new Response("%PDF-1.4\nTEST");}
   if(u.hostname==="api-seller.ozon.ru"){
    ozonReads++;
    if(u.pathname==="/v3/supply-order/get")return json({orders:[{order_id:"149501826",order_number:"2000079629704",state:"DATA_FILLING",supplies:[{supply_id:"2000079629704",bundle_id:"bundle"}]}]});
    if(u.pathname==="/v1/supply-order/bundle")return json({items:[{offer_id:"A",quantity:1}]});
    if(u.pathname==="/v1/cargoes/get")return json({supply:[{supply_id:"2000079629704",cargoes:[{cargo_id:"42",bundle_id:"box",type:"BOX"}]}]});
    if(u.pathname==="/v1/cargoes-label/create"){assert.equal(b.supply_id,2000079629704);assert.equal(b.cargoes[0].cargo_id,42);return json({operation_id:"label-job"});}
-   if(u.pathname==="/v1/cargoes-label/get")return json({status:"SUCCESS",result:{file_url:"https://example.test/box.pdf"}});
+   if(u.pathname==="/v1/cargoes-label/get")return json({status:"SUCCESS",result:{file_url:"https://ir-20.ozone.ru/s3/supplier-document-parser/box.pdf"}});
   }
   if(u.pathname==="/auth/v1/user")return json({id:user});
   if(name==="employees")return json([{app_role:"admin",is_active:true}]);
@@ -94,5 +95,5 @@ test("existing box is read and its label is requested once; no new supply or car
  const refreshed=await m.call("external_pvz_refresh",{id:docId});assert.deepEqual(refreshed.document.summary.externalPvz.cargo.ids,["42"]);assert.equal(refreshed.document.summary.externalPvz.cargo.contentVerified,true);
  const created=await m.call("external_pvz_label_start",{id:docId});assert.equal(created.document.summary.externalPvz.cargo.labelOperationId,"label-job");
  const n=m.ozonReads();await m.call("external_pvz_label_start",{id:docId});assert.equal(m.ozonReads(),n);
- const pdf=await m.call("external_pvz_label_get",{id:docId});assert.equal(pdf.document.summary.externalPvz.cargo.labelUrl,"https://example.test/box.pdf");assert.equal(m.sent(),0);
+ const pdf=await m.call("external_pvz_label_get",{id:docId});assert.equal(pdf.document.summary.externalPvz.cargo.labelUrl,"https://ir-20.ozone.ru/s3/supplier-document-parser/box.pdf");const downloaded=await m.call("external_pvz_label_pdf",{id:docId,format:"original"});assert.equal(Buffer.from(downloaded.pdf,"base64").toString(),"%PDF-1.4\nTEST");assert.equal(m.sent(),0);
 });

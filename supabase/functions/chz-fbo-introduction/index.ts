@@ -267,12 +267,26 @@ async function handle(body:any,user:string){
   return {document:await saveLinked(row,{...linked,cargo:{...cargo,labelStatus:status,labelUrl,fileGuid}})};
  }
  if(body.action==="external_pvz_label_pdf"){
-  const {linked}=await existingPvzRow(body.id,user),guid=linked.cargo?.fileGuid;
-  if(!guid||!/^[-_a-zA-Z0-9]{1,150}$/.test(guid))throw Error("PDF ещё не готов.");
-  const r=await fetch("https://api-seller.ozon.ru/v1/cargoes-label/file/"+encodeURIComponent(guid),{headers:{"Client-Id":Deno.env.get("OZON_CLIENT_ID")!,"Api-Key":Deno.env.get("OZON_API_KEY")!},redirect:"error",signal:AbortSignal.timeout(20000)});
-  if(!r.ok)throw Error("Ozon не отдал файл этикетки ("+r.status+").");
+  const {row,linked}=await existingPvzRow(body.id,user),cargo=linked.cargo;
+  if(!cargo||cargo.labelStatus!=="SUCCESS")throw Error("PDF ещё не готов.");
+  const storageUrl=(value:any)=>{try{const u=new URL(String(value));return u.protocol==="https:"&&!u.username&&!u.password&&/^ir-\d+\.ozone\.ru$/i.test(u.hostname)&&u.pathname.startsWith("/s3/supplier-document-parser/")?u.href:null;}catch{return null;}};
+  // Ozon provides a short-lived signed storage URL; do not send Seller API credentials to it.
+  let href=storageUrl(cargo.labelUrl),r:Response|undefined;
+  if(href)r=await fetch(href,{redirect:"error",signal:AbortSignal.timeout(20000)});
+  if((!r||[403,404].includes(r.status))&&cargo.labelOperationId){
+   const label=await ozonRead("/v1/cargoes-label/get",{operation_id:cargo.labelOperationId});
+   const fresh=storageUrl(label.result?.file_url);
+   if(fresh&&fresh!==href)r=await fetch(fresh,{redirect:"error",signal:AbortSignal.timeout(20000)});
+  }
+  if(!r?.ok)throw Error("Ozon не отдал файл этикетки ("+(r?.status||"нет ссылки")+").");
   const bytes=new Uint8Array(await r.arrayBuffer());if(bytes.length>2_000_000||new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")throw Error("Получен не PDF.");
-  let raw="";for(const b of bytes)raw+=String.fromCharCode(b);return {pdf:btoa(raw)};
+  let result=bytes;
+  if(body.format!=="original"){
+   const {imposeBoxLabels}=await import("./label-layout.mjs");
+   const [pdfLib,fontkit]=await Promise.all([import("npm:pdf-lib@1.17.1"),import("npm:@pdf-lib/fontkit@1.1.1")]);
+   result=await imposeBoxLabels(bytes,row.boxes.map((ids:string[])=>row.summary.packs.filter((p:any)=>ids.includes(p.id))),pdfLib,fontkit);
+  }
+  let raw="";for(const b of result)raw+=String.fromCharCode(b);return {pdf:btoa(raw)};
  }
  if(body.action==="pvz_lookup")return {lookup:await lookupDirectPoint()};
  if(body.action==="list")return {documents:await db(DOC,"created_by=eq."+user+"&select="+safeCols+"&order=created_at.desc&limit=20")};
