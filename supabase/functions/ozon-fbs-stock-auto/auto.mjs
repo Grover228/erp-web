@@ -8,7 +8,7 @@ export async function autoPublish({seller,warehouse,db,read,send,now=Date.now}) 
  const plan=await db.preview(remote);
  const rows=await db.candidates(plan.runId);
  const blocked=new Set(await db.blocked());
- const eligible=rows.filter(x=>x.reason==="candidate" && x.sku && Number(x.local_free)>0 && !blocked.has(x.article));
+ const eligible=rows.filter(x=>["candidate","reserve_review","historical_order_review","drift_review"].includes(x.reason) && x.sku && Number(x.local_free)>0 && !blocked.has(x.article));
  for(const row of eligible) {
   const confirmed=await db.isNewTransfer(row.id);
   if(!confirmed)continue;

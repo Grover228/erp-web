@@ -59,7 +59,7 @@ Deno.serve(async (req:Request)=>{
  const result=await autoPublish({seller,warehouse,read,send:call,db:{
   control:async()=>{const r=await db.from("ozon_fbs_publish_control").select("enabled,enabled_at").eq("seller_client_id",seller).maybeSingle();if(r.error)throw Error("control_read");return r.data;},
   preview:async(remote:unknown)=>{const r=await db.rpc("ozon_fbs_publish_preview",{p_seller:seller,p_remote:remote});if(r.error)throw Error(r.error.message);return r.data;},
-  candidates:async(runId:string)=>{const r=await db.from("ozon_fbs_publish_rows").select("id,article,sku,reason,remote_free,local_free").eq("run_id",runId).eq("reason","candidate").order("article").limit(500);if(r.error)throw Error("candidate_read");return r.data;},
+  candidates:async(runId:string)=>{const r=await db.from("ozon_fbs_publish_rows").select("id,article,sku,reason,remote_free,local_free").eq("run_id",runId).in("reason",["candidate","reserve_review","historical_order_review","drift_review"]).order("article").limit(500);if(r.error)throw Error("candidate_read");return r.data;},
   blocked:async()=>{
    const [r,commands]=await Promise.all([
     db.from("ozon_fbs_publish_attempts").select("article").eq("seller_client_id",seller).eq("warehouse_id",warehouse).in("state",["sending","uncertain"]).limit(6000),
