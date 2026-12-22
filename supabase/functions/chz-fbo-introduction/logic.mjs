@@ -43,7 +43,7 @@ export function prepareLocal(boxes,batches,orders,operations,mappings,codes){
   if(!mapping||gtin14(mapping.gtin)!==gtin14(batch.chz_gtin))throw Error(number+": отсутствует точная связь GTIN.");
   const doc=catalogDocument(mapping);if(inn&&inn!==doc.inn)throw Error("Разные производители в одной подборке.");inn=doc.inn;
   const selected=codes.filter(c=>c.production_batch_id===id);
-  if(selected.length!==qty||Number(batch.chz_codes_allocated)!==qty||selected.some(c=>!c.printed_at||!["printed","applied"].includes(c.status)))throw Error(number+": напечатанных кодов не столько, сколько готовых изделий.");
+  if(selected.length!==qty||Number(batch.chz_codes_allocated)!==qty||selected.some(c=>!c.printed_at||!["printed","applied"].includes(c.status)))throw Error(number+": готово "+qty+" шт., привязано "+selected.length+" кодов, напечатано "+selected.filter(c=>c.printed_at&&["printed","applied"].includes(c.status)).length+". Выберите полностью маркированную пачку.");
   for(const code of selected){
    const cis=normalizeCis(code.code,mapping.gtin);
    if(seen.has(cis))throw Error("В подборке повторяется код маркировки.");seen.add(cis);

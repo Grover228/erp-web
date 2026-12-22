@@ -10,6 +10,7 @@ import EmployeeMobilePage from "./pages/EmployeeMobilePage";
 import PushNotificationsPanel from "./components/PushNotificationsPanel";
 import FinancePage from "./pages/FinancePage";
 import OzonPage from "./pages/OzonPage";
+import FboMobilePage from "./pages/FboMobilePage";
 import ChestnyZnakPage from "./pages/ChestnyZnakPage";
 import ChestnyZnakAuthTestPage from "./pages/ChestnyZnakAuthTestPage";
 import WarehousePage from "./pages/WarehousePage";
@@ -35,6 +36,7 @@ type Screen =
   | "warehouse"
   | "finance"
   | "ozon"
+  | "fbo-mobile"
   | "chestny-znak"
   | "chestny-znak-test"
   | "scanner"
@@ -77,7 +79,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.22-214";
+const APP_BUILD = "2026.12.22-215";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -91,7 +93,7 @@ function isScreen(value: string | null): value is Screen {
     value === "production-planning" ||
     value === "warehouse" ||
     value === "finance" ||
-    value === "ozon" ||
+    value === "ozon" || value === "fbo-mobile" ||
     value === "chestny-znak" ||
     value === "chestny-znak-test" ||
     value === "scanner" ||
@@ -207,6 +209,7 @@ function App() {
     canViewWarehouse && { key: "warehouse" as Screen, label: "Склад 📦" },
     canViewFinance && { key: "finance" as Screen, label: "Финансы 💰" },
     canViewOzon && { key: "ozon" as Screen, label: "Ozon 🟦" },
+    canViewOzon && { key: "fbo-mobile" as Screen, label: "Быстрая комплектация 📦" },
     canViewChestnyZnak && { key: "chestny-znak" as Screen, label: "Честный ЗНАК 🟨" },
     canViewChestnyZnak && { key: "chestny-znak-test" as Screen, label: "Честный ЗНАК — тест 🧪" },
     { key: "employee-home" as Screen, label: "Моя смена 👤" },
@@ -233,6 +236,8 @@ function App() {
       ? "Склад"
       : currentScreen === "finance"
       ? "Финансы"
+      : currentScreen === "fbo-mobile"
+      ? "Быстрая комплектация FBO"
       : currentScreen === "ozon"
       ? "Ozon"
       : currentScreen === "chestny-znak-test"
@@ -290,6 +295,8 @@ function App() {
       ? "Закупки, поступления, остатки и отгрузки"
       : currentScreen === "finance"
       ? "Счета, платежи и движение средств"
+      : currentScreen === "fbo-mobile"
+      ? "Сканирование пачек и сбор коробок"
       : currentScreen === "ozon"
       ? "Начисления, удержания, себестоимость и прибыль"
       : currentScreen === "chestny-znak-test"
@@ -449,7 +456,7 @@ function App() {
       return;
     }
 
-    if (currentScreen === "ozon" && !canViewOzon) {
+    if ((currentScreen === "ozon" || currentScreen === "fbo-mobile") && !canViewOzon) {
       setCurrentScreen("employee-home");
       return;
     }
@@ -683,6 +690,7 @@ function App() {
     if (
       currentScreen === "warehouse" ||
       currentScreen === "finance" ||
+      currentScreen === "fbo-mobile" ||
       currentScreen === "ozon"
     ) {
       setCurrentScreen(getDefaultScreen());
@@ -929,6 +937,8 @@ function App() {
           employeesLoading={employeesLoading} employeesError={employeesError} />
       } />;
     }
+
+    if (currentScreen === "fbo-mobile") return canViewOzon ? <FboMobilePage/> : renderAccessDenied();
 
     if (currentScreen === "ozon") {
       if (!canViewOzon) return renderAccessDenied();
@@ -1188,6 +1198,7 @@ function App() {
                     currentScreen === "warehouse") ||
                   (item.key === "finance" && currentScreen === "finance") ||
                   (item.key === "ozon" && currentScreen === "ozon") ||
+                  (item.key === "fbo-mobile" && currentScreen === "fbo-mobile") ||
                   (item.key === "valera" && currentScreen === "valera") ||
                   (item.key === "directories" &&
                     (currentScreen === "directories" ||
@@ -1231,6 +1242,9 @@ function App() {
                           break;
                         case "finance":
                           setCurrentScreen("finance");
+                          break;
+                        case "fbo-mobile":
+                          setCurrentScreen("fbo-mobile");
                           break;
                         case "ozon":
                           setCurrentScreen("ozon");

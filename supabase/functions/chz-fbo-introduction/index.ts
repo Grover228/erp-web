@@ -330,6 +330,18 @@ async function handle(body:any,user:string){
  }
  if(body.action==="pvz_lookup")return {lookup:await lookupDirectPoint()};
  if(body.action==="list")return {documents:await db(DOC,"created_by=eq."+user+"&select="+safeCols+"&order=created_at.desc&limit=20")};
+ if(body.action==="inspect_pack"){
+  const number=String(body.number||"").toUpperCase();
+  if(!/^PK-[0-9]+$/.test(number))throw Error("Нужен QR производственной пачки PK-…");
+  const batches=await db("production_batches","select=id&batch_number=eq."+encodeURIComponent(number)+"&limit=2");
+  if(batches.length!==1)throw Error(number+": пачка не найдена.");
+  const id=batches[0].id;
+  const claims=await db(CLAIM,"batch_id=eq."+id+"&select=document_id&limit=1");
+  if(claims.length)throw Error(number+": уже включена в другой документ ЧЗ.");
+  const local=await localData([[id]]);
+  const {number:packNumber,quantity,article,name}=local.packRows[0];
+  return {pack:{id,number:packNumber,quantity,article,name}};
+ }
  if(body.action==="save_selection"){
   const route=String(body.route||"");
   if(!["warehouse","pvz_direct","pvz_crossdock"].includes(route))throw Error("Выберите способ поставки.");
