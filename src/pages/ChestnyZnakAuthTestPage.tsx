@@ -1,6 +1,6 @@
 import {useState} from "react";
 import {supabase} from "../supabase";
-import {getCryptoProCertificates, signChallengeWithCryptoPro, type CryptoProCertificateInfo} from "../integrations/cryptopro";
+import {getCryptoProCertificates, signChallengeWithCryptoPro, type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
 import {checkChzSignature} from "../integrations/chzSignatureCheck";
 
 type Stage = "idle"|"certs"|"challenge"|"sign"|"verify"|"success"|"error";
