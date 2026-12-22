@@ -129,19 +129,16 @@ export async function imposeBoxLabels(bytes,boxes,pdfLib,fontkit){
   if(i%2===0)page=out.addPage([W,H]);
   const top=H-(i%2)*half, label=await out.embedPage(src.getPage(i)), portrait=label.height>label.width;
   const w=portrait?label.height:label.width,h=portrait?label.width:label.height;
-  // Never enlarge the Ozon barcode; use its original physical size. Rotate the entire original as one vector object.
-  const scale=Math.min(1,mm(122)/w,mm(119)/h), left=mm(6),bottom=top-mm(6)-h*scale;
-  page.drawPage(label,{x:portrait?left+w*scale:left,y:bottom,width:label.width*scale,height:label.height*scale,rotate:degrees(portrait?90:0)});
-  const x=mm(134),maxWidth=W-x-mm(6),ink=rgb(0,0,0);
-  const draw=(s,y,size)=>{const line=String(s).replace(/[^\u0020-\u007e\u0400-\u045f\u0490-\u0491№×•]/g,"?");let sz=Math.min(size,maxWidth/Math.max(1,font.widthOfTextAtSize(line,1)));page.drawText(line,{x,y,size:sz,font,color:ink});};
-  let y=top-mm(10);draw("СТРИТСТРИМ | ERP",y,12);y-=mm(10);draw(`КОРОБКА №${i+1}`,y,23);y-=mm(9);draw("СОДЕРЖИМОЕ",y,13);y-=mm(8);
   const items=new Map();for(const p of box){const key=String(p.article);const old=items.get(key);items.set(key,{article:key,name:String(p.name||key),quantity:Number(p.quantity)+(old?.quantity||0),packs:[...(old?.packs||[]),String(p.number)]});}
-  for(const item of items.values()){
-   if(y<top-half+mm(17))throw Error("Состав не умещается в половину А4. Нужна отдельная спецификация.");
-   draw(item.name,y,15);y-=mm(9);draw(`${item.quantity} шт.`,y,25);y-=mm(9);draw(item.article,y,10);y-=mm(6);
-   for(const pack of item.packs){if(y<top-half+mm(9))throw Error("Список пачек не умещается в половину А4.");draw(pack,y,10);y-=mm(5);}
-   y-=mm(4);
-  }
+  const lines=[...items.values()].map(item=>({text:`КОРОБКА №${i+1} | ${item.name} | ${item.quantity} шт.`,size:16}));
+  const reserved=mm(7+lines.length*6), maxHeight=half-mm(8)-reserved;
+  if(maxHeight<mm(60))throw Error("Состав не умещается в половину А4. Нужна отдельная спецификация.");
+  // Enlarge the complete Ozon vector without changing the aspect ratio or its barcode.
+  const scale=Math.min(mm(198)/w,maxHeight/h),left=(W-w*scale)/2,bottom=top-mm(4)-h*scale;
+  page.drawPage(label,{x:portrait?left+w*scale:left,y:bottom,width:label.width*scale,height:label.height*scale,rotate:degrees(portrait?90:0)});
+  const x=mm(7),maxWidth=W-x-mm(7),ink=rgb(0,0,0);
+  let y=bottom-mm(7);
+  for(const entry of lines){const line=entry.text.replace(/[^\u0020-\u007e\u0400-\u045f\u0490-\u0491№×•]/g,"?");const sz=Math.min(entry.size,maxWidth/Math.max(1,font.widthOfTextAtSize(line,1)));page.drawText(line,{x,y,size:sz,font,color:ink});y-=mm(6);}
   // A subtle cut line separates two complete labels and leaves lower half blank for a single label.
   if(i%2===0)page.drawLine({start:{x:mm(6),y:half},end:{x:W-mm(6),y:half},thickness:.5,color:rgb(.7,.7,.7),dashArray:[3,3]});
  }
