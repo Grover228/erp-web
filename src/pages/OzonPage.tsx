@@ -3951,7 +3951,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
       {activeTab === "promotions" && <Promotions />}
       {activeTab === "card-import" && <OzonCatalogPilot key="catalog" />}
       {activeTab === "catalog-diagnostics" && <OzonCatalogPilot key="catalog-diagnostics" diagnostics />}
-      {activeTab === "fbo" && <FboSupply />}
+      {activeTab === "fbo" && FboSupply()}
       {activeTab === "fbs" && <OzonFbsOrders />}
       {activeTab === "order-sync" && <OzonOrderSync />}
       {activeTab === "transfer" && <TransferTest />}
