@@ -10,6 +10,12 @@ export async function invokeChzFbo(body:any){
  if(data?.error)throw Error(data.error);
  return data;
 }
+export async function downloadFboLabels(row:QrSelection){
+ const action=row.summary.externalPvz?"external_pvz_label_pdf":"wizard_labels_pdf";
+ const r=await invokeChzFbo({action,id:row.id});
+ const bytes=Uint8Array.from(atob(r.pdf),c=>c.charCodeAt(0)), url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+ const a=document.createElement("a");a.href=url;a.download="ozon-"+(row.summary.externalPvz?.orderNumber||row.summary.ozonDraftId||row.id)+"-A4.pdf";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
 export async function printFboLabels(row:QrSelection){
  const preview=window.open("","_blank");
  if(!preview)throw Error("Разрешите всплывающие окна для печати.");
