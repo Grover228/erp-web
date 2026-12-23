@@ -65,7 +65,7 @@ export function parseCampaignReport(raw,onHeader=()=>{}){
 }
 export function campaignList(data){
  if(!Array.isArray(data?.list))throw Error("invalid_campaign_list");
- return data.list.map(x=>({id:String(x.id??""),title:String(x.title??""),state:String(x.state??""),paymentType:String(x.paymentType??""),type:String(x.advObjectType??""),from:String(x.fromDate??""),to:String(x.toDate??""),createdAt:String(x.createdAt??"")})).filter(x=>/^\d+$/.test(x.id));
+ return data.list.map(x=>({id:String(x.id??""),title:String(x.title??""),state:String(x.state??""),paymentType:String(x.paymentType??""),type:String(x.advObjectType??""),placement:String(x.placement??""),from:String(x.fromDate??""),to:String(x.toDate??""),createdAt:String(x.createdAt??"")})).filter(x=>/^\d+$/.test(x.id));
 }
 export function combineReports(reports){
  const acc=new Map();
@@ -128,4 +128,53 @@ export async function loadAds({from,to},creds,fetcher=fetch,now=new Date()){
   }catch{/* Optional quote, no side effects */}
  }
  return {campaigns,complete,reported:reports.length===chunks.length,rows:combineReports(reports),warnings,recentSku,pilot,from,to};
+}
+
+// The official search-phrases report includes queries with a click, not every impression.
+// Request one campaign per report, with fixed Ozon endpoints and no campaign mutations.
+export function parsePhraseReport(raw){
+ const clean=raw.replace(/^\uFEFF/,"").trim();
+ if(!clean)return {columns:[],rows:[]};
+ const period=/^период[:\s]/i;
+ for(const sep of [";","\t",","]){
+  const rows=csvRows(clean,sep);
+  for(let i=0;i<Math.min(rows.length,8);i++){
+   const keys=rows[i].map(canon);
+   const key=keys.findIndex(k=>["поисковыйзапрос","поисковаяфраза","запрос","фраза","клю­чеваяфраза","searchquery","searchphrase","phrase","query"].includes(k));
+   if(key>=0 && keys.length>=2){
+    return {columns:rows[i].map(x=>x.slice(0,150)),rows:rows.slice(i+1).filter(r=>r[key]?.trim()&&!/^итого$/i.test(r[key].trim())).slice(0,1000).map(r=>rows[i].map((_,j)=>String(r[j]??"").slice(0,500)))};
+   }
+  }
+  if(rows.length===1 && period.test(rows[0][0])&&rows[0].slice(1).every(x=>!x.trim()))return {columns:[],rows:[]};
+ }
+ throw Error("unknown_phrase_report");
+}
+export async function loadPhrases({from,to,campaignId,uuid},creds,fetcher=fetch){
+ const chunks=dateChunks(from,to);
+ if(!chunks||chunks.length!==1||!/^\d{1,20}$/.test(String(campaignId??"")))return {error:"invalid_phrase_request"};
+ if(uuid&&!/^[a-zA-Z0-9_-]{1,128}$/.test(uuid))return {error:"invalid_phrase_request"};
+ if(!creds?.clientId||!creds?.secret)return {error:"not_connected"};
+ const t=await fetcher(ORIGIN+"/api/client/token",{method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({client_id:creds.clientId,client_secret:creds.secret,grant_type:"client_credentials"})});
+ if(!t.ok)return {error:"token_rejected",httpStatus:t.status};
+ const token=(await t.json()).access_token;
+ if(typeof token!=="string"||!token)return {error:"token_rejected"};
+ const request=(path,method="GET",body)=>fetcher(ORIGIN+path,{method,redirect:"error",signal:AbortSignal.timeout(15000),headers:{"Authorization":"Bearer "+token,"Accept":"application/json,text/csv","Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});
+ if(!uuid){
+  const r=await request("/api/client/statistics/phrases","POST",{campaigns:[String(campaignId)],dateFrom:from,dateTo:to,groupBy:"NO_GROUP_BY"});
+  if(!r.ok)return {error:"phrase_report_unavailable",httpStatus:r.status};
+  uuid=(await r.json()).UUID;
+  if(typeof uuid!=="string"||!/^[a-zA-Z0-9_-]{1,128}$/.test(uuid))return {error:"invalid_report_id"};
+ }
+ const status=await request("/api/client/statistics/"+encodeURIComponent(uuid));
+ if(!status.ok)return {error:"phrase_status_unavailable",httpStatus:status.status,uuid};
+ const info=await status.json();
+ if(info.kind&&info.kind!=="SEARCH_PHRASES")return {error:"unexpected_report_type"};
+ const ids=info.request?.campaigns;
+ if(Array.isArray(ids)&&(!ids.includes(String(campaignId))||ids.length!==1))return {error:"unexpected_report_campaign"};
+ if(info.state==="ERROR")return {error:"phrase_report_failed",uuid};
+ if(info.state!=="OK")return {state:"pending",uuid,campaignId,from,to};
+ const report=await request("/api/client/statistics/report?"+new URLSearchParams({UUID:uuid}));
+ if(!report.ok)return {error:"phrase_download_unavailable",httpStatus:report.status,uuid};
+ try{return {state:"ready",uuid,campaignId,from,to,...parsePhraseReport(await report.text()),checkedAt:new Date().toISOString()};}
+ catch{return {error:"unknown_phrase_report",uuid};}
 }
