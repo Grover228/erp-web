@@ -33,12 +33,12 @@ function field(s){
  if(["views","impressions","показы","показышт","количествопоказов"].includes(n))return "views";
  if(["clicks","клики","кликишт","количествокликов"].includes(n))return "clicks";
  if(["tocart","addstocart","вкорзину","вкорзинушт","добавлениявкорзину","добавленовкорзину","количестводобавленийтоваравкорзину"].includes(n))return "toCart";
- if(["orders","заказы","заказышт","заказыштуки","заказывштуках","количествозаказов"].includes(n))return "orders";
- if(["sales","orderamount","заказыруб","заказыврублях","заказы","суммазаказов","продажируб","продажи","выручка","заказанонасумму"].includes(n))return "sales";
+ if(["orders","заказы","заказышт","заказыштуки","заказывштуках","количествозаказов","проданотоваровшт","проданотоваров"].includes(n))return "orders";
+ if(["sales","orderamount","заказыруб","заказыврублях","заказы","суммазаказов","продажируб","продажи","выручка","заказанонасумму","продаживпродвижениируб","продаживпродвижении"].includes(n))return "sales";
  if(["expense","spend","расход","расходруб","расходврублях","расходы","затратыруб"].includes(n))return "expense";
  return null;
 }
-export function parseCampaignReport(raw){
+export function parseCampaignReport(raw,onHeader=()=>{}){
  const clean=raw.replace(/^\uFEFF/,"").trim();
  if(!clean)throw Error("empty_report");
  // Ozon exports CSV in a locale-dependent delimiter; identify header by known fields.
@@ -48,12 +48,13 @@ export function parseCampaignReport(raw){
   for(let i=0;i<Math.min(rows.length,8);i++){
    const keys=rows[i].map(field);
    if(keys.includes("id")&&keys.includes("expense")&&keys.includes("clicks")&&keys.includes("views")){
-    best={keys,rows:rows.slice(i+1)};break;
+    best={keys,header:rows[i],rows:rows.slice(i+1)};break;
    }
   }
   if(best)break;
  }
  if(!best)throw Error("unknown_report_header");
+ onHeader(best.header,best.keys);
  const out=[];
  for(const row of best.rows){
   const by=Object.fromEntries(best.keys.flatMap((k,i)=>k?[[k,row[i]]]:[]));
@@ -99,10 +100,10 @@ export async function loadAds({from,to},creds,fetcher=fetch,now=new Date()){
    try{
     const r=await get("/api/client/statistics/campaign/product?"+new URLSearchParams(chunk));
     if(!r.ok)return {error:"HTTP "+r.status,chunk};
-    return {rows:parseCampaignReport(await r.text()),chunk};
+    let header=[];let keys=[];const rows=parseCampaignReport(await r.text(),(h,k)=>{header=h;keys=k;});return {rows,chunk,columns:header.filter((h,j)=>!keys[j]).map(x=>String(x).slice(0,100)).slice(0,30),missing:metrics.filter(k=>!keys.includes(k))};
    }catch{return {error:"формат отчёта или ответ недоступен",chunk};}
   }));
-  for(const result of batch){if(result.error)warnings.push({period:result.chunk,error:result.error});else reports.push(result.rows);}
+  for(const result of batch){if(result.error)warnings.push({period:result.chunk,error:result.error});else {reports.push(result.rows);if(result.missing?.length)warnings.push({period:result.chunk,error:"Часть показателей отсутствует в отчёте Ozon."});}}
  }
  // Current per-SKU report exposes model orders separately. It only supports today/yesterday.
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Moscow",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
