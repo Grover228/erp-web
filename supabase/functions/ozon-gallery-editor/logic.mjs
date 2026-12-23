@@ -72,3 +72,17 @@ export function verifyLink(offer,localId,kind,local,mapping,snapshot,remote){
      throw Error("Связь артикула ERP с товаром Ozon не подтверждена");
   return pid;
 }
+
+export const sameMeta=(x,y)=>Boolean(x&&y&&String(x.description??"").trim()===String(y.description??"").trim()&&Number(x.length)===Number(y.length));
+export function metadataPlan(before,description,length){
+  description=String(description??"").trim(); length=String(length??"").trim();
+  if(!description||description.length>6000||!/^\d+(?:\.\d+)?$/.test(length)||Number(length)<=0||Number(length)>200)
+    throw Error("Нужны аннотация до 6000 символов и действительная длина в см");
+  const after={description,length};if(sameMeta(before,after))throw Error("Нет изменений");
+  return {before,after};
+}
+export function metadataPayload(offer,plan){
+  const {before,after}=plan;
+  const attributes=[...(String(before.description??"").trim()!==after.description?[{id:4191,complex_id:0,values:[{value:after.description}]}]:[]),...(Number(before.length)!==Number(after.length)?[{id:8415,complex_id:0,values:[{value:after.length}]}]:[])];
+  return {items:[{offer_id:offer,attributes}]};
+}

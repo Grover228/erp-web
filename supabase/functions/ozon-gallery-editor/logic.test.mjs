@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {agrees,confirmed,coverFixReady,picturesPayload,currentGallery,erpPhoto,makePlan,trustedPhoto,verifyLink} from './logic.mjs';
+import {agrees,confirmed,coverFixReady,picturesPayload,metadataPlan,metadataPayload,currentGallery,erpPhoto,makePlan,trustedPhoto,verifyLink} from './logic.mjs';
 const origin="https://example.supabase.co";
 const id="f7499793-c7ae-47d0-aa3d-94569f7f92ee";
 const cover="https://ir.ozone.ru/cover.jpg",second="https://ir.ozone.ru/second.jpg",third="https://ir.ozone.ru/new.jpg";
@@ -72,4 +72,14 @@ test("guard accepts Ozon rehosted only after exact old-cover plus replacement le
  assert.equal(coverFixReady(receipt,{...g,before:[cover,third]},origin),true);
  assert.equal(coverFixReady(receipt,{...g,before:[cover,second]},origin),false);
  assert.equal(coverFixReady(receipt,{...g,before:[cover,"https://foreign.test/new.jpg"]},origin),false);
+});
+
+test("metadata only updates requested description and length fields",()=>{
+ const p=metadataPlan({description:"Старый текст",length:"16"},"Новая аннотация","10");
+ assert.deepEqual(metadataPayload("led-kia",p),{items:[{offer_id:"led-kia",attributes:[{id:4191,complex_id:0,values:[{value:"Новая аннотация"}]},{id:8415,complex_id:0,values:[{value:"10"}]}]}]});
+ assert.throws(()=>metadataPlan(p.after,"Новая аннотация",10));
+ assert.throws(()=>metadataPlan(p.before,"",10));
+ assert.throws(()=>metadataPlan(p.before,"Новая",0));
+ const q=metadataPlan(p.before,"Новая аннотация",16);
+ assert.deepEqual(metadataPayload("led-kia",q).items[0].attributes.map(a=>a.id),[4191]);
 });

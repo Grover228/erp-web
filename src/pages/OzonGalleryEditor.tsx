@@ -5,6 +5,8 @@ import "./ozon-card-edit.css";
 type Gallery={before:string[];color:string};
 type Plan=Gallery&{after:string[];mode?:"replace"};
 type Receipt={state:"sending"|"accepted"|"verified"|"rejected"|"uncertain";issue?:string};
+type Meta={description:string;length:string};
+type MetaReceipt={state:string;task_id?:number;issue?:string};
 type Props={offer:string;localId:string;kind:"product"|"resale";onGallery?:(urls:string[])=>void};
 const labels={sending:"Отправка началась. Сначала проверьте результат.",accepted:"Ozon принял запрос. Проверяем, появились ли фото.",verified:"Фотографии подтверждены в галерее Ozon.",rejected:"Ozon отклонил фотографии.",uncertain:"Ответ неясен. Не повторяйте отправку до сверки."};
 const button="oz-card-edit__button";
@@ -12,6 +14,13 @@ export default function OzonGalleryEditor({offer,localId,kind,onGallery}:Props){
  const [gallery,setGallery]=useState<Gallery>();
  const [received,setReceived]=useState<Receipt>();
  const [coverFix,setCoverFix]=useState(false);
+ const [meta,setMeta]=useState<Meta>();
+ const [metaBase,setMetaBase]=useState<Meta>();
+ const [metaPlan,setMetaPlan]=useState<{before:Meta;after:Meta}>();
+ const [metaReceipt,setMetaReceipt]=useState<MetaReceipt>();
+ const badge=kind==="resale"&&/^led-/i.test(offer);
+ function acceptMeta(r:{before:Meta;receipt?:MetaReceipt}){setMeta(r.before);setMetaBase(r.before);setMetaReceipt(r.receipt);setMetaPlan(undefined);}
+ 
  const [images,setImages]=useState<string[]>([]);
  const [mode,setMode]=useState<"append"|"replace">("append");
  const [plan,setPlan]=useState<Plan>();
@@ -92,6 +101,21 @@ export default function OzonGalleryEditor({offer,localId,kind,onGallery}:Props){
    </div>}
    {coverFix&&<button type="button" className={button+" oz-card-edit__button--primary"} disabled={busy} onClick={()=>void execute(async()=>{acceptState(await call("fix_cover"));})}>Подтвердить новую обложку через API</button>}
    {gallery&&<button type="button" className={button} disabled={busy} onClick={()=>void execute(async()=>{acceptState(await call("status"));})}>Проверить статус фото</button>}
+   {badge&&<section aria-label="Аннотация и размер шильдика">
+      <h4>Описание и длина на Ozon</h4>
+      <p>Меняются только аннотация и длина шильдика. Цвет, группа, цена, остатки и габариты упаковки не затрагиваются.</p>
+      {!meta&&<button type="button" className={button} disabled={busy} onClick={()=>void execute(async()=>{acceptMeta(await call("meta_load"));})}>Открыть описание и длину</button>}
+      {meta&&<>
+        <label>Аннотация<textarea aria-label="Аннотация Ozon" rows={6} style={{width:"100%"}} value={meta.description} disabled={busy||!!metaPlan||!!(metaReceipt&&!["verified","rejected"].includes(metaReceipt.state))} onChange={e=>setMeta({...meta,description:e.target.value})}/></label>
+        <label>Длина, см<input aria-label="Длина шильдика, см" type="number" min="0.1" max="200" step="0.1" value={meta.length} disabled={busy||!!metaPlan||!!(metaReceipt&&!["verified","rejected"].includes(metaReceipt.state))} onChange={e=>setMeta({...meta,length:e.target.value})}/></label>
+        {metaPlan?<div><p>Длина: {metaPlan.before.length} → {metaPlan.after.length} см. Новая аннотация:</p><p style={{whiteSpace:"pre-wrap"}}>{metaPlan.after.description}</p>
+          <button type="button" className={button} disabled={busy} onClick={()=>setMetaPlan(undefined)}>Отменить предпросмотр текста</button>
+          <button type="button" className={button+" oz-card-edit__button--primary"} disabled={busy} onClick={()=>void execute(async()=>{const r=await call("meta_submit",{description:metaPlan.after.description,length:metaPlan.after.length,...metaPlan});acceptMeta(r);})}>Отправить аннотацию и длину на Ozon</button>
+        </div>:<button type="button" className={button} disabled={busy||!!(metaReceipt&&!["verified","rejected"].includes(metaReceipt.state))||JSON.stringify(meta)===JSON.stringify(metaBase)} onClick={()=>void execute(async()=>{setMetaPlan((await call("meta_preview",meta)).plan);})}>Предпросмотр текста и длины</button>}
+        {metaReceipt&&<p role="status">Текст: {metaReceipt.state==="verified"?"подтверждён Ozon":metaReceipt.state==="submitted"?"запрос принят Ozon":metaReceipt.state==="rejected"?"отклонён": "требуется проверка"}{metaReceipt.task_id?" · "+metaReceipt.task_id:""}{metaReceipt.issue?" · "+metaReceipt.issue:""}</p>}
+        <button type="button" className={button} disabled={busy} onClick={()=>void execute(async()=>{acceptMeta(await call("meta_status"));})}>Проверить статус текста</button>
+      </>}
+   </section>}
    {error&&<p className="oz-card-edit__error" role="alert">{error}</p>}
  </section>;
 }
