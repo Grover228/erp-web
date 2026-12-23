@@ -38,3 +38,18 @@ test("autolink, resale mirror, and attempts at mismatched card IDs",()=>{
  assert.equal(verifyLink("sal-005",id,"resale",local,{...map,product_id:null},mirror,remote),5);
  assert.throws(()=>verifyLink("sal-005",id,"resale",local,map,mirror,remote));
 });
+
+test("replacement plans discard old gallery but retain exact rollback and color",()=>{
+ const color="https://ir.ozone.ru/color.jpg";
+ const old={...g,color};
+ const next=makePlan(old,[file],origin,"replace");
+ assert.deepEqual(next,{before:[cover,second],after:[file],color,mode:"replace"});
+ assert.equal(agrees(next,old),true);
+ assert.equal(confirmed(next,{before:[file],color},origin,false),true);
+ assert.equal(confirmed(next,{before:[third],color},origin,true),true);
+ assert.equal(confirmed(next,{before:[cover],color},origin,true),false);
+ assert.equal(confirmed(next,{before:[third],color:""},origin,true),false);
+ assert.throws(()=>makePlan(old,[],origin,"replace"));
+ assert.throws(()=>makePlan(old,[third],origin,"replace"));
+ assert.throws(()=>makePlan(old,[file],origin,"wrong"));
+});
