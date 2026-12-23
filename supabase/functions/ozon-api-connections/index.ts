@@ -1,0 +1,30 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.8";
+import { handleConnection } from "./logic.mjs";
+const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,x-client-info,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","Content-Type":"application/json; charset=utf-8"};
+Deno.serve(async (req: Request)=>{
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+ const url=Deno.env.get("SUPABASE_URL")!;
+ const userClient=createClient(url,Deno.env.get("SUPABASE_ANON_KEY")!,{global:{headers:{Authorization:req.headers.get("Authorization")||""}},auth:{persistSession:false,autoRefreshToken:false}});
+ const server=createClient(url,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false,autoRefreshToken:false}});
+ const result=await handleConnection(req,{
+  expectedSellerId:Deno.env.get("OZON_CLIENT_ID"),
+  authorize:async()=>{
+   const {data,error}=await userClient.auth.getUser();
+   if(error||!data.user)return 401;
+   const {data:employee,error:roleError}=await userClient.from("employees").select("app_role,role").eq("auth_user_id",data.user.id).maybeSingle();
+   return !roleError&&(employee?.app_role||employee?.role)==="admin"?200:403;
+  },
+  status:async()=>{
+   const {data,error}=await server.from("ozon_api_connection_versions").select("id,provider,expiry,status,verified_at,created_at").order("created_at",{ascending:false}).limit(20);
+   if(error)throw Error("status");
+   return {versions:data,legacySellerConfigured:!!(Deno.env.get("OZON_CLIENT_ID")&&Deno.env.get("OZON_API_KEY")),legacySellerExpiry:"2027-01-10"};
+  },
+  stage:async(c:{provider:string,clientId:string,secret:string,expiry:string|null})=>{
+   const {data,error}=await server.rpc("ozon_api_stage",{p_provider:c.provider,p_client_id:c.clientId,p_secret:c.secret,p_expiry:c.expiry});
+   if(error||!data)throw Error("stage");return data;
+  },
+  activatePerformance:async(id:string)=>{const {error}=await server.rpc("ozon_api_activate_performance",{p_id:id});if(error)throw Error("activation");},
+ });
+ return new Response(JSON.stringify(result.body),{status:result.status,headers});
+});
