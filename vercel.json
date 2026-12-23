@@ -1,6 +1,32 @@
 {
   "rewrites": [
-    { "source": "/erp", "destination": "/erp/index.html" },
-    { "source": "/erp/", "destination": "/erp/index.html" }
+    {
+      "source": "/erp",
+      "destination": "/erp/index.html"
+    },
+    {
+      "source": "/erp/",
+      "destination": "/erp/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/erp",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/erp/:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    }
   ]
 }

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+# ERP pages explicitly return noindex; allow crawling so search engines can read it.
+Sitemap: https://streetstream.ru/sitemap.xml

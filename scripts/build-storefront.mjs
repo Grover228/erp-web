@@ -5,6 +5,11 @@ await mkdir(resolve(root,'erp'), {recursive:true});
 // The Workbox build has already generated the intact ERP service worker.
 await rename(resolve(root,'index.html'),resolve(root,'erp/index.html'));
 await cp('storefront/index.html',resolve(root,'index.html'));
+await cp('storefront/robots.txt',resolve(root,'robots.txt'));
+await cp('storefront/sitemap.xml',resolve(root,'sitemap.xml'));
+const erpPath=resolve(root,'erp/index.html');
+const erpHtml=await readFile(erpPath,'utf8');
+await writeFile(erpPath,erpHtml.replace('<head>','<head><meta name="robots" content="noindex, nofollow">'));
 await cp('storefront/assets',resolve(root,'assets'),{recursive:true});
 await cp('storefront/storefront-assets',resolve(root,'storefront-assets'),{recursive:true});
 const authSource=await readFile('src/supabase.ts','utf8');
