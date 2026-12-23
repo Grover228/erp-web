@@ -30,8 +30,8 @@ export async function verifySellerReadAccess(creds, fetcher=fetch, signal=()=>Ab
  const day=new Date(now());day.setUTCDate(day.getUTCDate()-1);const date=day.toISOString().slice(0,10);
  const calls=[
    ["/v3/product/list",{filter:{visibility:"ALL"},last_id:"",limit:1}],
-   ["/v1/analytics/stocks",{skus:["2686526088"]}],
-   ["/v3/posting/fbs/list",{dir:"DESC",filter:{since:date+"T00:00:00Z",to:date+"T23:59:59Z"},limit:1,offset:0,with:{analytics_data:false,financial_data:false}}],
+   ["/v4/product/info/stocks",{filter:{visibility:"ALL"},limit:1,cursor:""}],
+   ["/v4/posting/fbs/list",{sort_dir:"DESC",filter:{since:date+"T00:00:00Z",to:date+"T23:59:59Z"},limit:1,cursor:"",with:{analytics_data:false,financial_data:false,barcodes:false}}],
    ["/v1/finance/accrual/types",{}]
  ];
  const results=await Promise.all(calls.map(async ([path,body])=>{
