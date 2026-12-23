@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/erp", "destination": "/erp/index.html" },
+    { "source": "/erp/", "destination": "/erp/index.html" }
+  ]
+}
