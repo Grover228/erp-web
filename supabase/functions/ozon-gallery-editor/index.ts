@@ -59,7 +59,7 @@ Deno.serve(async req=>{
     return reply({gallery,receipt});
   }
   if(receipt&&!["verified","rejected"].includes(receipt.state))return reply({error:"Сначала проверьте результат предыдущей отправки"},409);
-  const plan=makePlan(gallery,body.images,origin);
+  const plan=makePlan(gallery,body.images,origin,body.mode??"append");
   if(action==="preview")return reply({plan});
   if(!body.before||!agrees({before:body.before,color:body.color},gallery)||!same(body.after,plan.after))
     return reply({error:"Состав или порядок галереи изменился. Откройте новый предпросмотр."},409);
