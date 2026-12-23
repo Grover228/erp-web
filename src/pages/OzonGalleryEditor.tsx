@@ -3,7 +3,7 @@ import {supabase} from "../supabase";
 import "./ozon-card-edit.css";
 
 type Gallery={before:string[];color:string};
-type Plan=Gallery&{after:string[]};
+type Plan=Gallery&{after:string[];mode?:"replace"};
 type Receipt={state:"sending"|"accepted"|"verified"|"rejected"|"uncertain";issue?:string};
 type Props={offer:string;localId:string;kind:"product"|"resale";onGallery?:(urls:string[])=>void};
 const labels={sending:"Отправка началась. Сначала проверьте результат.",accepted:"Ozon принял запрос. Проверяем, появились ли фото.",verified:"Фотографии подтверждены в галерее Ozon.",rejected:"Ozon отклонил фотографии.",uncertain:"Ответ неясен. Не повторяйте отправку до сверки."};
@@ -12,6 +12,7 @@ export default function OzonGalleryEditor({offer,localId,kind,onGallery}:Props){
  const [gallery,setGallery]=useState<Gallery>();
  const [received,setReceived]=useState<Receipt>();
  const [images,setImages]=useState<string[]>([]);
+ const [mode,setMode]=useState<"append"|"replace">("append");
  const [plan,setPlan]=useState<Plan>();
  const [error,setError]=useState("");
  const [busy,setBusy]=useState(false);
@@ -38,7 +39,7 @@ export default function OzonGalleryEditor({offer,localId,kind,onGallery}:Props){
  }
  async function upload(files:File[]){
    if(!gallery)return;
-   if(files.length+images.length+gallery.before.length>30)throw Error("В галерее может быть до 30 фотографий.");
+   if(files.length+images.length+(mode==="append"?gallery.before.length:0)>30)throw Error("В галерее может быть до 30 фотографий.");
    if(files.some(f=>!["image/jpeg","image/png"].includes(f.type)||!f.size||f.size>5*1024*1024))
      throw Error("Каждое фото должно быть JPEG или PNG до 5 МБ.");
    const storage=supabase.storage.from("product-images");
@@ -55,11 +56,14 @@ export default function OzonGalleryEditor({offer,localId,kind,onGallery}:Props){
  }
  return <section className="oz-card-edit" aria-label="Галерея на Ozon" aria-busy={busy}>
    <header className="oz-card-edit__header">
-     <div><h3>Фото на Ozon</h3><p>Дополнительные фото появятся после текущих. Обложку не меняем.</p></div>
+     <div><h3>Фото на Ozon</h3><p>Добавьте фото или замените галерею целиком. Перед отправкой проверьте порядок и обложку.</p></div>
      {!gallery&&<button type="button" className={button} disabled={busy} onClick={()=>void execute(async()=>{acceptState(await call("load"));})}>{busy?"Загружаю…":"Открыть галерею"}</button>}
    </header>
    {gallery&&!plan&&!unresolved&&<>
      <p>Сейчас на Ozon: {gallery.before.length}. Новых фото: {images.length}.</p>
+     <label><input type="radio" checked={mode==="append"} onChange={()=>setMode("append")} disabled={busy}/> Добавить к текущим</label>
+     <label><input type="radio" checked={mode==="replace"} onChange={()=>setMode("replace")} disabled={busy}/> Заменить всю галерею и обложку</label>
+     {mode==="replace"&&<p>Текущие фотографии будут заменены; первая новая станет обложкой. Старый порядок сохраняется в записи операции.</p>}
      <label className="oz-card-edit__picker">Добавить фотографии
        <input type="file" accept="image/jpeg,image/png" multiple disabled={busy} onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value="";if(files.length)void execute(()=>upload(files));}}/>
      </label>
@@ -67,18 +71,18 @@ export default function OzonGalleryEditor({offer,localId,kind,onGallery}:Props){
        <button type="button" className={button} disabled={busy||i===0} onClick={()=>move(i,-1)} aria-label="Передвинуть фото раньше">↑</button>
        <button type="button" className={button} disabled={busy||i===images.length-1} onClick={()=>move(i,1)} aria-label="Передвинуть фото позже">↓</button>
        <button type="button" className={button} disabled={busy} onClick={()=>setImages(old=>old.filter(v=>v!==url))}>Убрать</button></div>)}
-     <div className="oz-card-edit__actions"><button type="button" className={button+" oz-card-edit__button--primary"} disabled={busy||!images.length} onClick={()=>void execute(async()=>{setPlan((await call("preview",{images})).plan);})}>Посмотреть изменения</button></div>
+     <div className="oz-card-edit__actions"><button type="button" className={button+" oz-card-edit__button--primary"} disabled={busy||!images.length} onClick={()=>void execute(async()=>{setPlan((await call("preview",{images,mode})).plan);})}>Посмотреть изменения</button></div>
    </>}
    {plan&&<div className="oz-card-edit__preview">
      <h4>Было {plan.before.length}, станет {plan.after.length}</h4>
-     <p>{plan.before.length?"Обложка и текущие фото останутся в том же порядке.":"Первое фото станет обложкой."} Цена и остатки не изменятся.</p>
+     <p>{plan.mode==="replace"?"Все текущие фото будут заменены; первое новое станет обложкой.":plan.before.length?"Обложка и текущие фото останутся в том же порядке.":"Первое фото станет обложкой."} Цена и остатки не изменятся.</p>
      <div className="erp-product-thumbs" aria-label="Порядок фотографий">{plan.after.map((url,i)=><img key={url} src={url} alt={i===0?"Обложка":"Фото "+(i+1)} width={72} loading="lazy"/>)}</div>
      <div className="oz-card-edit__actions">
        <button type="button" className={button} disabled={busy} onClick={()=>setPlan(undefined)}>Назад</button>
        <button type="button" className={button+" oz-card-edit__button--primary"} disabled={busy} onClick={()=>void execute(async()=>{
          try{const r=await call("submit",{images,...plan});acceptState(r);if(r.receipt?.state!=="rejected")setImages([]);}
          finally{setPlan(undefined);}
-       })}>Отправить фото на Ozon</button>
+       })}>{plan.mode==="replace"?"Заменить галерею на Ozon":"Отправить фото на Ozon"}</button>
      </div>
    </div>}
    {received&&<div className="oz-card-edit__result" role="status">
