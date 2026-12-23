@@ -27,20 +27,24 @@ export function currentGallery(remote,origin){
   if(new Set(before).size!==before.length||before.length>maxPhotos)throw Error("Нельзя подтвердить порядок текущих фото");
   return {before,color:color[0]??""};
 }
-export function makePlan(gallery,added,origin){
-  if(!Array.isArray(added)||!added.length||added.some(u=>!erpPhoto(u,origin))||
-    gallery.before.length+added.length>maxPhotos||new Set([...gallery.before,...added]).size!==gallery.before.length+added.length)
-    throw Error("Нужны уникальные фото из ERP, не более 30 фото вместе с текущими");
-  return {before:gallery.before,after:[...gallery.before,...added],color:gallery.color};
+export function makePlan(gallery,added,origin,mode="append"){
+  if(!["append","replace"].includes(mode))throw Error("Неизвестный режим галереи");
+  if(!Array.isArray(added)||!added.length||added.some(u=>!erpPhoto(u,origin)))
+    throw Error("Нужны новые фото из ERP");
+  const after=mode==="replace"?[...added]:[...gallery.before,...added];
+  if(after.length>maxPhotos||new Set(after).size!==after.length)
+    throw Error("Нужны уникальные фото из ERP, не более 30 фотографий");
+  return {before:gallery.before,after,color:gallery.color,...(mode==="replace"?{mode}: {})};
 }
 export function agrees(plan,gallery){
   return same(plan.before,gallery.before)&&plan.color===gallery.color;
 }
 export function confirmed(plan,gallery,origin,allowRehost){
+  const keep=plan.mode==="replace"?[]:plan.before;
   if(gallery.color!==plan.color||gallery.before.length!==plan.after.length||
-     !plan.before.every((u,i)=>gallery.before[i]===u))return false;
-  const additions=gallery.before.slice(plan.before.length);
-  const requested=plan.after.slice(plan.before.length);
+     !keep.every((u,i)=>gallery.before[i]===u))return false;
+  const additions=gallery.before.slice(keep.length);
+  const requested=plan.after.slice(keep.length);
   return additions.every((u,i)=>u===requested[i]||(allowRehost&&trustedPhoto(u,origin)&&!erpPhoto(u,origin)&&!plan.before.includes(u)));
 }
 export function verifyLink(offer,localId,kind,local,mapping,snapshot,remote){
