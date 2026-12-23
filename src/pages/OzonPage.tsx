@@ -1,6 +1,6 @@
 import OzonFboChzPilot,{invokeChzFbo,printFboLabels,downloadFboLabels,type QrSelection} from "./OzonFboChzPilot";
 import {quantityByArticle,qrAllocations} from "./ozonFboQrBridge.mjs";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import OzonFbsOrders from "./OzonFbsOrders";
 import OzonOrderSync from "./OzonOrderSync";
@@ -625,6 +625,8 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
   const [fboView, setFboView] = useState<"board" | "picker" | "wizard" | "details">("board");
   const [fboDetailId,setFboDetailId]=useState("");
   const [fboStatusSyncing, setFboStatusSyncing] = useState(false);
+  const [fboStatusCheckedAt,setFboStatusCheckedAt]=useState<string|null>(null);
+  const fboStatusSyncLock=useRef(false);
   const [fboCancellingDraftId, setFboCancellingDraftId] = useState<number | null>(null);
   const [fboSelectedArticle, setFboSelectedArticle] = useState("");
   const [fboSelectedName, setFboSelectedName] = useState("");
@@ -719,6 +721,14 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
       void loadPromoAutoAdd();
     }
   }, [activeTab]);
+  useEffect(() => {
+    if(activeTab!=="fbo"||!["board","details"].includes(fboView))return;
+    const refresh=()=>{if(document.visibilityState==="visible")void syncFboKanbanStatuses();};
+    refresh();
+    const timer=window.setInterval(refresh,5*60*1000);
+    document.addEventListener("visibilitychange",refresh);
+    return ()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",refresh);};
+  }, [activeTab,fboView]);
 
   async function loadData() {
     setLoading(true);
@@ -963,12 +973,16 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
         .order("updated_at", { ascending: false });
       if (cardsError) throw cardsError;
       setFboCards((data as SavedFboDraft[]) || []);
+      return true;
     } catch (cause) {
       setFboError(cause instanceof Error ? cause.message : "Не удалось загрузить список поставок");
+      return false;
     }
   }
 
   async function syncFboKanbanStatuses() {
+    if(fboStatusSyncLock.current)return;
+    fboStatusSyncLock.current=true;
     try {
       setFboStatusSyncing(true);
       setFboError("");
@@ -978,13 +992,16 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
       });
       if (invokeError) throw invokeError;
       if (data?.error) throw new Error(data.error);
-      try{await invokeChzFbo({action:"sync_linked_statuses"});}catch(e){setFboError("Часть связанных статусов пока недоступна: "+String(e));}
+      let linkedOk=true;
+      try{await invokeChzFbo({action:"sync_linked_statuses"});}catch(e){linkedOk=false;setFboError("Часть связанных статусов пока недоступна: "+String(e));}
       const linked=await invokeChzFbo({action:"list"});if(Array.isArray(linked.documents))setFboExternalDocs(linked.documents);
       setFboQrLoadKey(key=>key+1);
-      await loadFboCards();
+      const cardsOk=await loadFboCards();
+      if(linkedOk&&cardsOk)setFboStatusCheckedAt(new Date().toISOString());
     } catch (cause) {
       setFboError(cause instanceof Error ? cause.message : "Не удалось обновить статусы поставок Ozon");
     } finally {
+      fboStatusSyncLock.current=false;
       setFboStatusSyncing(false);
     }
   }
@@ -3062,6 +3079,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
                 <small style={{ display: "block", color: "#64748b", marginTop: 8 }}>Комплектация коробок на телефоне доступна здесь.</small>
                 <div style={{ color: "#64748b", marginTop: 5 }}>
                   Подготовительные этапы ведёт ERP, после отгрузки статус приходит из Ozon.
+                  <div style={{fontSize:12,marginTop:4,color:"#64748b"}}>{fboStatusSyncing?"Проверяем Ozon…":fboStatusCheckedAt?"Статусы проверены "+new Date(fboStatusCheckedAt).toLocaleTimeString("ru-RU",{timeZone:"Europe/Moscow",hour:"2-digit",minute:"2-digit"})+" МСК · каждые 5 минут при открытом разделе":"Ожидаем автоматическую проверку Ozon"}</div>
                 </div>
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
