@@ -205,7 +205,7 @@ const ozonSections = [
 ] as const;
 
 const diagnosticGroups = [
-  { label: "Подключение и карточки", tabs: ["diagnostics", "order-sync", "catalog-diagnostics", "matching"] },
+  { label: "Подключение и карточки", tabs: ["connections", "diagnostics", "order-sync", "catalog-diagnostics", "matching"] },
   { label: "Склад: сверка и тесты", tabs: ["warehouse-channels", "stock-history", "cutover-preview", "stock-accounting-preview", "stock-journal", "fbs-publication-preview", "packing-test", "transfer"] },
   { label: "Финансы: служебные отчёты", tabs: ["audit", "legacy-report"] },
 ] as const;
@@ -3906,7 +3906,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
           })}
           <details key={activeSection.id} style={{ position: "relative", marginLeft: "auto" }}>
             <summary aria-label="Дополнительные действия Ozon" title="Дополнительные действия" style={{ listStyle: "none", display: "grid", placeItems: "center", width: 44, height: 44, boxSizing: "border-box", border: "1px solid #e2e8f0", borderRadius: 10, background: activeSection.id === "service" ? "#eff6ff" : "#fff", cursor: "pointer", fontSize: 22, fontWeight: 800 }}>⋯</summary>
-            <button type="button" onClick={() => setActiveTab("diagnostics")} style={{ position: "absolute", zIndex: 5, right: 0, top: 48, minHeight: 44, padding: "8px 16px", fontWeight: 750, background: "#fff", color: "#334155", border: "1px solid #cbd5e1", borderRadius: 10, boxShadow: "0 4px 12px #0f172a20", cursor: "pointer" }}>Диагностика</button>
+            <button type="button" onClick={() => setActiveTab("connections")} style={{ position: "absolute", zIndex: 5, right: 0, top: 48, minHeight: 44, padding: "8px 16px", fontWeight: 750, background: "#fff", color: "#334155", border: "1px solid #cbd5e1", borderRadius: 10, boxShadow: "0 4px 12px #0f172a20", cursor: "pointer" }}>Диагностика</button>
           </details>
         </nav>
         {activeSection.id === "service" && <nav aria-label="Инструменты диагностики" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12, borderTop: "1px solid #e2e8f0", paddingTop: 12 }}>
