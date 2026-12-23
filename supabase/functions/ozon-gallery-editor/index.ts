@@ -56,10 +56,10 @@ Deno.serve(async req=>{
       if(saved.error)throw saved.error;
       receipt=saved.data??receipt;
     }
-    return reply({gallery,receipt,coverFixAvailable:coverFixReady(receipt,gallery)});
+    return reply({gallery,receipt,coverFixAvailable:coverFixReady(receipt,gallery,origin)});
   }
   const fix=action==="fix_cover";
-  if(fix&&!coverFixReady(receipt,gallery))return reply({error:"Ozon пока не подтвердил точный набор новых фото. Исправление обложки остановлено."},409);
+  if(fix&&!coverFixReady(receipt,gallery,origin))return reply({error:"Ozon пока не подтвердил точный набор новых фото. Исправление обложки остановлено."},409);
   if(!fix&&receipt&&!["verified","rejected"].includes(receipt.state))return reply({error:"Сначала проверьте результат предыдущей отправки"},409);
   const plan=fix?{...receipt.plan,cover_retry:true}:makePlan(gallery,body.images,origin,body.mode??"append");
   if(action==="preview")return reply({plan});

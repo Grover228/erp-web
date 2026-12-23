@@ -65,3 +65,11 @@ test("explicit primary image and guarded one-time cover repair",()=>{
  assert.equal(coverFixReady({...receipt,state:"uncertain"},{...g,before:[cover,file]}),false);
  assert.deepEqual(picturesPayload("led-kia",makePlan(g,[file],origin)),{items:[{offer_id:"led-kia",images:[cover,second,file]}]});
 });
+
+test("guard accepts Ozon rehosted only after exact old-cover plus replacement length",()=>{
+ const plan=makePlan(g,[file],origin,"replace");
+ const receipt={state:"accepted",plan};
+ assert.equal(coverFixReady(receipt,{...g,before:[cover,third]},origin),true);
+ assert.equal(coverFixReady(receipt,{...g,before:[cover,second]},origin),false);
+ assert.equal(coverFixReady(receipt,{...g,before:[cover,"https://foreign.test/new.jpg"]},origin),false);
+});
