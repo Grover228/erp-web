@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import {readWarehouses,readWarehouseStock,collectOpeningStock} from "./logic.mjs";
@@ -17,7 +18,8 @@ Deno.serve(async req=>{
   const b=await req.json().catch(()=>null);
   if(!b||typeof b!=="object"||!["warehouses","stocks","capture_opening","opening_status","publication_preview","publication_status"].includes(b.action)||Object.keys(b).some(k=>!["action","warehouseId"].includes(k)))return reply({error:"invalid_action"},400);
   if(["stocks","capture_opening"].includes(b.action)&&(typeof b.warehouseId!=="string"||!/^[1-9][0-9]{0,19}$/.test(b.warehouseId)))return reply({error:"invalid_warehouse_id"},400);
-  const client=Deno.env.get("OZON_CLIENT_ID"),key=Deno.env.get("OZON_API_KEY");if(!client||!key)return reply({error:"credentials_missing"},503);
+  const ozonCredentials=await resolveSellerCredentials();
+  const client=ozonCredentials.clientId,key=ozonCredentials.apiKey;if(!client||!key)return reply({error:"credentials_missing"},503);
   const deadline=Date.now()+45000;
   if(b.action==="publication_preview"||b.action==="publication_status"||b.action==="opening_status"||b.action==="capture_opening"){
    const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");

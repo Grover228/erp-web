@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { processCatalog } from "./logic.mjs";
@@ -10,8 +11,9 @@ Deno.serve(async (req: Request) => {
   try {
     const url=Deno.env.get("SUPABASE_URL");
     const anon=Deno.env.get("SUPABASE_ANON_KEY");
-    const clientId=Deno.env.get("OZON_CLIENT_ID");
-    const key=Deno.env.get("OZON_API_KEY");
+    const ozonCredentials=await resolveSellerCredentials();
+    const clientId=ozonCredentials.clientId;
+    const key=ozonCredentials.apiKey;
     if(!url||!anon||!clientId||!key) return json({error:"Не заданы серверные настройки Ozon"},503);
     const userDb=createClient(url,anon,{global:{headers:{Authorization:req.headers.get("Authorization")||""}}});
     const {data:auth,error:authError}=await userDb.auth.getUser();

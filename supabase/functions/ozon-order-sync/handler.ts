@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.104.0";
 import * as webpush from "jsr:@negrel/webpush@0.5.0";
 import { SCHEMES, collectOrders, pushPayload, isCronToken } from "./logic.mjs";
@@ -32,7 +33,8 @@ export async function handle(req:Request,scheduled=false){
  if(!scheduled&&req.method==="OPTIONS")return new Response(null,{status:204,headers});
  if(req.method!=="POST")return reply({error:"method_not_allowed"},405);
  try{
-  const url=Deno.env.get("SUPABASE_URL"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),anon=Deno.env.get("SUPABASE_ANON_KEY"),seller=Deno.env.get("OZON_CLIENT_ID"),key=Deno.env.get("OZON_API_KEY");
+  const ozonCredentials=await resolveSellerCredentials();
+  const url=Deno.env.get("SUPABASE_URL"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),anon=Deno.env.get("SUPABASE_ANON_KEY"),seller=ozonCredentials.clientId,key=ozonCredentials.apiKey;
   if(!url||!service||!anon||!seller||!key)return reply({error:"configuration_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(12000)})}});
   const body=await req.json().catch(()=>null);

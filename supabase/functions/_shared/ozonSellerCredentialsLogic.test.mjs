@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {resolveSeller} from "./ozonSellerCredentialsLogic.mjs";
+const legacy=()=>({clientId:"123",apiKey:"old"}),none={clientId:null,apiKey:null};
+test("fallback only for no selected managed key",async()=>assert.deepEqual(await resolveSeller(async()=>null,legacy),legacy()));
+test("selected key used as a pair",async()=>assert.deepEqual(await resolveSeller(async()=>({clientId:"123",secret:"new",expiry:"2027-06-01"}),legacy,()=>new Date("2027-01-01")),{clientId:"123",apiKey:"new"}));
+test("database error fails closed",async()=>assert.deepEqual(await resolveSeller(async()=>{throw Error("down")},legacy),none));
+test("mismatched seller fails closed",async()=>assert.deepEqual(await resolveSeller(async()=>({clientId:"456",secret:"wrong"}),legacy),none));
+test("expired key never silently falls back",async()=>assert.deepEqual(await resolveSeller(async()=>({clientId:"123",secret:"new",expiry:"2026-12-31"}),legacy,()=>new Date("2027-01-01")),none));
+test("malformed key rejected",async()=>assert.deepEqual(await resolveSeller(async()=>({invalid:true}),legacy),none));

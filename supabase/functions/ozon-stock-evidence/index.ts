@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import {readReturns,reviewReturns,readActs} from "./logic.mjs";
@@ -16,7 +17,8 @@ Deno.serve(async req=>{
   if(ee||(e?.app_role||e?.role)!=="admin")return reply({error:"admin_required"},403);
   const b=await req.json().catch(()=>null);
   if(!b||!["returns","supplies","acts","confirm_return"].includes(b.action))return reply({error:"invalid_action"},400);
-  const client=Deno.env.get("OZON_CLIENT_ID"),key=Deno.env.get("OZON_API_KEY"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const ozonCredentials=await resolveSellerCredentials();
+  const client=ozonCredentials.clientId,key=ozonCredentials.apiKey,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if(!client||!key||!service)return reply({error:"credentials_missing"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
   const deadline=Date.now()+45000;

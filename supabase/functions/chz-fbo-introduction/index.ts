@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import { packing, prepareLocal, classify, makeDocument, responseId, docStatus, uuid } from "./logic.mjs";
 const allowed=new Set(["https://streetstream.ru","https://www.streetstream.ru"]);
 const TRUE3="https://markirovka.crpt.ru/api/v3/true-api";
@@ -99,7 +100,8 @@ function matchOzonItems(packs:any[],items:any[]){if(aggregate(packs)!==aggregate
 // Direct PVZ item QR labels are not published through Seller API (Ozon for dev, 14.11.2026).
 // A direct order is created in Seller. If the read API exposes it, independently check its exact composition.
 async function ozonRead(path:string,body:any){
- const client=Deno.env.get("OZON_CLIENT_ID"),key=Deno.env.get("OZON_API_KEY");
+ const ozonCredentials=await resolveSellerCredentials();
+ const client=ozonCredentials.clientId,key=ozonCredentials.apiKey;
  if(!client||!key)throw Error("Нет подключения Ozon.");
  const r=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":client,"Api-Key":key,"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(16000)});
  if(r.status===429)throw Error("Ozon ограничил частоту запросов. Документ не отправлен. Подождите немного и повторите сверку один раз.");

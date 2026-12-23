@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { commissionMoneyField } from "./commission.mjs";
@@ -34,8 +35,9 @@ Deno.serve(async (req: Request) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const clientId = Deno.env.get("OZON_CLIENT_ID");
-  const apiKey = Deno.env.get("OZON_API_KEY");
+  const ozonCredentials=await resolveSellerCredentials();
+  const clientId = ozonCredentials.clientId;
+  const apiKey = ozonCredentials.apiKey;
   if (!clientId || !apiKey) return json({ error: "Не заданы секреты OZON_CLIENT_ID и OZON_API_KEY." }, 503);
 
   const authHeader = req.headers.get("Authorization") || "";

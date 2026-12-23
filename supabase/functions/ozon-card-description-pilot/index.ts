@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -9,7 +10,8 @@ Deno.serve(async (req) => {
  if (req.method==="OPTIONS") return new Response(null,{headers});
  if (req.method!=="POST") return reply({error:"Метод не поддерживается"},405);
  try {
-  const url=Deno.env.get("SUPABASE_URL"), anon=Deno.env.get("SUPABASE_ANON_KEY"), clientId=Deno.env.get("OZON_CLIENT_ID"), key=Deno.env.get("OZON_API_KEY");
+  const ozonCredentials=await resolveSellerCredentials();
+  const url=Deno.env.get("SUPABASE_URL"), anon=Deno.env.get("SUPABASE_ANON_KEY"), clientId=ozonCredentials.clientId, key=ozonCredentials.apiKey;
   if (!url||!anon||!clientId||!key) return reply({error:"Не заданы серверные настройки"},503);
   const authHeader=req.headers.get("Authorization")||"";
   const db=createClient(url,anon,{global:{headers:{Authorization:authHeader}}});

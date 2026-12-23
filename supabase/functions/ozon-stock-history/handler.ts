@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import { StockError, collectStock, moscowDay, createRateLimitedFetch, authorizeScheduled, collectCurrent } from "./logic.mjs";
 
@@ -40,7 +41,8 @@ export async function handleStock(req:Request, scheduled=false) {
       if (roleError || (employee?.app_role || employee?.role)!=="admin") return reply({error:"admin_required"},403);
       if (!body || !["status","collect","refresh"].includes(body.action) || Object.keys(body).some(k=>k!=="action")) return reply({error:"invalid_action"},400);
     }
-    const clientId=Deno.env.get("OZON_CLIENT_ID"),apiKey=Deno.env.get("OZON_API_KEY");
+    const ozonCredentials=await resolveSellerCredentials();
+    const clientId=ozonCredentials.clientId,apiKey=ozonCredentials.apiKey;
     if (!clientId||!apiKey) return reply({error:"configuration_missing"},503);
     const runs=()=>db.from("ozon_analytics_stock_runs");
     const rows=()=>db.from("ozon_analytics_stock_rows");

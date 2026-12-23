@@ -1,5 +1,4 @@
-import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -18,8 +17,9 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const clientId = Deno.env.get("OZON_CLIENT_ID");
-    const apiKey = Deno.env.get("OZON_API_KEY");
+    const ozonCredentials=await resolveSellerCredentials();
+    const clientId = ozonCredentials.clientId;
+    const apiKey = ozonCredentials.apiKey;
 
     if (!clientId || !apiKey) {
       throw new Error("Не настроены OZON_CLIENT_ID / OZON_API_KEY.");

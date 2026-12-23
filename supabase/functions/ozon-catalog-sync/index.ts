@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.104.0";
 import { exactMatch, remoteMatch, categoryRows, safeImages, compareFields } from "./logic.mjs";
@@ -13,7 +14,8 @@ Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{headers});
  if(req.method!=="POST")return reply({error:"Method not allowed"},405);
  try{
-  const url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),clientId=Deno.env.get("OZON_CLIENT_ID"),key=Deno.env.get("OZON_API_KEY");
+  const ozonCredentials=await resolveSellerCredentials();
+  const url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),clientId=ozonCredentials.clientId,key=ozonCredentials.apiKey;
   if(!url||!anon||!clientId||!key)return reply({error:"Не заданы серверные настройки"},503);
   const authorization=req.headers.get("Authorization")||"";
   if(!authorization.startsWith("Bearer "))return reply({error:"Требуется вход в ERP"},401);

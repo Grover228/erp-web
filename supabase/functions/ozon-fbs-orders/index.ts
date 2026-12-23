@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.104.0";
 import { prepareFbsLabels } from "./labels.ts";
@@ -59,8 +60,9 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Заказы FBS доступны только администратору ERP." }, 403);
     }
 
-    const clientId = Deno.env.get("OZON_CLIENT_ID");
-    const apiKey = Deno.env.get("OZON_API_KEY");
+    const ozonCredentials=await resolveSellerCredentials();
+    const clientId = ozonCredentials.clientId;
+    const apiKey = ozonCredentials.apiKey;
     if (!clientId || !apiKey) {
       return json({ error: "Не настроены OZON_CLIENT_ID или OZON_API_KEY." }, 503);
     }

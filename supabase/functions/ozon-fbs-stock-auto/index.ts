@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import {readWarehouseStock} from "./logic.mjs";
 import {autoPublish} from "./auto.mjs";
@@ -13,8 +14,9 @@ Deno.serve(async (req:Request)=>{
  const auth=await db.rpc("ozon_stock_cron_authorized",{candidate:token});
  if(auth.error||auth.data!==true)return json({error:"unauthorized"},401);
  if((await req.json().catch(()=>null))?.action!=="sync_verified_transfers")return json({error:"invalid_action"},400);
- if(Deno.env.get("OZON_CLIENT_ID")!==seller||!Deno.env.get("OZON_API_KEY"))return json({error:"seller_configuration"},503);
- const call=async (path:string,body:unknown)=>{const r=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":seller,"Api-Key":Deno.env.get("OZON_API_KEY")!,"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(9000)});if(!r.ok)throw Error("ozon_http_"+r.status);return await r.json();};
+ const credentials=await resolveSellerCredentials();
+ if(credentials.clientId!==seller||!credentials.apiKey)return json({error:"seller_configuration"},503);
+ const call=async (path:string,body:unknown)=>{const r=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":seller,"Api-Key":credentials.apiKey!,"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(9000)});if(!r.ok)throw Error("ozon_http_"+r.status);return await r.json();};
  const read=(wh:string)=>readWarehouseStock((path:string,body:unknown)=>{
   if(wh!==warehouse||!["/v2/warehouse/list","/v1/product/info/warehouse/stocks"].includes(path))throw Error("read_scope");
   return call(path,body);
@@ -59,7 +61,7 @@ Deno.serve(async (req:Request)=>{
  const result=await autoPublish({seller,warehouse,read,send:call,db:{
   control:async()=>{const r=await db.from("ozon_fbs_publish_control").select("enabled,enabled_at").eq("seller_client_id",seller).maybeSingle();if(r.error)throw Error("control_read");return r.data;},
   preview:async(remote:unknown)=>{const r=await db.rpc("ozon_fbs_publish_preview",{p_seller:seller,p_remote:remote});if(r.error)throw Error(r.error.message);return r.data;},
-  candidates:async(runId:string)=>{const r=await db.from("ozon_fbs_publish_rows").select("id,article,sku,reason,remote_free,local_free").eq("run_id",runId).eq("reason","candidate").order("article").limit(500);if(r.error)throw Error("candidate_read");return r.data;},
+  candidates:async(runId:string)=>{const r=await db.from("ozon_fbs_publish_rows").select("id,article,sku,reason,remote_free,local_free").eq("run_id",runId).in("reason",["candidate","reserve_review","historical_order_review","drift_review"]).order("article").limit(500);if(r.error)throw Error("candidate_read");return r.data;},
   blocked:async()=>{
    const [r,commands]=await Promise.all([
     db.from("ozon_fbs_publish_attempts").select("article").eq("seller_client_id",seller).eq("warehouse_id",warehouse).in("state",["sending","uncertain"]).limit(6000),

@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import { handleConnection } from "./logic.mjs";
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,x-client-info,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","Content-Type":"application/json; charset=utf-8"};
 Deno.serve(async (req: Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
@@ -25,6 +26,18 @@ Deno.serve(async (req: Request)=>{
    if(error||!data)throw Error("stage");return data;
   },
   activatePerformance:async(id:string)=>{const {error}=await server.rpc("ozon_api_activate_performance",{p_id:id});if(error)throw Error("activation");},
+  currentSeller:async()=>{
+   const {data,error}=await server.from("ozon_api_connection_versions").select("id").eq("provider","seller").eq("status","active").maybeSingle();
+   if(error)throw Error("active seller");
+   return {id:data?.id??null,credentials:await resolveSellerCredentials()};
+  },
+  readSellerCandidate:async(id:string)=>{
+   const {data,error}=await server.rpc("ozon_api_read_seller_candidate",{p_id:id});
+   if(error)throw Error("candidate lookup");return data;
+  },
+  activateSeller:async(id:string,previous:string|null,expiry:string)=>{const {error}=await server.rpc("ozon_api_activate_seller",{p_id:id,p_expected_active:previous,p_expiry:expiry});if(error)throw Error("activation");},
+  rollbackSeller:async(id:string,previous:string|null)=>{const {error}=await server.rpc("ozon_api_rollback_seller",{p_failed:id,p_previous:previous});if(error)throw Error("rollback");},
+
  });
  return new Response(JSON.stringify(result.body),{status:result.status,headers});
 });

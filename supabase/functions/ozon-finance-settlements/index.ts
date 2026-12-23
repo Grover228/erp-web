@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type"};
@@ -5,7 +6,8 @@ const json=(v:unknown,status=200)=>new Response(JSON.stringify(v),{status,header
 Deno.serve(async(req)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
  if(req.method!=="POST")return json({error:"Method not allowed"},405);
- const url=Deno.env.get("SUPABASE_URL")!,anon=Deno.env.get("SUPABASE_ANON_KEY")!,clientId=Deno.env.get("OZON_CLIENT_ID"),apiKey=Deno.env.get("OZON_API_KEY");
+ const ozonCredentials=await resolveSellerCredentials();
+ const url=Deno.env.get("SUPABASE_URL")!,anon=Deno.env.get("SUPABASE_ANON_KEY")!,clientId=ozonCredentials.clientId,apiKey=ozonCredentials.apiKey;
  if(!clientId||!apiKey)return json({error:"Ozon API credentials unavailable"},503);
  const auth=req.headers.get("Authorization")||"";
  const db=createClient(url,anon,{global:{headers:{Authorization:auth}}});

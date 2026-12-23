@@ -116,5 +116,16 @@ export async function loadAds({from,to},creds,fetcher=fetch,now=new Date()){
    if(resp.ok){const result=await resp.json();if(Array.isArray(result.rows))recentSku=result.rows.map(r=>({sku:String(r.sku??""),campaignId:String(r.campaignId??""),date:String(r.date??""),...Object.fromEntries([...metrics,"modelOrders","modelSales"].map(k=>[k,numeric(r[k])]))}));}
   }catch{/* optional, never show fake zeros */}
  }
- return {campaigns,complete,reported:reports.length===chunks.length,rows:combineReports(reports),warnings,recentSku,from,to};
+ let pilot=null;
+ if(to>=yesterday) {
+  try{
+   const ps=await fetcher(ORIGIN+"/api/client/min/sku",{method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({marketplaceId:"MARKETPLACE_ID_RU",paymentType:"CPC_TOP",sku:["6693390039"]})});
+   const bs=await get("/api/client/products_with_bonuses");
+   const bid=ps.ok?(await ps.json()).minBids?.find(x=>String(x.sku)==="6693390039")?.bid:null;
+   const bonus=bs.ok?(await bs.json()).skus:null;
+   pilot={sku:"6693390039",minBid:numeric(bid),bonusEligible:Array.isArray(bonus)?bonus.map(String).includes("6693390039"):null};
+   if(pilot.minBid!==null)warnings.push({period:{dateFrom:today,dateTo:today},error:"Справочно: минимальная ставка в поиске для sal-001 — "+pilot.minBid.toLocaleString("ru-RU")+" ₽; "+(pilot.bonusEligible===true?"есть рекламные бонусы":pilot.bonusEligible===false?"рекламных бонусов нет":"бонусы не подтверждены")+"."});
+  }catch{/* Optional quote, no side effects */}
+ }
+ return {campaigns,complete,reported:reports.length===chunks.length,rows:combineReports(reports),warnings,recentSku,pilot,from,to};
 }

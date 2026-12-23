@@ -1,3 +1,4 @@
+import { readSellerRoles, sameSellerRights, verifySellerReadAccess } from "../_shared/ozonSellerRoles.mjs";
 const SELLER = "https://api-seller.ozon.ru";
 const PERFORMANCE = "https://api-performance.ozon.ru";
 export function validateCandidate(body) {
@@ -42,6 +43,24 @@ export async function handleConnection(request, deps) {
   if(text.length>4096) return {status:400,body:{error:"invalid_request"}};
   let b;try{b=JSON.parse(text)}catch{return {status:400,body:{error:"invalid_request"}}}
   if (b.action === "status") return {status:200,body:{connections:await deps.status()}};
+  if(b.action==="check-seller"||b.action==="activate-seller"){
+    if(typeof b.id!=="string"||!/^[-a-f0-9]{36}$/i.test(b.id))return {status:400,body:{error:"invalid_candidate"}};
+    const active=await deps.currentSeller();
+    const candidate=await deps.readSellerCandidate(b.id);
+    if(!candidate||!active?.credentials||candidate.clientId!==deps.expectedSellerId)return {status:200,body:{ok:false,error:"candidate_missing"}};
+    const [oldRoles,newRoles]=await Promise.all([readSellerRoles(active.credentials,deps.fetcher,deps.signal),readSellerRoles(candidate,deps.fetcher,deps.signal)]);
+    if(!sameSellerRights(oldRoles,newRoles))return {status:200,body:{ok:false,error:"seller_roles_mismatch",currentRoleCount:oldRoles?.roles.length??null,candidateRoleCount:newRoles?.roles.length??null}};
+    const checked=await verifySellerReadAccess(candidate,deps.fetcher,deps.signal);
+    const report={expiry:newRoles.expiry,currentRoleCount:oldRoles.roles.length,candidateRoleCount:newRoles.roles.length,checks:checked.results};
+    if(!checked.ok)return {status:200,body:{ok:false,error:"seller_read_check_failed",...report}};
+    if(b.action==="check-seller")return {status:200,body:{ok:true,...report}};
+    await deps.activateSeller(b.id,active.id,newRoles.expiry);
+    let after;
+    try{const actual=await deps.currentSeller();if(actual?.id===b.id)after=await verifySellerReadAccess(actual.credentials,deps.fetcher,deps.signal);}catch{}
+    if(!after?.ok){await deps.rollbackSeller(b.id,active.id);return {status:200,body:{ok:false,error:"seller_activation_rolled_back",...report}};}
+    return {status:200,body:{ok:true,connected:true,...report}};
+  }
+
   if (b.action === "test" || b.action === "stage" || b.action === "connect-performance") {
     const c=validateCandidate(b);
     if(!c)return {status:400,body:{error:"invalid_credentials"}};
@@ -49,6 +68,12 @@ export async function handleConnection(request, deps) {
     if(c.provider==="seller" && deps.expectedSellerId && c.clientId !== deps.expectedSellerId)
       return {status:400,body:{error:"seller_mismatch"}};
     const validation=await validateUpstream(c,deps.fetcher,deps.signal);
+    if(c.provider==="seller"&&validation.ok&&deps.currentSeller){
+      const active=await deps.currentSeller();
+      const [current,proposed]=await Promise.all([readSellerRoles(active.credentials,deps.fetcher,deps.signal),readSellerRoles(c,deps.fetcher,deps.signal)]);
+      if(!sameSellerRights(current,proposed))return {status:200,body:{ok:false,error:"seller_roles_mismatch",currentRoleCount:current?.roles.length??null,candidateRoleCount:proposed?.roles.length??null}};
+      c.expiry=proposed.expiry;
+    }
     if(!validation.ok)return {status:200,body:{ok:false,provider:c.provider,httpStatus:validation.status}};
     if(b.action==="connect-performance"){
       const id=await deps.stage(c); await deps.activatePerformance(id);

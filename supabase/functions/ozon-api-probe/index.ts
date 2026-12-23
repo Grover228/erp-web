@@ -1,3 +1,4 @@
+import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import { handleProbe } from "./logic.mjs";
@@ -25,7 +26,7 @@ Deno.serve(async (req: Request) => {
         .from("employees").select("app_role,role").eq("auth_user_id", auth.user.id).maybeSingle();
       return !roleError && (employee?.app_role || employee?.role) === "admin" ? 200 : 403;
     },
-    credentials: () => ({ clientId: Deno.env.get("OZON_CLIENT_ID"), apiKey: Deno.env.get("OZON_API_KEY") }),
+    credentials: resolveSellerCredentials,
     fetcher: fetch,
     signal: () => AbortSignal.timeout(12000),
   });

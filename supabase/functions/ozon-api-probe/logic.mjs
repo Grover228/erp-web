@@ -41,7 +41,7 @@ function parseProbe(raw){
 async function runProbe(raw, deps){
   const request=parseProbe(raw);
   if(!request)return {status:400,body:{error:"invalid_probe_request"}};
-  const creds=deps.credentials();
+  const creds=await deps.credentials();
   if(!creds?.clientId||!creds?.apiKey)return {status:503,body:{error:"ozon_credentials_unavailable"}};
   const start=Date.now();
   try{
