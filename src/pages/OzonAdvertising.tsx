@@ -19,6 +19,16 @@ function totals(rows:Stats[]):Stats{
 }
 function today(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Moscow",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
 function firstDay(){return today().slice(0,7)+"-01";}
+const phraseKey=(campaignId:string,from:string,to:string)=>"ss:ozon-phrase-report:"+campaignId+":"+from+":"+to;
+function savedPhrase(campaignId:string,from:string,to:string):Phrases|null{
+ try{const raw=localStorage.getItem(phraseKey(campaignId,from,to));if(!raw)return null;
+ const saved=JSON.parse(raw);if(typeof saved.uuid!=="string"||! /^[a-zA-Z0-9_-]{1,128}$/.test(saved.uuid)||!Number.isFinite(saved.savedAt)||Date.now()-saved.savedAt>48*60*60*1000)return null;
+ return {state:"pending",uuid:saved.uuid,campaignId,from,to};}catch{return null}
+}
+function rememberPhrase(p:Phrases){
+ try{localStorage.setItem(phraseKey(p.campaignId,p.from,p.to),JSON.stringify({uuid:p.uuid,savedAt:Date.now()}));}catch{/* storage unavailable; runtime state remains */}
+}
+
 const box={border:"1px solid #e2e8f0",borderRadius:14,padding:16,background:"#fff"};
 const cell={padding:10,borderBottom:"1px solid #e2e8f0",whiteSpace:"nowrap" as const};
 const input={border:"1px solid #cbd5e1",borderRadius:8,padding:"10px",background:"white",minHeight:44};
@@ -38,7 +48,8 @@ export default function OzonAdvertising({onFinance}:{onFinance:()=>void}){
    if(!Array.isArray(data?.campaigns)||!Array.isArray(data?.rows)){setError("Ozon вернул неизвестный формат данных.");return;}
    setReport(data);setReceivedAt(new Date().toLocaleTimeString("ru-RU",{timeZone:"Europe/Moscow",hour:"2-digit",minute:"2-digit"}));
    const choices=data.campaigns.filter((c:Campaign)=>c.placement==="PLACEMENT_TOP_PROMOTION" || c.id==="56388338");
-   setPhraseCampaign(choices.find((c:Campaign)=>c.id==="56388338")?.id??choices[0]?.id??"");
+   const selected=choices.find((c:Campaign)=>c.id==="56388338")?.id??choices[0]?.id??"";
+   setPhraseCampaign(selected);setPhrase(savedPhrase(selected,data.from,data.to));
   }catch{if(n===seq.current)setError("Не удалось получить отчёт Ozon.");}finally{if(n===seq.current)setLoading(false);}
  }
  useEffect(()=>{void refresh();return()=>{seq.current++;};},[]);
@@ -60,9 +71,9 @@ export default function OzonAdvertising({onFinance}:{onFinance:()=>void}){
   try{
    const {data,error:invokeError}=await supabase.functions.invoke("ozon-advertising",{body:{action:"phrases",from:report.from,to:report.to,campaignId:phraseCampaign,...(recheck&&phrase?{uuid:phrase.uuid}:{})}});
    if(n!==seq.current)return;
-   if(invokeError||data?.error){setPhraseError(data?.error==="invalid_phrase_request"?"Для отчёта выберите период не более 62 дней.":"Ozon пока не предоставил отчёт по фразам"+(data?.httpStatus?" (HTTP "+data.httpStatus+")":"")+".");return;}
+   if(invokeError||data?.error){if(data?.error==="phrase_report_failed"||(data?.error==="phrase_status_unavailable"&&data.httpStatus===404)){try{localStorage.removeItem(phraseKey(phraseCampaign,report.from,report.to));}catch{}setPhrase(null);}setPhraseError(data?.error==="invalid_phrase_request"?"Для отчёта выберите период не более 62 дней.":"Ozon пока не предоставил отчёт по фразам"+(data?.httpStatus?" (HTTP "+data.httpStatus+")":"")+".");return;}
    if(data?.state!=="pending"&&data?.state!=="ready"){setPhraseError("Неизвестный ответ Ozon.");return;}
-   setPhrase(data);
+   setPhrase(data);rememberPhrase(data);
   }catch{if(n===seq.current)setPhraseError("Не удалось получить поисковые запросы.");}finally{if(n===seq.current)setPhraseLoading(false);}
  }
  const stats=report?.reported?totals(report.rows):null;
@@ -82,7 +93,7 @@ export default function OzonAdvertising({onFinance}:{onFinance:()=>void}){
  <p style={{color:"#64748b",fontSize:12}}>Сводка по оплате за клик; сумма продаж — не чистая выручка. Прочие виды кампаний показаны без статистики. «—» означает нет сведений, а не нулевой результат.</p></div>
  <div style={box}><h3 style={{margin:"0 0 8px"}}>Поисковые запросы</h3>
  <p style={{color:"#64748b",fontSize:13}}>Фразы, по которым покупатели кликнули на рекламу в поиске. Ozon не раскрывает все запросы с показами без кликов; формирование отдельного отчёта может занять время.</p>
- <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><select aria-label="Кампания поисковых запросов" value={phraseCampaign} style={input} disabled={phraseLoading} onChange={e=>{setPhraseCampaign(e.target.value);setPhrase(null);setPhraseError("");}}><option value="">Выберите кампанию</option>{details.filter(c=>c.placement==="PLACEMENT_TOP_PROMOTION"||c.id==="56388338").map(c=><option key={c.id} value={c.id}>{c.title||c.id}</option>)}</select><button style={button} disabled={!phraseCampaign||phraseLoading} onClick={()=>void loadPhrases(false)}>{phraseLoading?"Получаем…":"Запросить поисковые фразы"}</button>{phrase?.state==="pending"&&<button style={button} disabled={phraseLoading} onClick={()=>void loadPhrases(true)}>Проверить готовность отчёта</button>}</div>
+ <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><select aria-label="Кампания поисковых запросов" value={phraseCampaign} style={input} disabled={phraseLoading} onChange={e=>{setPhraseCampaign(e.target.value);setPhrase(savedPhrase(e.target.value,report.from,report.to));setPhraseError("");}}><option value="">Выберите кампанию</option>{details.filter(c=>c.placement==="PLACEMENT_TOP_PROMOTION"||c.id==="56388338").map(c=><option key={c.id} value={c.id}>{c.title||c.id}</option>)}</select><button style={button} disabled={!phraseCampaign||phraseLoading||phrase?.state==="pending"} onClick={()=>void loadPhrases(false)}>{phraseLoading?"Получаем…":"Запросить поисковые фразы"}</button>{phrase?.state==="pending"&&<button style={button} disabled={phraseLoading} onClick={()=>void loadPhrases(true)}>Проверить готовность отчёта</button>}</div>
  {phraseError&&<p role="status" style={{color:"#b45309"}}>{phraseError}</p>}{phrase?.state==="pending"&&<p role="status">Ozon формирует отчёт. Проверьте готовность без повторного создания.</p>}
  {phrase?.state==="ready"&&<><p role="status" style={{color:"#15803d"}}>Отчёт получен из Ozon{phrase.checkedAt?" · "+new Date(phrase.checkedAt).toLocaleTimeString("ru-RU",{timeZone:"Europe/Moscow",hour:"2-digit",minute:"2-digit"})+" МСК":""}. {phrase.from} – {phrase.to}</p>{phrase.rows?.length?<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:14}}><thead><tr>{phrase.columns?.map((c,i)=><th key={i} style={cell}>{c}</th>)}</tr></thead><tbody>{phrase.rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j} style={cell}>{v}</td>)}</tr>)}</tbody></table></div>:<p>Отчёт без строк по запросам.</p>}</>}
  </div>
