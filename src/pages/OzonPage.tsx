@@ -12,6 +12,7 @@ import OzonFbsPublicationPreview from "./OzonFbsPublicationPreview";
 import OzonAudit from "./OzonAudit";
 import OzonApiDiagnostics from "./OzonApiDiagnostics";
 import OzonApiConnections from "./OzonApiConnections";
+import OzonAdvertising from "./OzonAdvertising";
 import OzonStockHistory from "./OzonStockHistory";
 import OzonStockRowDrill, { OzonStockRowButton, type OzonStockDrillSelection } from "./OzonStockRowDrill";
 import OzonWarehouseChannels from "./OzonWarehouseChannels";
@@ -89,6 +90,11 @@ const ozonSections = [
       },
       {"id":"quick-pack","label":"Быстрая комплектация","description":"Сканирование пачек и сбор коробок на телефоне"}
     ]
+  },
+  {
+    "id": "advertising",
+    "label": "Реклама",
+    "tabs": [{"id":"advertising","label":"Реклама","description":"Кампании, расходы и результаты продвижения"}]
   },
   {
     "id": "finance",
@@ -3929,6 +3935,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
 
       <div style={{ padding: "0 4px" }}><h2 style={{ margin: 0, fontSize: 22, color: "#0f172a" }}>{activePage.label}</h2><div style={{ fontSize: 13, color: "#64748b", marginTop: 4 }}>{activePage.description}</div></div>
       {activeTab === "connections" && <OzonApiConnections />}
+      {activeTab === "advertising" && <OzonAdvertising onFinance={() => setActiveTab("analytics")} />}
       {activeTab === "diagnostics" && (
         <section style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 18, padding: 18, color: "#172554" }}>
           <b>Seller API подключён.</b> Client ID и API Key хранятся в секретах Supabase. Повторная синхронизация финансовых операций безопасна и обновляет существующие записи по идентификаторам Ozon.
