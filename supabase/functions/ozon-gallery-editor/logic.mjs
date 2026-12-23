@@ -36,6 +36,16 @@ export function makePlan(gallery,added,origin,mode="append"){
     throw Error("Нужны уникальные фото из ERP, не более 30 фотографий");
   return {before:gallery.before,after,color:gallery.color,...(mode==="replace"?{mode}: {})};
 }
+export function picturesPayload(offer,plan){
+  const fields=plan.mode==="replace"?{primary_image:plan.after[0],images:plan.after.slice(1)}:{images:plan.after};
+  return {items:[{offer_id:offer,...fields,...(plan.color?{color_image:plan.color}:{})}]};
+}
+export function coverFixReady(receipt,gallery){
+  const p=receipt?.plan;
+  return receipt?.state==="accepted"&&p?.mode==="replace"&&!p.cover_retry&&p.before.length>0&&
+   p.after.length>0&&gallery.color===p.color&&gallery.before.length===p.after.length+1&&
+   gallery.before[0]===p.before[0]&&same(gallery.before.slice(1),p.after);
+}
 export function agrees(plan,gallery){
   return same(plan.before,gallery.before)&&plan.color===gallery.color;
 }

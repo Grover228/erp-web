@@ -1,7 +1,7 @@
 import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2";
-import {agrees,confirmed,currentGallery,localIdOk,makePlan,same,verifyLink} from "./logic.mjs";
+import {agrees,confirmed,coverFixReady,currentGallery,localIdOk,makePlan,picturesPayload,same,verifyLink} from "./logic.mjs";
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Content-Type":"application/json","Cache-Control":"no-store"};
 const reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{headers,status});
 class OzonError extends Error {
@@ -24,7 +24,7 @@ Deno.serve(async req=>{
   const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
   const body=await req.json();
   const {action,offer,localId,kind}=body??{};
-  if(!["load","preview","submit","status"].includes(action)||typeof offer!=="string"||offer.length>200||offer.trim()!==offer||!offer||
+  if(!["load","preview","submit","status","fix_cover"].includes(action)||typeof offer!=="string"||offer.length>200||offer.trim()!==offer||!offer||
     !localIdOk(localId)||!["product","resale"].includes(kind))return reply({error:"Не указан товар ERP"},400);
   const api=async(path:string,payload:unknown)=>{
     const result=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":client,"Api-Key":key,"Content-Type":"application/json"},body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(12000)});
@@ -56,12 +56,14 @@ Deno.serve(async req=>{
       if(saved.error)throw saved.error;
       receipt=saved.data??receipt;
     }
-    return reply({gallery,receipt});
+    return reply({gallery,receipt,coverFixAvailable:coverFixReady(receipt,gallery)});
   }
-  if(receipt&&!["verified","rejected"].includes(receipt.state))return reply({error:"Сначала проверьте результат предыдущей отправки"},409);
-  const plan=makePlan(gallery,body.images,origin,body.mode??"append");
+  const fix=action==="fix_cover";
+  if(fix&&!coverFixReady(receipt,gallery))return reply({error:"Ozon пока не подтвердил точный набор новых фото. Исправление обложки остановлено."},409);
+  if(!fix&&receipt&&!["verified","rejected"].includes(receipt.state))return reply({error:"Сначала проверьте результат предыдущей отправки"},409);
+  const plan=fix?{...receipt.plan,cover_retry:true}:makePlan(gallery,body.images,origin,body.mode??"append");
   if(action==="preview")return reply({plan});
-  if(!body.before||!agrees({before:body.before,color:body.color},gallery)||!same(body.after,plan.after))
+  if(!fix&&(!body.before||!agrees({before:body.before,color:body.color},gallery)||!same(body.after,plan.after)))
     return reply({error:"Состав или порядок галереи изменился. Откройте новый предпросмотр."},409);
   const request_id=crypto.randomUUID();
   const lock={offer,product_id,request_id,state:"sending",plan,issue:null,updated_at:new Date().toISOString()};
@@ -71,7 +73,7 @@ Deno.serve(async req=>{
   if(claimed.error||!claimed.data)return reply({error:"Другая отправка уже началась. Обновите статус."},409);
   let state="accepted",issue:null|string=null;
   try{
-    const out=await api("/v2/product/pictures/import",{items:[{offer_id:offer,images:plan.after,...(plan.color?{color_image:plan.color}:{})}]});
+    const out=await api("/v2/product/pictures/import",picturesPayload(offer,plan));
     const items=out?.items??out?.result?.items;
     const errors=(Array.isArray(items)?items:[]).flatMap(x=>Array.isArray(x?.errors)?x.errors:[]);
     if(errors.length||out?.result===false)throw new OzonError(400,"Ozon отклонил фото: "+JSON.stringify(errors).slice(0,300));
@@ -82,6 +84,6 @@ Deno.serve(async req=>{
   const written=await admin.from("ozon_gallery_edits").update({state,issue,updated_at:new Date().toISOString()})
     .eq("offer",offer).eq("request_id",request_id).eq("state","sending").select().maybeSingle();
   if(written.error||!written.data)return reply({error:"Запись могла уйти на Ozon. Не повторяйте отправку до сверки."},502);
-  return reply({gallery,receipt:written.data});
+  return reply({gallery,receipt:written.data,coverFixAvailable:false});
  }catch(e){return reply({error:e instanceof Error?e.message:"Не удалось обработать фотографии"},502);}
 });

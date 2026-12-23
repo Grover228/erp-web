@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {agrees,confirmed,currentGallery,erpPhoto,makePlan,trustedPhoto,verifyLink} from './logic.mjs';
+import {agrees,confirmed,coverFixReady,picturesPayload,currentGallery,erpPhoto,makePlan,trustedPhoto,verifyLink} from './logic.mjs';
 const origin="https://example.supabase.co";
 const id="f7499793-c7ae-47d0-aa3d-94569f7f92ee";
 const cover="https://ir.ozone.ru/cover.jpg",second="https://ir.ozone.ru/second.jpg",third="https://ir.ozone.ru/new.jpg";
@@ -52,4 +52,16 @@ test("replacement plans discard old gallery but retain exact rollback and color"
  assert.throws(()=>makePlan(old,[],origin,"replace"));
  assert.throws(()=>makePlan(old,[third],origin,"replace"));
  assert.throws(()=>makePlan(old,[file],origin,"wrong"));
+});
+
+test("explicit primary image and guarded one-time cover repair",()=>{
+ const plan=makePlan(g,[file],origin,"replace");
+ assert.deepEqual(picturesPayload("led-kia",plan),{items:[{offer_id:"led-kia",primary_image:file,images:[]}]});
+ const receipt={state:"accepted",plan};
+ assert.equal(coverFixReady(receipt,{...g,before:[cover,file]}),true);
+ assert.equal(coverFixReady(receipt,{...g,before:[cover,third]}),false);
+ assert.equal(coverFixReady(receipt,{...g,before:[cover,file,second]}),false);
+ assert.equal(coverFixReady({...receipt,plan:{...plan,cover_retry:true}},{...g,before:[cover,file]}),false);
+ assert.equal(coverFixReady({...receipt,state:"uncertain"},{...g,before:[cover,file]}),false);
+ assert.deepEqual(picturesPayload("led-kia",makePlan(g,[file],origin)),{items:[{offer_id:"led-kia",images:[cover,second,file]}]});
 });

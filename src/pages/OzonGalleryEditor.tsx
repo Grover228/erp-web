@@ -11,6 +11,7 @@ const button="oz-card-edit__button";
 export default function OzonGalleryEditor({offer,localId,kind,onGallery}:Props){
  const [gallery,setGallery]=useState<Gallery>();
  const [received,setReceived]=useState<Receipt>();
+ const [coverFix,setCoverFix]=useState(false);
  const [images,setImages]=useState<string[]>([]);
  const [mode,setMode]=useState<"append"|"replace">("append");
  const [plan,setPlan]=useState<Plan>();
@@ -33,8 +34,8 @@ export default function OzonGalleryEditor({offer,localId,kind,onGallery}:Props){
    try{await fn();}catch(e){setError(e instanceof Error?e.message:"Не удалось выполнить действие");}
    finally{lock.current=false;setBusy(false);}
  }
- function acceptState(r:{gallery:Gallery;receipt?:Receipt}){
-   setGallery(r.gallery);setReceived(r.receipt);
+ function acceptState(r:{gallery:Gallery;receipt?:Receipt;coverFixAvailable?:boolean}){
+   setGallery(r.gallery);setReceived(r.receipt);setCoverFix(Boolean(r.coverFixAvailable));
    onGallery?.(r.gallery.before);
  }
  async function upload(files:File[]){
@@ -89,6 +90,7 @@ export default function OzonGalleryEditor({offer,localId,kind,onGallery}:Props){
      <p>{labels[received.state]}</p>
      {received.issue&&<details><summary>Подробности</summary>{received.issue}</details>}
    </div>}
+   {coverFix&&<button type="button" className={button+" oz-card-edit__button--primary"} disabled={busy} onClick={()=>void execute(async()=>{acceptState(await call("fix_cover"));})}>Подтвердить новую обложку через API</button>}
    {gallery&&<button type="button" className={button} disabled={busy} onClick={()=>void execute(async()=>{acceptState(await call("status"));})}>Проверить статус фото</button>}
    {error&&<p className="oz-card-edit__error" role="alert">{error}</p>}
  </section>;
