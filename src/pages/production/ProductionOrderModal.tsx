@@ -1,3 +1,4 @@
+import {chooseSigningCertificate,validSigningCertificates,rememberedSuzCertificate,readChzConnectionStatus,isChzAccessActive,type ChzConnectionStatus} from "../../integrations/chzOrderSession";
 import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../../integrations/cryptoproTest";
 import { printUnifiedChzLabels } from "./chzLabelPrint";
 import { useEffect, useRef, useState } from "react";
@@ -137,8 +138,9 @@ export default function ProductionOrderModal({
   const [certificate,setCertificate] = useState("");
   const signOrderLock = useRef(false);
   const pendingSubmission = ["submitting","submission_uncertain"].includes(String(chzOrder?.status||""));
-  const [suzPayloadString, setSuzPayloadString] = useState("");
-  const [suzSignature, setSuzSignature] = useState("");
+  const [connection,setConnection] = useState<ChzConnectionStatus|null>(null);
+  const [connectionError,setConnectionError] = useState("");
+  const [connectionLoading,setConnectionLoading] = useState(false);
   const [receivedSuzCodes, setReceivedSuzCodes] = useState<string[]>([]);
   const [receivedSuzBlockId, setReceivedSuzBlockId] = useState("");
   const [labelProductData, setLabelProductData] = useState<{
@@ -188,8 +190,15 @@ export default function ProductionOrderModal({
     }
   }
 
+  async function refreshConnection(){
+    setConnectionLoading(true);setConnectionError("");
+    try { const status=await readChzConnectionStatus();setConnection(status);return status; }
+    catch {setConnection(null);setConnectionError("Не удалось проверить подключение. Обновите статус.");return null;}
+    finally {setConnectionLoading(false);}
+  }
   useEffect(() => {
     void loadChzOrderStatus();
+    if(sourceOrder?.id)void refreshConnection();
   }, [sourceOrder?.id]);
 
   useEffect(() => {
@@ -285,16 +294,15 @@ export default function ProductionOrderModal({
     setChzLoading(true);setChzMessage("");setChzError("");
     let signingError="";
     try {
-      const now=Date.now();
-      let certs=certificates;
-      if(!certs.length) {
-        certs=(await getCryptoProCertificates()).filter(c=>c.hasPrivateKey && new Date(c.validFrom).getTime()<=now && new Date(c.validTo).getTime()>now);
-        setCertificates(certs);
-      }
-      if(!certs.length) throw new Error("Действующий сертификат УКЭП не найден.");
-      let selected=certs.find(c=>c.thumbprint===certificate);
-      if(!selected && certs.length===1) selected=certs[0];
-      if(!selected) {setChzMessage("Выберите сертификат для подписи заказа.");return;}
+      const status=await refreshConnection();
+      if(!status?.configured||!isChzAccessActive(status.suz))throw new Error("Сначала обновите подключение СУЗ в разделе «Честный ЗНАК».");
+      // Re-read the local certificate store at the moment of signing; the token may have been removed.
+      const certs=validSigningCertificates(await getCryptoProCertificates());
+      setCertificates(certs);
+      if(!certs.length)throw new Error("Подключите Рутокен: действующий сертификат УКЭП не найден.");
+      const selected=chooseSigningCertificate(certs,certificate,await rememberedSuzCertificate());
+      if(!selected){setCertificate("");setChzMessage("Выберите сертификат для подписи заказа.");return;}
+      setCertificate(selected.thumbprint);
       const {data:prepared,error:prepareError}=await supabase.functions.invoke("chestny-znak-auth",{body:{action:"prepare_suz_order_submission",productionOrderId:sourceOrder.id}});
       if(prepareError) throw new Error(await getInvokeErrorMessage(prepareError));
       if(prepared?.error) throw new Error(String(prepared.error));
@@ -308,66 +316,6 @@ export default function ProductionOrderModal({
       setChzMessage("Заказ кодов отправлен в СУЗ. Закрывать производство не требуется.");
     }catch(cause) {signingError=cause instanceof Error?cause.message:"Не удалось подписать заказ.";}
     finally {await loadChzOrderStatus();if(signingError)setChzError(signingError);setChzLoading(false);signOrderLock.current=false;}
-  }
-
-  async function prepareSuzSubmission() {
-    if (!sourceOrder?.id) return;
-
-    try {
-      setChzLoading(true);
-      setChzError("");
-      setChzMessage("");
-      setSuzSignature("");
-
-      const { data, error } = await supabase.functions.invoke("chestny-znak-auth", {
-        body: {
-          action: "prepare_suz_order_submission",
-          productionOrderId: sourceOrder.id,
-        },
-      });
-
-      if (error) throw new Error(await getInvokeErrorMessage(error));
-      if (data?.error) throw new Error(String(data.error));
-
-      setSuzPayloadString(String(data?.payloadString || ""));
-      setChzMessage("Тело заказа СУЗ подготовлено. Подпишите эту строку откреплённой CAdES-BES подписью и вставьте Base64.");
-    } catch (cause) {
-      setChzError(cause instanceof Error ? cause.message : "Не удалось подготовить заказ СУЗ.");
-    } finally {
-      setChzLoading(false);
-    }
-  }
-
-  async function submitSuzOrder() {
-    if (!sourceOrder?.id) return;
-
-    try {
-      setChzLoading(true);
-      setChzError("");
-      setChzMessage("");
-
-      const { data, error } = await supabase.functions.invoke("chestny-znak-auth", {
-        body: {
-          action: "submit_suz_order",
-          productionOrderId: sourceOrder.id,
-          payloadString: suzPayloadString,
-          signature: suzSignature.trim(),
-        },
-      });
-
-      if (error) throw new Error(await getInvokeErrorMessage(error));
-      if (data?.error) throw new Error(String(data.error));
-
-      setChzMessage(
-        `Заказ реально отправлен в СУЗ. orderId: ${String(data?.orderId || "—")}, статус: ${String(data?.orderStatus || data?.status || "submitted")}.`,
-      );
-      setSuzSignature("");
-      await loadChzOrderStatus();
-    } catch (cause) {
-      setChzError(cause instanceof Error ? cause.message : "Не удалось отправить заказ в СУЗ.");
-    } finally {
-      setChzLoading(false);
-    }
   }
 
   async function fetchSuzCodes() {
@@ -792,6 +740,14 @@ export default function ProductionOrderModal({
                 )}
               </div>
 
+              {sourceOrder?.id && <div style={{display:"grid",gap:6,padding:12,borderRadius:12,background:isChzAccessActive(connection?.suz)?"#ecfdf5":"#fff7ed",fontSize:13}}>
+                <b>{connectionLoading?"Проверяю подключение…":isChzAccessActive(connection?.suz)?"СУЗ подключён":"СУЗ не подключён или сессия истекла"}</b>
+                <div>ГИС МТ: {isChzAccessActive(connection?.gis)?"подключён":"не подключён"} · СУЗ: {isChzAccessActive(connection?.suz)?"подключён":"не подключён"}</div>
+                {connection?.suz.expiresAt&&<div>СУЗ действует до {new Date(connection.suz.expiresAt).toLocaleString("ru-RU")}</div>}
+                <div>{isChzAccessActive(connection?.suz)?"Подключённый Рутокен подпишет заказ через КриптоПро после вашего нажатия. Вставлять ключи и подписи вручную не нужно.":"Обновите подключение в разделе «Честный ЗНАК», затем вернитесь к заказу."}</div>
+                {connectionError&&<div role="alert">{connectionError}</div>}
+                <button type="button" onClick={()=>void refreshConnection()} disabled={connectionLoading} style={{...secondaryBlueButtonStyle(),justifySelf:"start"}}>Обновить подключение в карточке</button>
+              </div>}
               {chzLoading && !chzOrder ? (
                 <div style={emptySmallStyle}>Проверяю связанный заказ ЧЗ…</div>
               ) : chzOrder && chzItem ? (
@@ -810,59 +766,9 @@ export default function ProductionOrderModal({
                     <div style={{display:"grid",gap:8}}>
                       <div>К оплате: {Number(chzItem.requested_quantity||0)} кодов · {(Number(chzItem.requested_quantity||0)*0.61).toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</div>
                       {certificates.length>1 && <select aria-label="Сертификат УКЭП для заказа" value={certificate} onChange={e=>setCertificate(e.target.value)} disabled={chzLoading}><option value="">Выберите сертификат УКЭП</option>{certificates.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName.split(",")[0]} — до {new Date(c.validTo).toLocaleDateString("ru-RU")}</option>)}</select>}
-                      <button type="button" onClick={()=>void signAndSubmitOrder()} disabled={chzLoading || (certificates.length>1&&!certificate)} style={primaryBlueButtonStyle}>{chzLoading?"Подготавливаю…":`Подписать и заказать ${Number(chzItem.requested_quantity||0)} кодов`}</button>
+                      <button type="button" onClick={()=>void signAndSubmitOrder()} disabled={chzLoading || connectionLoading || !connection?.configured || !isChzAccessActive(connection?.suz) || (certificates.length>1&&!certificate)} style={primaryBlueButtonStyle}>{chzLoading?"Подготавливаю…":`Подписать и заказать ${Number(chzItem.requested_quantity||0)} кодов`}</button>
                     </div>
                   )}
-                  {!chzOrder.external_order_id && !pendingSubmission && !suzPayloadString && (
-                    <button
-                      type="button"
-                      onClick={() => void prepareSuzSubmission()}
-                      disabled={chzLoading}
-                      style={primaryBlueButtonStyle}
-                    >
-                      {chzLoading ? "Подготовка…" : "Резерв: ручная подпись"}
-                    </button>
-                  )}
-
-                  {!chzOrder.external_order_id && !pendingSubmission && suzPayloadString && (
-                    <div style={{ display: "grid", gap: 9 }}>
-                      <div style={{ color: "#475569", fontSize: 12, fontWeight: 800 }}>
-                        Строка JSON для подписи — подписать без изменений
-                      </div>
-                      <textarea
-                        readOnly
-                        value={suzPayloadString}
-                        rows={6}
-                        style={{ width: "100%", boxSizing: "border-box", border: "1px solid #cbd5e1", borderRadius: 10, padding: 10, fontFamily: "monospace", fontSize: 12, resize: "vertical" }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void navigator.clipboard.writeText(suzPayloadString)}
-                        style={secondaryBlueButtonStyle()}
-                      >
-                        Копировать JSON для подписи
-                      </button>
-                      <textarea
-                        value={suzSignature}
-                        onChange={(event) => setSuzSignature(event.target.value)}
-                        rows={5}
-                        placeholder="Вставьте откреплённую подпись Base64"
-                        style={{ width: "100%", boxSizing: "border-box", border: "1px solid #cbd5e1", borderRadius: 10, padding: 10, fontFamily: "monospace", fontSize: 12, resize: "vertical" }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void submitSuzOrder()}
-                        disabled={chzLoading || !suzSignature.trim()}
-                        style={{
-                          ...primaryBlueButtonStyle,
-                          opacity: chzLoading || !suzSignature.trim() ? 0.55 : 1,
-                        }}
-                      >
-                        {chzLoading ? "Отправка…" : `Отправить ${Number(chzItem.requested_quantity || 0)} кодов в СУЗ`}
-                      </button>
-                    </div>
-                  )}
-
                   {chzOrder.external_order_id && (
                     <div style={{ display: "grid", gap: 8 }}>
                       <button

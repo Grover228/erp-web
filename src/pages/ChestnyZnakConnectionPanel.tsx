@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {supabase} from "../supabase";
 import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
+import {rememberSuzCertificate,rememberedSuzCertificate,chooseSigningCertificate,validSigningCertificates} from "../integrations/chzOrderSession";
 import {checkChzSignature} from "../integrations/chzSignatureCheck";
 
 type Kind="gis"|"suz";
@@ -32,8 +33,8 @@ export default function ChestnyZnakConnectionPanel({onRenewed}:{onRenewed:()=>Pr
  useEffect(()=>{void reload()},[]);
  async function inspect(){
   if(busy)return;setBusy(true);setError("");setMessage("Проверяю КриптоПро…");
-  try{const list=(await getCryptoProCertificates()).filter(c=>c.hasPrivateKey&&Date.parse(c.validFrom)<=Date.now()&&Date.parse(c.validTo)>Date.now());
-   setCerts(list);setThumb(list.length===1?list[0].thumbprint:"");if(!list.length)throw new Error("Действующий сертификат УКЭП не найден.");setMessage("КриптоПро подключён. Выберите сертификат.");}
+  try{const list=validSigningCertificates(await getCryptoProCertificates());
+   setCerts(list);setThumb(chooseSigningCertificate(list,"",await rememberedSuzCertificate())?.thumbprint||"");if(!list.length)throw new Error("Действующий сертификат УКЭП не найден.");setMessage("КриптоПро подключён. Выберите сертификат.");}
   catch(e){setMessage("");setError(e instanceof Error?e.message:"КриптоПро недоступен.");}
   finally{setBusy(false);}
  }
@@ -48,6 +49,7 @@ export default function ChestnyZnakConnectionPanel({onRenewed}:{onRenewed:()=>Pr
    setMessage("Проверяю подключение в Честном знаке…");
    const r=await call({action:"signin",kind,uuid:ch.uuid,signature,...(inn.trim()?{inn:inn.trim()}:{})});
    if(r.connected!==true||r.kind!==kind)throw new Error("Подключение не подтверждено.");
+   if(kind==="suz")await rememberSuzCertificate(activeCert.thumbprint);
    if(kind==="gis"){setBalances(Array.isArray(r.balances)?r.balances:null);setCount(typeof r.catalogTotal==="number"?r.catalogTotal:null);}
    setMessage(kind==="gis"?"ГИС МТ подключён: баланс и каталог проверены.":"СУЗ подключён: существующее устройство и доступ проверены.");
    await reload();await onRenewed();
