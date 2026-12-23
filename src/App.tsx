@@ -1,3 +1,4 @@
+import {installScanFeedbackUnlock} from "./integrations/scanFeedback";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Production, { type ProductionTab } from "./Production";
 import QRScanner from "./QRScanner";
@@ -83,7 +84,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.23-227";
+const APP_BUILD = "2026.12.23-228";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -122,6 +123,7 @@ function isScreen(value: string | null): value is Screen {
 }
 
 function App() {
+  useEffect(() => installScanFeedbackUnlock(), []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [chzPrintOpen,setChzPrintOpen]=useState(false);
   const [chzTestOpen,setChzTestOpen]=useState(false);

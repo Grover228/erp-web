@@ -1,3 +1,4 @@
+import {unlockScanFeedback,playScanFeedback} from "./integrations/scanFeedback";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Html5Qrcode, Html5QrcodeScannerState } from "html5-qrcode";
 import { supabase } from "./supabase";
@@ -168,11 +169,15 @@ export default function QRScanner({
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const lastScannedRef = useRef("");
+  const lastRejectedBasketRef=useRef({text:"",time:0});
   const isStartingRef = useRef(false);
 
   const [isStarting, setIsStarting] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [soundUnavailable,setSoundUnavailable] = useState(false);
+  function feedback(kind:"success"|"error"){if(!playScanFeedback(kind))setSoundUnavailable(true);}
+  function scanError(message:string){setErrorMessage(message);feedback("error");}
   const [successMessage, setSuccessMessage] = useState("");
 
   const [basketStep, setBasketStep] = useState<"none"|"scan"|"ready">("none");
@@ -324,11 +329,12 @@ export default function QRScanner({
         order,
         operation,
       });
+      feedback(!operation || batch.status==="done" || batch.status==="cancelled" ? "error" : "success");
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Не удалось обработать QR-код";
 
-      setErrorMessage(message);
+      scanError(message);
     } finally {
       setLoadingBatch(false);
     }
@@ -344,21 +350,25 @@ export default function QRScanner({
     const containerCode = decodedText.trim().replace(/^ERP:CONTAINER:/i, "");
     if (basketStepRef.current === "scan") {
       if (!/^K-\d{3,}$/.test(containerCode)) {
-        setErrorMessage("Отсканируйте QR корзины K-001, K-002 или K-003.");
+        const now=Date.now(),last=lastRejectedBasketRef.current;
+        if(last.text!==decodedText||now-last.time>1800)scanError("Отсканируйте QR корзины K-001, K-002 или K-003.");
+        lastRejectedBasketRef.current={text:decodedText,time:now};
         await resumeScanner();
         return;
       }
+      lastRejectedBasketRef.current={text:"",time:0};
       setBasketCode(containerCode);
       changeBasketStep("ready");
       setErrorMessage("");
+      feedback("success");
       return;
     }
     if (/^K-\d{3,}$/.test(containerCode)) {
       const {data,error}=await supabase.from("production_containers").select("batch_id").eq("code",containerCode).maybeSingle();
-      if(error){setErrorMessage(error.message);return;}
-      if(!data?.batch_id){setErrorMessage("Корзина свободна. Сначала отсканируйте пачку.");return;}
+      if(error){scanError(error.message);return;}
+      if(!data?.batch_id){scanError("Корзина свободна. Сначала отсканируйте пачку.");return;}
       const {data:batch,error:batchError}=await supabase.from("production_batches").select("batch_number").eq("id",data.batch_id).single();
-      if(batchError){setErrorMessage(batchError.message);return;}
+      if(batchError){scanError(batchError.message);return;}
       await findBatchByQr(batch.batch_number);
       return;
     }
@@ -402,7 +412,7 @@ export default function QRScanner({
           ? error.message
           : "Не удалось запустить камеру";
 
-      setErrorMessage(`Ошибка камеры: ${message}`);
+      scanError(`Ошибка камеры: ${message}`);
       setIsScanning(false);
     } finally {
       isStartingRef.current = false;
@@ -435,7 +445,7 @@ export default function QRScanner({
     }
     if ((operation?.operation_name === "Заготовка" || operation?.operation_name === "Стачивание") && basketStep !== "ready") return;
     if (!operation) {
-      setErrorMessage(
+      scanError(
         "Не найдена операция для этой пачки. Проверь current_operation_order в production_batches."
       );
       return;
@@ -447,12 +457,12 @@ export default function QRScanner({
     }
 
     if (batch.status === "done") {
-      setErrorMessage("Эта пачка уже завершена на текущей операции.");
+      scanError("Эта пачка уже завершена на текущей операции.");
       return;
     }
 
     if (batch.status === "cancelled") {
-      setErrorMessage("Эта пачка отменена. Продолжить работу нельзя.");
+      scanError("Эта пачка отменена. Продолжить работу нельзя.");
       return;
     }
 
@@ -461,12 +471,12 @@ export default function QRScanner({
     const leftQuantity = Math.max(0, totalQuantity - completedQuantity);
 
     if (leftQuantity <= 0) {
-      setErrorMessage("В этой пачке не осталось изделий для выполнения.");
+      scanError("В этой пачке не осталось изделий для выполнения.");
       return;
     }
 
     if (!canResumeBatch(batch.status)) {
-      setErrorMessage(
+      scanError(
         `Пачку со статусом "${getStatusLabel(batch.status)}" нельзя взять в работу.`
       );
       return;
@@ -543,7 +553,7 @@ export default function QRScanner({
             ? String(error.message)
             : String(error || "Не удалось взять пачку в работу");
 
-      setErrorMessage(message);
+      scanError(message);
     } finally {
       setActionLoading(false);
     }
@@ -631,6 +641,7 @@ export default function QRScanner({
           }}
         />
 
+        {soundUnavailable && <button type="button" style={{marginTop:6,padding:8,borderRadius:8,border:"1px solid #cbd5e1",background:"#fff"}} onClick={()=>void unlockScanFeedback().then(ok=>{setSoundUnavailable(!ok);if(ok)feedback("success");})}>Включить звук сканера</button>}
         {!isScanning && (
           <div role="status" style={{ marginTop: 8, color: "#475569", fontSize: 14 }}>
             {isStarting ? "Запускаю камеру…" : "Камера остановлена."}

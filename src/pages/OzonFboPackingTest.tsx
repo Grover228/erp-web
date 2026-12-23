@@ -1,3 +1,4 @@
+import {unlockScanFeedback,playScanFeedback} from "../integrations/scanFeedback";
 import {invokeChzFbo,type QrSelection} from "./OzonFboChzPilot";
 import {useCallback,useEffect,useId,useRef,useState} from "react";
 import {Html5Qrcode} from "html5-qrcode";
@@ -38,36 +39,14 @@ export default function OzonFboPackingTest({initialPlanId="",onBack,mobile=false
    setSavedId(result.document.id);setNotice("Заявка сохранена. Откройте Ozon → Склад → Поставки FBO на ноутбуке.");
   }catch(e){setError(e instanceof Error?e.message:"Не удалось сохранить заявку.");}finally{setSaving(false);}
  }
- const audioRef=useRef<AudioContext|null>(null);
  const [soundStatus,setSoundStatus]=useState<"idle"|"ready"|"unavailable">("idle");
- // Mobile browsers require audio to be unlocked directly by a user gesture.
- const unlockSound=useCallback(()=>{
-  try {
-   const AudioCtor=window.AudioContext||(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
-   if(!AudioCtor){setSoundStatus("unavailable");return;}
-   const ctx=audioRef.current??new AudioCtor();audioRef.current=ctx;
-   if(ctx.state==="running"){setSoundStatus("ready");return;}
-   void ctx.resume().then(()=>{if(audioRef.current===ctx&&alive.current)setSoundStatus(ctx.state==="running"?"ready":"unavailable");}).catch(()=>{if(audioRef.current===ctx&&alive.current)setSoundStatus("unavailable");});
-  }catch{setSoundStatus("unavailable");}
- },[]);
- const beep=useCallback(()=>{
-  try{
-   const ctx=audioRef.current;
-   if(!ctx||ctx.state!=="running"){setSoundStatus("unavailable");return;}
-   const osc=ctx.createOscillator(),gain=ctx.createGain(),now=ctx.currentTime;
-   osc.type="sine";osc.frequency.setValueAtTime(1150,now);
-   gain.gain.setValueAtTime(0.001,now);gain.gain.exponentialRampToValueAtTime(0.22,now+0.012);gain.gain.exponentialRampToValueAtTime(0.001,now+0.15);
-   osc.connect(gain);gain.connect(ctx.destination);
-   osc.onended=()=>{osc.disconnect();gain.disconnect();};
-   osc.start(now);osc.stop(now+0.16);
-  }catch{setSoundStatus("unavailable");}
- },[]);
- useEffect(()=>()=>{const ctx=audioRef.current;audioRef.current=null;if(ctx&&ctx.state!=="closed")void ctx.close().catch(()=>{});},[]);
+ const unlockSound=useCallback(()=>{void unlockScanFeedback().then(ok=>{if(alive.current)setSoundStatus(ok?"ready":"unavailable");});},[]);
+ const feedback=useCallback((kind:"success"|"error")=>{if(!playScanFeedback(kind)&&alive.current)setSoundStatus("unavailable");},[]);
  useEffect(()=>{alive.current=true;let active=true;void supabase.auth.getUser().then(({data,error})=>{if(!active)return;if(error||!data.user){setError("Требуется вход в ERP");return;}baseStorageKey.current="erp:fbo-packing:v2:"+data.user.id;storageKey.current=baseStorageKey.current+(initialPlanId?":plan:"+initialPlanId:"");let next={...emptyPacking(),route:"warehouse" as Route};try{localStorage.removeItem("erp:fbo-packing-test:v1:"+data.user.id);const saved=localStorage.getItem(storageKey.current);if(saved)next=restorePacking(saved);}catch{setError("Локальное сохранение недоступно");}draftRef.current=next;setDraft(next);setReady(true);});return()=>{active=false;alive.current=false;};},[]);
  const commit=useCallback((next:Packing)=>{draftRef.current=next;setDraft(next);setPreview(false);setSavedId("");setAcceptDifference(false);try{localStorage.setItem(storageKey.current,JSON.stringify(next));}catch{setError("Не удалось сохранить черновик на телефоне");}},[]);
  const scan=useCallback(async(raw:string)=>{
   if(lock.current||!storageKey.current)return;
-  if(raw===last.current.text&&Date.now()-last.current.time<1800)return;
+  if(raw===last.current.text&&Date.now()-last.current.time<1800){last.current.time=Date.now();return;}
   last.current={text:raw,time:Date.now()};lock.current=true;setBusy(true);setError("");setNotice("");
   try{
    const code=parseBatchCode(raw);
@@ -76,7 +55,7 @@ export default function OzonFboPackingTest({initialPlanId="",onBack,mobile=false
     const r=await invokeChzFbo({action:"inspect_pack",number:code});
     if(!r?.pack?.id)throw Error("ERP не подтвердила готовность пачки");
     if(!alive.current)return;
-    commit(addPack(draftRef.current,r.pack));setNotice(r.pack.number+" · "+r.pack.quantity+" шт. добавлено");setManual("");beep();try{navigator.vibrate?.(90)}catch{};return;
+    commit(addPack(draftRef.current,r.pack));setNotice(r.pack.number+" · "+r.pack.quantity+" шт. добавлено");setManual("");feedback("success");return;
    }
    const b=await supabase.from("production_batches").select("id,batch_number,production_order_id,status,current_operation_order,quantity,completed_quantity").eq("batch_number",code).single();
    if(b.error)throw Error("Пачка не найдена или недоступна: "+code);
@@ -86,9 +65,9 @@ export default function OzonFboPackingTest({initialPlanId="",onBack,mobile=false
    const pack=verifiedBatch(b.data,order,ops.data||[]);
    if(!alive.current)return;
    commit(addPack(draftRef.current,pack));setNotice(pack.number+" · "+pack.quantity+" шт. добавлено");setManual("");
-   beep();try{navigator.vibrate?.(90);}catch{}
-  }catch(e){if(alive.current)setError(e instanceof Error?e.message:"Ошибка сканирования");}finally{lock.current=false;if(alive.current)setBusy(false);}
- },[commit,beep,mobile]);
+   feedback("success");
+  }catch(e){if(alive.current){setError(e instanceof Error?e.message:"Ошибка сканирования");feedback("error");}}finally{lock.current=false;if(alive.current)setBusy(false);}
+ },[commit,feedback,mobile]);
  const summary=summarizePacking(draft),planned=plan?.summary.plan?.boxes;
  const variance=planVariance(planned,draft.boxes,draft.current);
  const differs=!!planned&&draft.boxes.length>0&&(draft.boxes.length!==planned.length||draft.boxes.some((b,i)=>!planned[i]||b.packs.length!==planned[i].packs||b.packs.some(p=>p.article!==planned[i].article)||(planned[i].quantity!==undefined&&b.packs.reduce((n,p)=>n+p.quantity,0)!==planned[i].quantity)));
@@ -103,7 +82,7 @@ export default function OzonFboPackingTest({initialPlanId="",onBack,mobile=false
   <section style={panel}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}><b>Коробка № {draft.boxes.length+1}</b><b style={{fontSize:23,color:"#15803d"}}>{currentQty} шт.</b></div><div style={{fontWeight:750}}>Пачек в коробке: {draft.current.length}</div>{plan?.summary.plan?.boxes[draft.boxes.length]&&<small>По плану: {plan.summary.plan.boxes[draft.boxes.length].name} · {plan.summary.plan.boxes[draft.boxes.length].quantity??"—"} шт. · {plan.summary.plan.boxes[draft.boxes.length].packs} пачки</small>}<small style={{color:"#64748b"}}>Сканируй пачки, затем закрой коробку.</small>
    <button type="button" disabled={!ready||busy||draft.boxes.length>=30||!!planId&&!plan} onClick={()=>{if(!camera)unlockSound();setCamera(x=>!x);}} style={primary}>{camera?"Выключить камеру":"Включить камеру"}</button>
    {soundStatus==="unavailable"&&<div style={{fontSize:13,color:"#92400e"}}>Звук недоступен. Проверьте громкость мультимедиа. <button type="button" style={btn} onClick={unlockSound}>Включить звук</button></div>}
-   {camera&&<Camera onScan={s=>void scan(s)} onError={s=>{setError(s);setCamera(false)}}/>}
+   {camera&&<Camera onScan={s=>void scan(s)} onError={s=>{setError(s);setCamera(false);feedback("error")}}/>}
    <form onSubmit={e=>{e.preventDefault();unlockSound();void scan(manual)}} style={{display:"flex",gap:8,flexWrap:"wrap"}}><input aria-label="Номер пачки" placeholder="PK-… или содержимое QR" value={manual} onChange={e=>setManual(e.target.value)} style={{...btn,flex:"1 1 150px",minWidth:0}}/><button disabled={!ready||busy||!manual.trim()||!!planId&&!plan} style={btn}>Добавить</button></form>
    <div aria-live="polite">{busy?"Проверяю пачку…":notice&&<span style={{color:"#15803d"}}>{notice}</span>}{error&&<div style={{color:"#b91c1c"}}>{error}</div>}</div>
    {draft.current.map(p=><div key={p.id} style={{display:"flex",alignItems:"center",gap:8,borderTop:"1px solid #e2e8f0",paddingTop:8}}><div style={{flex:1}}><b>{p.name}</b><div style={{fontSize:12}}>{p.number} · {p.article}</div></div><b>{p.quantity} шт.</b><button aria-label={"Убрать "+p.number} type="button" disabled={busy} style={btn} onClick={()=>commit({...draftRef.current,current:draftRef.current.current.filter(x=>x.id!==p.id)})}>×</button></div>)}
