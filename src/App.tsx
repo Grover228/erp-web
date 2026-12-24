@@ -125,6 +125,7 @@ function isScreen(value: string | null): value is Screen {
 
 function App() {
   useEffect(() => installScanFeedbackUnlock(), []);
+  const [dashboardStartCutting,setDashboardStartCutting]=useState(false);
   const [dashboardFinishTarget,setDashboardFinishTarget]=useState<ActiveOperationTarget|null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [chzPrintOpen,setChzPrintOpen]=useState(false);
@@ -898,6 +899,8 @@ function App() {
         <EmployeeMobilePage
           onOpenScanner={() => setCurrentScreen("scanner")}
           dashboardFinishTarget={dashboardFinishTarget}
+          dashboardStartCutting={dashboardStartCutting}
+          onDashboardStartConsumed={()=>setDashboardStartCutting(false)}
           onDashboardFinishConsumed={()=>setDashboardFinishTarget(null)}
         />
       );
@@ -918,6 +921,8 @@ function App() {
         <DashboardPage
           showBatchLabels={false}
           dashboardUserId={session?.user?.id??null}
+          onOpenDashboardScanner={canUseScanner?()=>setCurrentScreen("scanner"):undefined}
+          onStartDashboardCutting={()=>{setDashboardStartCutting(true);setCurrentScreen("employee-home");}}
           onOpenShift={(target)=>{setDashboardFinishTarget(target??null);setCurrentScreen("employee-home");}}
           onOpenFbs={canViewOzon ? () => {
             setOzonFbsRequest(previous => previous + 1);

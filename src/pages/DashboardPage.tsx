@@ -25,6 +25,8 @@ type DashboardPageProps = {
   onOpenFbs?: () => void;
   onOpenShift?: (target?:ActiveOperationTarget)=>void;
   dashboardUserId?:string|null;
+  onOpenDashboardScanner?:()=>void;
+  onStartDashboardCutting?:()=>void;
   showBatchLabels?: boolean;
   alerts?: string[];
   alertsOpen?: boolean;
@@ -339,6 +341,8 @@ export default function DashboardPage({
   onOpenFbs,
   onOpenShift,
   dashboardUserId,
+  onOpenDashboardScanner,
+  onStartDashboardCutting,
   showBatchLabels = false,
   alerts = [],
   alertsOpen: externalAlertsOpen,
@@ -1032,7 +1036,7 @@ export default function DashboardPage({
       {!isPayroll && <div className="production-dashboard">
         <DashboardReorder userId={dashboardUserId??null} blocks={[
           ...(onOpenFbs?[{id:"fbs",label:"Ozon ФБС",content:<DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}]:[]),
-          ...(onOpenShift?[{id:"active",label:"Моя операция",content:<DashboardActiveOperation openShift={onOpenShift} />}]:[]),
+          ...(onOpenShift?[{id:"active",label:"Моя операция",content:<DashboardActiveOperation openShift={onOpenShift} openScanner={onOpenDashboardScanner??(()=>onOpenShift())} startCutting={onStartDashboardCutting??(()=>onOpenShift())} />}]:[]),
           ...(showBatchLabels?[{id:"labels",label:"Пачки",content:<DashboardBatchLabels />}]:[]),
           {id:"overview",label:"Производство",content:<Panel title="Дашборд производства" action={
           <button type="button" onClick={() => void loadDashboardData()} disabled={loading} style={secondaryButtonStyle}>

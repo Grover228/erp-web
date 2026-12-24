@@ -144,6 +144,8 @@ export default function CuttingQuickStart({
   onRefreshShift,
   onOpenScanner,
   dashboardFinishTarget,
+  dashboardStartCutting,
+  onDashboardStartConsumed,
   onDashboardFinishConsumed,
 }: {
   userId: string | null;
@@ -153,8 +155,11 @@ export default function CuttingQuickStart({
   onRefreshShift: () => Promise<unknown>;
   onOpenScanner: () => void;
   dashboardFinishTarget?:ActiveOperationTarget|null;
+  dashboardStartCutting?:boolean;
+  onDashboardStartConsumed?:()=>void;
   onDashboardFinishConsumed?:()=>void;
 }) {
+  const jobSection=useRef<HTMLElement|null>(null);
   const [orders, setOrders] = useState<QuickOrder[]>([]);
   const [operations, setOperations] = useState<QuickOperation[]>([]);
   const [filter, setFilter] = useState<Filter>("Все");
@@ -312,6 +317,12 @@ export default function CuttingQuickStart({
   const someOperationRunning = operations.some((operation) =>
     operation.status === "in_progress" && operation.assigned_user_id === userId
   );
+  useEffect(()=>{
+    if(!dashboardStartCutting||loading)return;
+    if(!hasActiveBatch&&!someOperationRunning){setFilter("Раскрой");setExpandedId(null);requestAnimationFrame(()=>jobSection.current?.scrollIntoView({block:"start"}));}
+    else setError("Сначала закончи текущую операцию.");
+    onDashboardStartConsumed?.();
+  },[dashboardStartCutting,loading,hasActiveBatch,someOperationRunning]);
   const visible = jobs.filter((job) =>
     filter === "Все" || job.operation.operation_name.toLowerCase().includes(filter.toLowerCase())
   );
@@ -663,7 +674,7 @@ export default function CuttingQuickStart({
     : (running && visible.some((job) => job.operation.id === running.operation.id)
       ? running.operation.id : visible[0]?.operation.id);
   return (
-    <section style={{ ...card, marginTop: 10, padding: 12 }}>
+    <section ref={jobSection} style={{ ...card, marginTop: 10, padding: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <div style={{ fontSize: 19, fontWeight: 900, color: "#0f172a" }}>Доступные задания</div>
         <button type="button" style={{ ...secondary, padding: "8px 10px" }}

@@ -1,3 +1,4 @@
+import {readCurrent} from "./pages/activeOperationRead";
 import {unlockScanFeedback,playScanFeedback,requestScanVibrationDetailed,describeScanVibration} from "./integrations/scanFeedback";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Html5Qrcode, Html5QrcodeScannerState } from "html5-qrcode";
@@ -503,6 +504,9 @@ export default function QRScanner({
       } = await supabase.auth.getUser();
 
       if (userError) throw userError;
+      if(!user)throw Error("Войди в приложение.");
+      const current=await readCurrent();
+      if(!current.shiftOpen||current.paused||current.active)throw Error("Сначала проверь смену и заверши текущую операцию.");
 
       if (operation.operation_name === "Заготовка" || operation.operation_name === "Стачивание") {
         const method = operation.operation_name === "Заготовка" ? "assign_production_container" : "reserve_stitching_container";

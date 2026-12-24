@@ -52,10 +52,14 @@ type ProductionOrder = {
 export default function EmployeeMobilePage({
   onOpenScanner,
   dashboardFinishTarget,
+  dashboardStartCutting,
+  onDashboardStartConsumed,
   onDashboardFinishConsumed,
 }: {
   onOpenScanner: () => void;
   dashboardFinishTarget?: ActiveOperationTarget|null;
+  dashboardStartCutting?:boolean;
+  onDashboardStartConsumed?:()=>void;
   onDashboardFinishConsumed?:()=>void;
 }) {
   const [userId, setUserId] = useState<string | null>(null);
@@ -1152,6 +1156,8 @@ export default function EmployeeMobilePage({
         onRefreshShift={async () => { if (userId) await loadCurrentShift(userId); }}
         onOpenScanner={handleOpenScanner}
         dashboardFinishTarget={dashboardFinishTarget?.kind==="cutting"?dashboardFinishTarget:null}
+        dashboardStartCutting={dashboardStartCutting}
+        onDashboardStartConsumed={onDashboardStartConsumed}
         onDashboardFinishConsumed={onDashboardFinishConsumed}
       />
 
