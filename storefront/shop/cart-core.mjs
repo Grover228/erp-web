@@ -1,6 +1,7 @@
-export const products=[{id:'hat-58',name:'Чёрная шапка бини, 58',price:239,image:'/storefront-assets/beanie-catalog.webp'},{id:'wipes-3',name:'Салфетки 20 × 20, 3 шт.',price:229,image:'/storefront-assets/gauze-catalog.webp'},{id:'wipes-5',name:'Салфетки 20 × 20, 5 шт.',price:359,image:'/storefront-assets/gauze-catalog.webp'},{id:'shorts',name:'Мужские шорты',price:419,image:'/storefront-assets/shorts-catalog.webp'},{id:'dress',name:'Детское платье',price:299,image:'/storefront-assets/dress-catalog.webp'}];
+export const products=[{id:'hat-58',name:'Чёрная шапка бини, 58',price:186,image:'/storefront-assets/beanie-catalog.webp'},{id:'wipes-3',name:'Салфетки 20 × 20, 3 шт.',price:139,image:'/storefront-assets/gauze-catalog.webp'},{id:'wipes-5',name:'Салфетки 20 × 20, 5 шт.',price:226,image:'/storefront-assets/gauze-catalog.webp'},{id:'shorts',name:'Мужские шорты, 48',price:434,image:'/storefront-assets/shorts-catalog.webp'},{id:'dress',name:'Детское платье',price:null,image:'/storefront-assets/dress-catalog.webp'}];
 export const MAX=20;
 export function normalize(raw){const clean={};for(const p of products){const n=Number(raw?.[p.id]);if(Number.isInteger(n)&&n>0)clean[p.id]=Math.min(MAX,n)}return clean}
-export function total(raw){const cart=normalize(raw);return products.reduce((sum,p)=>sum+p.price*(cart[p.id]||0),0)}
+export function total(raw){const cart=normalize(raw);return products.reduce((sum,p)=>sum+(p.price??0)*(cart[p.id]||0),0)}
+export function hasUnpriced(raw){const cart=normalize(raw);return products.some(p=>p.price==null&&!!cart[p.id])}
 export function mergeGuest(remote,guest){const a=normalize(remote),b=normalize(guest);for(const [id,n] of Object.entries(b))a[id]=Math.max(a[id]||0,n);return a}
-export function change(raw,id,delta){const a=normalize(raw);if(!products.some(p=>p.id===id))return a;const n=Math.max(0,Math.min(MAX,(a[id]||0)+delta));if(n)a[id]=n;else delete a[id];return a}
+export function change(raw,id,delta){const a=normalize(raw);const p=products.find(p=>p.id===id);if(!p||(p.price==null&&delta>0))return a;const n=Math.max(0,Math.min(MAX,(a[id]||0)+delta));if(n)a[id]=n;else delete a[id];return a}
