@@ -1,6 +1,11 @@
 import {installScanFeedbackUnlock} from "./integrations/scanFeedback";
 import {dismissStartupSplash,startupReady,withDeadline} from "./pwaStartup";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useErpTheme } from "./theme/erpTheme";
+import ErpThemeSelector from "./theme/ErpThemeSelector";
+import "./theme/erp-dark.css";
+import "./theme/legacy-dark.generated.css";
+import "./theme/mobile-header.css";
 import Production, { type ProductionTab } from "./Production";
 import QRScanner from "./QRScanner";
 import AuthPage from "./AuthPage";
@@ -86,7 +91,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.24-248";
+const APP_BUILD = "2026.12.24-249";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -125,6 +130,7 @@ function isScreen(value: string | null): value is Screen {
 }
 
 function App() {
+  const { preference, chooseTheme } = useErpTheme();
   useEffect(() => installScanFeedbackUnlock(), []);
   const [dashboardStartCutting,setDashboardStartCutting]=useState(false);
   const [dashboardFinishTarget,setDashboardFinishTarget]=useState<ActiveOperationTarget|null>(null);
@@ -1335,6 +1341,8 @@ function App() {
                 );
               })}
             </div>
+            <ErpThemeSelector preference={preference} onChoose={chooseTheme} />
+            <div className="erp-menu-build">Сборка {APP_BUILD}</div>
           </aside>
         </div>
       )}
@@ -1359,7 +1367,7 @@ function App() {
           }}
         >
           {hasFullLayout && (
-            <div
+            <div className="erp-topbar"
               style={{
                 background: "#ffffff",
                 borderRadius: 22,
@@ -1373,7 +1381,7 @@ function App() {
                 flexWrap: currentScreen === "scanner" ? "nowrap" : "wrap",
               }}
             >
-              <div
+              <div className="erp-topbar-main"
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -1383,7 +1391,7 @@ function App() {
                 }}
               >
                 <button
-                  aria-label="Открыть меню"
+                  className="erp-topbar-icon" aria-label="Открыть меню"
                   onClick={() => setMenuOpen(true)}
                   style={{
                     width: 48,
@@ -1432,8 +1440,8 @@ function App() {
                 </button>
 
                 {canGoBack && (
-                  <button
-                    onClick={handleGoBack}
+                  <button className="erp-topbar-icon"
+                    aria-label="Назад" onClick={handleGoBack}
                     style={{
                       width: 48,
                       height: 48,
@@ -1456,8 +1464,8 @@ function App() {
                   </button>
                 )}
 
-                <div style={{ minWidth: 0 }}>
-                  <div
+                <div className="erp-topbar-title-wrap" style={{ minWidth: 0 }}>
+                  <div className="erp-topbar-title" title={pageTitle}
                     style={{
                       fontSize: currentScreen === "scanner" ? 18 : 28,
                       fontWeight: 700,
@@ -1470,7 +1478,7 @@ function App() {
                   </div>
 
                   {currentScreen !== "scanner" && (
-                    <div
+                    <div className="erp-topbar-subtitle"
                       style={{
                         display: "flex",
                         alignItems: "center",
@@ -1506,7 +1514,7 @@ function App() {
               </div>
 
               <div
-                ref={userMenuRef}
+                ref={userMenuRef} className="erp-topbar-user"
                 style={{
                   position: "relative",
                   display: "flex",
@@ -1515,8 +1523,8 @@ function App() {
                   marginLeft: "auto",
                 }}
               >
-                <button
-                  title={userEmail}
+                <button className="erp-topbar-profile"
+                  aria-label="Профиль пользователя" title={userEmail}
                   onClick={() => setUserMenuOpen((prev) => !prev)}
                   style={{
                     width: 48,
@@ -1537,7 +1545,7 @@ function App() {
                 </button>
 
                 {userMenuOpen && (
-                  <div
+                  <div className="erp-topbar-user-menu"
                     style={{
                       position: "absolute",
                       top: 58,
@@ -1622,7 +1630,7 @@ function App() {
           )}
 
           {!hasFullLayout && currentEmployee && (
-            <div
+            <div className="erp-topbar erp-topbar--employee"
               style={{
                 background: "#ffffff",
                 borderRadius: 18,
@@ -1637,7 +1645,7 @@ function App() {
               }}
             >
               <button
-                aria-label="Открыть меню"
+                className="erp-topbar-icon" aria-label="Открыть меню"
                 onClick={() => setMenuOpen(true)}
                 style={{
                   width: 42,
@@ -1660,8 +1668,8 @@ function App() {
                 <span style={{ width: 18, height: 2, background: "#0f172a", borderRadius: 2 }} />
               </button>
 
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div
+              <div className="erp-topbar-title-wrap" style={{ minWidth: 0, flex: 1 }}>
+                <div className="erp-topbar-title" title={pageTitle}
                   style={{
                     fontSize: 20,
                     fontWeight: 900,
@@ -1675,7 +1683,7 @@ function App() {
                   {pageTitle}
                 </div>
                 {currentScreen !== "scanner" && (
-                  <div
+                  <div className="erp-topbar-subtitle"
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -1706,8 +1714,8 @@ function App() {
                 )}
               </div>
 
-              <button
-                title={userEmail}
+              <button className="erp-topbar-profile"
+                aria-label="Профиль пользователя" title={userEmail}
                 onClick={() => setUserMenuOpen((prev) => !prev)}
                 style={{
                   width: 42,
@@ -1726,7 +1734,7 @@ function App() {
               </button>
 
               {userMenuOpen && (
-                <div
+                <div className="erp-topbar-user-menu"
                   style={{
                     position: "fixed",
                     top: 66,

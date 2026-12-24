@@ -930,7 +930,7 @@ export default function SupplierOrderModal({
 
     return (
       <span style={colorChipStyle}>
-        <span
+        <span data-erp-color-swatch=""
           style={{
             ...colorDotStyle,
             background: color.hex || "#e2e8f0",
@@ -1824,7 +1824,7 @@ export default function SupplierOrderModal({
                   {selectedName ? (
                     <>
                       {selectedColor?.hex && (
-                        <span
+                        <span data-erp-color-swatch=""
                           style={{
                             width: 14,
                             height: 14,
@@ -2663,7 +2663,7 @@ export default function SupplierOrderModal({
                           {isMaterial && (
                             color ? (
                               <span style={productParamStyle}>
-                                <span
+                                <span data-erp-color-swatch=""
                                   style={{
                                     ...colorDotStyle,
                                     background: color.hex || "#e2e8f0",

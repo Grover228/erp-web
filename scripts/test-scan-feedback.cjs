@@ -23,14 +23,15 @@ assert.equal(e.playScanFeedback('error'),true);assert.equal(oscillators.length,0
 e.installScanFeedbackUnlock()();assert.deepEqual(events,['pointerup','keydown','-pointerup','-keydown']);
 const f=fs.readFileSync('src/pages/OzonFboPackingTest.tsx','utf8'),q=fs.readFileSync('src/QRScanner.tsx','utf8');
 assert.equal((f.match(/feedback\("success"\)/g)||[]).length,2);assert.ok(f.includes('feedback("error")'));assert.ok(q.includes('changeBasketStep("ready")'));assert.ok(q.includes('feedback("success")'));assert.ok(q.includes('scanError(message)'));
-assert.ok(q.includes('requestScanVibrationDetailed("success")'));assert.ok(q.includes('Проверить вибрацию'));
+assert.ok(q.includes('playScanFeedback(kind)'));assert.ok(!q.includes('Проверить вибрацию'));assert.ok(!q.includes('vibrationDiagnostics'));
 assert.ok(q.includes('navigator.userActivation?.hasBeenActive===false'));assert.ok(q.includes('if (!needsCameraActivation) startScanner()'));assert.ok(q.includes('void unlockScanFeedback();void startScanner()'));
 assert.ok(q.includes('scannerRef.current.pause(false)'));
 assert.ok(q.includes('if (processingScanRef.current || lastScannedRef.current === decodedText) return;'));
 assert.ok(q.includes('finally {processingScanRef.current=false;}'));
-assert.ok(q.includes('setScanVibrationResult(describeScanVibration(result))'));
-assert.ok(f.includes('setScanVibrationResult(describeScanVibration(result))'));
-assert.ok(f.includes('requestScanVibrationDetailed("success")'));
+assert.ok(!q.includes('setScanVibrationResult'));
+assert.ok(!f.includes('setScanVibrationResult'));
+assert.ok(f.includes('playScanFeedback(kind)'));
+assert.ok(!f.includes('Проверка вибрации'));
 const calls=[];assert.equal(e.playScanFeedback('success',r=>calls.push(r)),true);assert.equal(calls[0].reason,'accepted');assert.equal(calls[0].requested,true);assert.equal(calls[0].active,true);assert.equal(calls[0].visible,true);assert.match(e.describeScanVibration(calls[0]),/моторчика браузер не подтверждает/);
 navigatorMock.vibrate=()=>false;assert.equal(e.requestScanVibrationDetailed('error').reason,'denied');assert.equal(e.playScanFeedback('success',r=>calls.push(r)),true);assert.equal(calls.at(-1).requested,false); // sound survives haptic rejection
 navigatorMock.userActivation.hasBeenActive=false;assert.equal(e.requestScanVibrationDetailed('success').reason,'inactive');

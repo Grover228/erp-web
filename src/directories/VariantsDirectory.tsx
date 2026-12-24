@@ -376,7 +376,7 @@ async function loadSizes() {
                 style={styles.itemCard}
                 onClick={() => setColorModal(item)}
               >
-                <span
+                <span data-erp-color-swatch=""
                   style={{
                     ...styles.colorPreview,
                     background: item.hex || "#000000",

@@ -1,4 +1,4 @@
-import {unlockScanFeedback,playScanFeedback,requestScanVibrationDetailed,describeScanVibration} from "../integrations/scanFeedback";
+import {unlockScanFeedback,playScanFeedback} from "../integrations/scanFeedback";
 import {invokeChzFbo,type QrSelection} from "./OzonFboChzPilot";
 import {useCallback,useEffect,useId,useRef,useState} from "react";
 import {Html5Qrcode} from "html5-qrcode";
@@ -40,10 +40,8 @@ export default function OzonFboPackingTest({initialPlanId="",onBack,mobile=false
   }catch(e){setError(e instanceof Error?e.message:"Не удалось сохранить заявку.");}finally{setSaving(false);}
  }
  const [soundStatus,setSoundStatus]=useState<"idle"|"ready"|"unavailable">("idle");
- const [scanVibrationResult,setScanVibrationResult]=useState("");
- const [testVibrationResult,setTestVibrationResult]=useState("");
  const unlockSound=useCallback(()=>{void unlockScanFeedback().then(ok=>{if(alive.current)setSoundStatus(ok?"ready":"unavailable");});},[]);
- const feedback=useCallback((kind:"success"|"error")=>{if(!playScanFeedback(kind,result=>{if(alive.current)setScanVibrationResult(describeScanVibration(result));})&&alive.current)setSoundStatus("unavailable");},[]);
+ const feedback=useCallback((kind:"success"|"error")=>{if(!playScanFeedback(kind)&&alive.current)setSoundStatus("unavailable");},[]);
  useEffect(()=>{alive.current=true;let active=true;void supabase.auth.getUser().then(({data,error})=>{if(!active)return;if(error||!data.user){setError("Требуется вход в ERP");return;}baseStorageKey.current="erp:fbo-packing:v2:"+data.user.id;storageKey.current=baseStorageKey.current+(initialPlanId?":plan:"+initialPlanId:"");let next={...emptyPacking(),route:"warehouse" as Route};try{localStorage.removeItem("erp:fbo-packing-test:v1:"+data.user.id);const saved=localStorage.getItem(storageKey.current);if(saved)next=restorePacking(saved);}catch{setError("Локальное сохранение недоступно");}draftRef.current=next;setDraft(next);setReady(true);});return()=>{active=false;alive.current=false;};},[]);
  const commit=useCallback((next:Packing)=>{draftRef.current=next;setDraft(next);setPreview(false);setSavedId("");setAcceptDifference(false);try{localStorage.setItem(storageKey.current,JSON.stringify(next));}catch{setError("Не удалось сохранить черновик на телефоне");}},[]);
  const scan=useCallback(async(raw:string)=>{
@@ -84,8 +82,6 @@ export default function OzonFboPackingTest({initialPlanId="",onBack,mobile=false
   <section style={panel}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}><b>Коробка № {draft.boxes.length+1}</b><b style={{fontSize:23,color:"#15803d"}}>{currentQty} шт.</b></div><div style={{fontWeight:750}}>Пачек в коробке: {draft.current.length}</div>{plan?.summary.plan?.boxes[draft.boxes.length]&&<small>По плану: {plan.summary.plan.boxes[draft.boxes.length].name} · {plan.summary.plan.boxes[draft.boxes.length].quantity??"—"} шт. · {plan.summary.plan.boxes[draft.boxes.length].packs} пачки</small>}<small style={{color:"#64748b"}}>Сканируй пачки, затем закрой коробку.</small>
    <button type="button" disabled={!ready||busy||draft.boxes.length>=30||!!planId&&!plan} onClick={()=>{if(!camera)unlockSound();setCamera(x=>!x);}} style={primary}>{camera?"Выключить камеру":"Включить камеру"}</button>
    {soundStatus==="unavailable"&&<div style={{fontSize:13,color:"#92400e"}}>Звук недоступен. Проверьте громкость мультимедиа. <button type="button" style={btn} onClick={unlockSound}>Включить звук</button></div>}
-   <details style={{fontSize:12,color:"#475569"}}><summary>Проверка вибрации</summary><button type="button" style={btn} onClick={()=>setTestVibrationResult(describeScanVibration(requestScanVibrationDetailed("success")))}>Проверить вибрацию (1 сек)</button>{testVibrationResult&&<div role="status">Тест: {testVibrationResult}</div>}</details>
-   {scanVibrationResult&&<small role="status" style={{color:"#475569"}}>Скан: {scanVibrationResult}</small>}
    {camera&&<Camera onScan={s=>void scan(s)} onError={s=>{setError(s);setCamera(false);feedback("error")}}/>}
    <form onSubmit={e=>{e.preventDefault();unlockSound();void scan(manual)}} style={{display:"flex",gap:8,flexWrap:"wrap"}}><input aria-label="Номер пачки" placeholder="PK-… или содержимое QR" value={manual} onChange={e=>setManual(e.target.value)} style={{...btn,flex:"1 1 150px",minWidth:0}}/><button disabled={!ready||busy||!manual.trim()||!!planId&&!plan} style={btn}>Добавить</button></form>
    <div aria-live="polite">{busy?"Проверяю пачку…":notice&&<span style={{color:"#15803d"}}>{notice}</span>}{error&&<div style={{color:"#b91c1c"}}>{error}</div>}</div>

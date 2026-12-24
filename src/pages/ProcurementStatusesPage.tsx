@@ -438,7 +438,7 @@ export default function ProcurementStatusesPage() {
 
                 <div style={styles.colorPreviewRow}>
                   <span style={styles.colorPreviewLabel}>Цвет статуса:</span>
-                  <span
+                  <span data-erp-color-swatch=""
                     style={{
                       ...styles.colorPreview,
                       background: selectedStatus.color || "#94a3b8",
@@ -681,7 +681,7 @@ function WorkflowColumn({
               onClick={() => onOpenStatus(status, index, categoryCode)}
             >
               <div style={styles.statusHeader}>
-                <div
+                <div data-erp-color-swatch=""
                   style={{
                     ...styles.colorDot,
                     background: status.color || "#94a3b8",

@@ -916,7 +916,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
                     {selectedMaterial ? (
                       <>
                         {selectedMaterial.color_hex && (
-                          <span
+                          <span data-erp-color-swatch=""
                             style={{
                               ...materialColorDotStyle,
                               background: selectedMaterial.color_hex,
@@ -1780,7 +1780,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
                     >
                       <div style={materialPickerCardMainStyle}>
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                          <span
+                          <span data-erp-color-swatch=""
                             style={{
                               ...materialColorDotStyle,
                               background: material.color_hex || "#cbd5e1",

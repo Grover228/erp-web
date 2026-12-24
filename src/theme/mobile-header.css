@@ -1,0 +1,48 @@
+/* Keep the existing desktop header unchanged. Mobile work starts immediately
+   below this single-row toolbar instead of a wrapped title card. */
+.erp-menu-build {
+  color: #a8b8cb;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 2px 4px 8px;
+}
+@media (max-width: 700px) {
+  .erp-topbar {
+    padding: 6px 9px !important;
+    gap: 6px !important;
+    flex-wrap: nowrap !important;
+    min-width: 0;
+    border-radius: 13px !important;
+  }
+  .erp-topbar-main {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    gap: 6px !important;
+  }
+  .erp-topbar-title-wrap {
+    min-width: 0 !important;
+    flex: 1 1 0;
+    overflow: hidden;
+  }
+  .erp-topbar-title {
+    font-size: clamp(16px,4.4vw,18px) !important;
+    line-height: 1.12 !important;
+    overflow: hidden;
+    white-space: nowrap;
+    word-break: normal !important;
+    text-overflow: ellipsis;
+  }
+  .erp-topbar-subtitle { display: none !important; }
+  .erp-topbar-icon, .erp-topbar-profile {
+    width: 40px !important;
+    height: 40px !important;
+    flex: 0 0 40px !important;
+    box-shadow: none !important;
+  }
+  .erp-topbar-icon { border-radius: 10px !important; }
+  .erp-topbar-profile { font-size: 17px !important; }
+  .erp-topbar-user { margin-left: 0 !important; }
+  .erp-topbar-user-menu { top: 46px !important; }
+  .erp-topbar--employee { margin: 8px 10px 0 !important; }
+  .erp-topbar--employee .erp-topbar-user-menu { top: 57px !important; }
+}

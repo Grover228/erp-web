@@ -484,7 +484,7 @@ export default function ReceiptModal({
 
     return (
       <span style={colorChipStyle}>
-        <span
+        <span data-erp-color-swatch=""
           style={{
             ...colorDotStyle,
             background: color.hex || "#e2e8f0",
