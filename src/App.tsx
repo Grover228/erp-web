@@ -24,6 +24,7 @@ import DashboardBatchLabels from "./pages/DashboardBatchLabels";
 import ChestnyZnakPage from "./pages/ChestnyZnakPage";
 import ChestnyZnakAuthTestPage from "./pages/ChestnyZnakAuthTestPage";
 import WarehousePage from "./pages/WarehousePage";
+import WebsitePage from "./pages/WebsitePage";
 import { OzonShipmentStatuses } from "./pages/warehouse/OzonShipmentJournal";
 import StatusesDirectory from "./directories/StatusesDirectory";
 import VariantsDirectory from "./directories/VariantsDirectory";
@@ -45,6 +46,7 @@ type Screen =
   | "production"
   | "production-planning"
   | "warehouse"
+  | "website"
   | "finance"
   | "ozon"
   | "fbo-mobile"
@@ -91,7 +93,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.24-251";
+const APP_BUILD = "2026.12.24-252";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -103,7 +105,7 @@ function isScreen(value: string | null): value is Screen {
   return value === "business-management" || value === "dashboard" ||
     value === "production" ||
     value === "production-planning" ||
-    value === "warehouse" ||
+    value === "warehouse" || value === "website" ||
     value === "finance" ||
     value === "ozon" || value === "fbo-mobile" ||
     value === "chestny-znak" ||
@@ -234,6 +236,7 @@ function App() {
     canViewWarehouse && { key: "warehouse" as Screen, label: "Склад 📦" },
     canViewFinance && { key: "finance" as Screen, label: "Финансы 💰" },
     canViewOzon && { key: "ozon" as Screen, label: "Ozon 🟦" },
+    isAdmin && { key: "website" as Screen, label: "Сайт 🌐" },
     canViewChestnyZnak && { key: "chestny-znak" as Screen, label: "Честный ЗНАК 🟨" },
     { key: "employee-home" as Screen, label: "Моя смена 👤" },
     canManageDirectories && {
@@ -257,6 +260,8 @@ function App() {
       ? "Производство"
       : currentScreen === "production-planning"
       ? "План производства"
+      : currentScreen === "website"
+      ? "Сайт"
       : currentScreen === "warehouse"
       ? "Склад"
       : currentScreen === "finance"
@@ -320,6 +325,8 @@ function App() {
       ? "Сезонный план, прогресс и календарь производства"
       : currentScreen === "warehouse"
       ? "Закупки, поступления, остатки и отгрузки"
+      : currentScreen === "website"
+      ? "Заказы, сообщения и корзины интернет-магазина"
       : currentScreen === "finance"
       ? "Счета, платежи и движение средств"
       : currentScreen === "fbo-mobile"
@@ -472,6 +479,11 @@ function App() {
       return;
     }
 
+    if (currentScreen === "website" && !isAdmin) {
+      setCurrentScreen("employee-home");
+      return;
+    }
+
     if (currentScreen === "warehouse" && !canViewWarehouse) {
       setCurrentScreen("employee-home");
       return;
@@ -522,6 +534,7 @@ function App() {
     canManageBusiness,
     canManageProduction,
     canViewWarehouse,
+    isAdmin,
     canViewFinance,
     canViewOzon,
     canViewChestnyZnak,
@@ -714,6 +727,7 @@ function App() {
 
     if (
       currentScreen === "warehouse" ||
+      currentScreen === "website" ||
       currentScreen === "finance" ||
       currentScreen === "fbo-mobile" ||
       currentScreen === "ozon"
@@ -957,6 +971,8 @@ function App() {
 
       return <Production initialTab="plan" />;
     }
+
+    if (currentScreen === "website") return isAdmin ? <WebsitePage /> : renderAccessDenied();
 
     if (currentScreen === "warehouse") {
       if (!canViewWarehouse) return renderAccessDenied();
@@ -1233,6 +1249,7 @@ function App() {
                     currentScreen === "production-planning") ||
                   (item.key === "warehouse" &&
                     currentScreen === "warehouse") ||
+                  (item.key === "website" && currentScreen === "website") ||
                   (item.key === "finance" && currentScreen === "finance") ||
                   (item.key === "ozon" && (currentScreen === "ozon" || currentScreen === "fbo-mobile")) ||
                   (item.key === "chestny-znak" && (currentScreen === "chestny-znak" || currentScreen === "chestny-znak-test")) ||
@@ -1280,6 +1297,9 @@ function App() {
                           break;
                         case "warehouse":
                           setCurrentScreen("warehouse");
+                          break;
+                        case "website":
+                          setCurrentScreen("website");
                           break;
                         case "finance":
                           setCurrentScreen("finance");
@@ -1523,7 +1543,7 @@ function App() {
                   marginLeft: "auto",
                 }}
               >
-                <button className="erp-topbar-profile"
+                <button className={"erp-topbar-profile"+(canManageBusiness?" erp-owner-brand-avatar":"")}
                   aria-label="Профиль пользователя" title={userEmail}
                   onClick={() => setUserMenuOpen((prev) => !prev)}
                   style={{
@@ -1541,7 +1561,7 @@ function App() {
                     flexShrink: 0,
                   }}
                 >
-                  {userInitial}
+                  {canManageBusiness?<img className="erp-owner-brand-mark" src="/masked-icon.svg" alt="" aria-hidden="true"/>:userInitial}
                 </button>
 
                 {userMenuOpen && (
@@ -1714,7 +1734,7 @@ function App() {
                 )}
               </div>
 
-              <button className="erp-topbar-profile"
+              <button className={"erp-topbar-profile"+(canManageBusiness?" erp-owner-brand-avatar":"")}
                 aria-label="Профиль пользователя" title={userEmail}
                 onClick={() => setUserMenuOpen((prev) => !prev)}
                 style={{
@@ -1730,7 +1750,7 @@ function App() {
                   flexShrink: 0,
                 }}
               >
-                {userInitial}
+                {canManageBusiness?<img className="erp-owner-brand-mark" src="/masked-icon.svg" alt="" aria-hidden="true"/>:userInitial}
               </button>
 
               {userMenuOpen && (

@@ -1,0 +1,7 @@
+.website-page{display:grid;gap:12px;min-width:0;color:var(--erp-text)}
+.website-page-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:5px;border:1px solid var(--erp-border);background:var(--erp-surface);border-radius:12px}
+.website-page-tabs button{display:flex;gap:6px;align-items:center;justify-content:center;min-width:0;min-height:48px;border:0;border-radius:8px;background:transparent;color:var(--erp-text-muted);font-weight:600;padding:8px 4px;line-height:1.2;cursor:pointer}
+.website-page-tabs button[aria-pressed=true]{color:var(--erp-text);background:var(--erp-surface-subtle,var(--erp-border));box-shadow:inset 0 0 0 1px var(--erp-border)}
+.website-page-tabs button:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}
+.website-page-placeholder{border:1px solid var(--erp-border);background:var(--erp-surface);border-radius:12px;padding:14px;min-width:0}.website-page-placeholder h3{margin:0 0 6px;font-size:17px}.website-page-placeholder p{margin:0;color:var(--erp-text-muted);line-height:1.5}
+@media(max-width:480px){.website-page-tabs button{flex-direction:column;gap:4px;min-height:58px;font-size:12px}.website-page-tabs button svg{flex-shrink:0}}

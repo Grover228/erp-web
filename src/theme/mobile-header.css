@@ -46,3 +46,7 @@
   .erp-topbar--employee { margin: 8px 10px 0 !important; }
   .erp-topbar--employee .erp-topbar-user-menu { top: 57px !important; }
 }
+
+/* Existing monochrome Streetstream mark for the business owner only. */
+.erp-topbar-profile.erp-owner-brand-avatar{background:#101214 !important;border-color:#303438 !important;display:inline-flex;align-items:center;justify-content:center;box-shadow:none !important;overflow:hidden}
+.erp-owner-brand-mark{width:100%;height:100%;display:block;object-fit:contain;filter:invert(1);pointer-events:none}
