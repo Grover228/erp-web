@@ -20,7 +20,7 @@ Deno.serve(async req=>{
  }
  try{
   const raw=await req.text();if(raw.length>4096)return reply({ok:false,code:'invalid_request'},413);
-  const b=JSON.parse(raw),pilot=b.action==='quote-pilot'||b.action==='probe-pilot';
+  const b=JSON.parse(raw),pilot=b.action==='quote-pilot'||b.action==='probe-pilot'||b.action==='compare-pilot';
   if(!pilot&&b.action!=='points')return reply({ok:false,code:'invalid_request'},403);
   // Pilot owner-only. Number comes from separately verified environment, never an arbitrary browser phone.
   if(pilot&&(!env('OZON_DELIVERY_SETUP_CODE')||!equal(String(b.setup??''),env('OZON_DELIVERY_SETUP_CODE'))))return reply({ok:false,code:'invalid_request'},403);
@@ -38,22 +38,35 @@ Deno.serve(async req=>{
    const points=ids.length?parsePoints(await readOnly('info',{map_point_ids:ids},t),54.183,45.175):[];
    return reply({ok:true,readOnly:true,pointCount:points.length,points});
   }
-  const phone=env('OZON_DELIVERY_TEST_PHONE');
-  if(!/^7\d{10}$/.test(phone)||env('OZON_DELIVERY_TEST_PHONE_CONFIRMED')!=='true')return reply({ok:false,code:'verified_phone_required'},409);
+  // Only an owner-authorized request may supply a one-time test number. It is
+  // not persisted, logged, echoed, or accepted on the public points path.
+  const phone=typeof b.testPhone==='string'?b.testPhone:'';
+  if(!/^7\d{10}$/.test(phone)||b.phoneConfirmed!==true)return reply({ok:false,code:'verified_phone_required'},409);
   const skuMap=JSON.parse(env('OZON_DELIVERY_SKU_MAP')||'{}');
-  let pointId=b.pointId,point=null;
-  // Owner-only comparative Moscow pilot: select a genuine Ozon pickup point near its centre.
-  if(b.city==='moscow'){
-    const lat=55.7558,long=37.6173;
-    const ids=mapIds(await readOnly('map',searchRequest(lat,long),t));
-    const points=ids.length?parsePoints(await readOnly('info',{map_point_ids:ids},t),lat,long):[];
-    point=points[0]??null;if(!point)return reply({ok:false,code:'point_unavailable'},409);pointId=point.id;
-  }
-  const query=buildQuote({phone,pointId,lines:b.lines,skuMap,deliverySchema:'FBS'});
+  const centers={moscow:[55.7558,37.6173],ekaterinburg:[56.8389,60.6057],novosibirsk:[55.0302,82.9204],saransk:[54.183,45.175]};
+  const requested=b.action==='compare-pilot'?b.cities:[b.city??null];
+  if(!Array.isArray(requested)||requested.length<1||requested.length>3||new Set(requested).size!==requested.length||requested.some(c=>c!==null&&!Object.hasOwn(centers,c)))return reply({ok:false,code:'invalid_city'},400);
+  const started=performance.now();
+  const checkedAt=performance.now();
   const available=await readOnly('check',{client_phone:phone},t);
+  const buyerCheckMs=Math.round(performance.now()-checkedAt);
   if(available?.is_possible!==true)return reply({ok:false,code:'buyer_delivery_unavailable'},409);
-  const quote=parseQuote(await readOnly('quote',query,t),query.items);
-  if(!quote)return reply({ok:false,code:'quote_unavailable'},409);
-  return reply({ok:true,quote,...(point?{point}:{} )});
+  const results=await Promise.all(requested.map(async city=>{
+    const t0=performance.now();let pointId=b.pointId,point=null,mapMs=0,infoMs=0;
+    try{
+     if(city!==null){
+      const [lat,long]=centers[city as keyof typeof centers];
+      let k=performance.now();const map=await readOnly('map',searchRequest(lat,long),t);mapMs=Math.round(performance.now()-k);
+      const ids=mapIds(map);k=performance.now();const points=ids.length?parsePoints(await readOnly('info',{map_point_ids:ids},t),lat,long):[];infoMs=Math.round(performance.now()-k);
+      point=points[0]??null;if(!point)return {city,ok:false,code:'point_unavailable',mapMs,infoMs};pointId=point.id;
+     }
+     const query=buildQuote({phone,pointId,lines:b.lines,skuMap,deliverySchema:'FBS'});
+     const k=performance.now();const quote=parseQuote(await readOnly('quote',query,t),query.items);const checkoutMs=Math.round(performance.now()-k);
+     if(!quote)return {city,ok:false,code:'quote_unavailable',mapMs,infoMs,checkoutMs};
+     return {city,ok:true,quote,...(point?{point}:{}),timingsMs:{mapMs,infoMs,checkoutMs,total:Math.round(performance.now()-t0)}};
+    }catch{return {city,ok:false,code:'delivery_unavailable',elapsedMs:Math.round(performance.now()-t0)}}
+  }));
+  if(b.action==='compare-pilot')return reply({ok:true,buyerCheckMs,elapsedMs:Math.round(performance.now()-started),results});
+  const single=results[0];return reply({...single,buyerCheckMs},single.ok?200:409);
  }catch{return reply({ok:false,code:'delivery_unavailable'},503)}
 });
