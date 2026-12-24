@@ -1,5 +1,5 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
-import {signFeed,sanitizeFeed} from './logic.mjs';
+import {signFeed,sanitizeFeed,attachTestIssueStatus} from './logic.mjs';
 const customerUrl='https://b90c67a9264dea448e7e4d1d937a657f.supa.tatnet.cloud';
 const customerPublicKey='sb_publishable_E3Qxs6boqz8bCkfmPBcEwcwykudG';
 const env=(n:string)=>Deno.env.get(n)||'';
@@ -20,6 +20,10 @@ Deno.serve(async req=>{
   const body=await signFeed(cfg.data.key);
   const r=await fetch(customerUrl+'/rest/v1/rpc/read_website_test_orders',{method:'POST',headers:{apikey:customerPublicKey,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)});
   if(!r.ok)return reply(503,{ok:false,code:'feed_unavailable'});
-  return reply(200,{ok:true,orders:sanitizeFeed(await r.json())});
+  const orders=sanitizeFeed(await r.json());
+  const ids=orders.map((o:any)=>o.externalId);
+  if(!ids.length)return reply(200,{ok:true,orders});
+  const stockIssue=await server.from('stock_movements').select('id,source_document_id,source_document_type,movement_type,item_type,product_id,item_id,warehouse_id,quantity').eq('source_document_type','website_test_stock_issue').in('source_document_id',ids);
+  return reply(200,{ok:true,orders:attachTestIssueStatus(orders,stockIssue.error?null:stockIssue.data)});
  }catch{return reply(503,{ok:false,code:'feed_unavailable'})}
 });

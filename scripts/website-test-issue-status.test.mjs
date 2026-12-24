@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {attachTestIssueStatus} from '../supabase/functions/website-orders-readonly/logic.mjs';
+const id='8945e703-3238-41b0-9b6b-c67d5c142f77';
+const order={externalId:id,test:true,items:[{id:'wipes-3',quantity:1}]};
+const row={id,source_document_id:id,source_document_type:'website_test_stock_issue',movement_type:'manual_write_off',item_type:'product',product_id:'29a626fa-fad8-4c9c-9f55-44d057167ce9',item_id:null,warehouse_id:'70c84f08-b704-4e98-8c97-396c8a537e2a',quantity:'-1'};
+assert.equal(attachTestIssueStatus([order],[row])[0].stockIssueStatus,'completed');
+assert.equal(attachTestIssueStatus([order],[])[0].stockIssueStatus,'not_processed');
+for(const r of [{...row,quantity:-2},{...row,id:'duplicate'},{...row,movement_type:'outgoing'},{...row,warehouse_id:'wrong'},{...row,product_id:'wrong'}]) assert.equal(attachTestIssueStatus([order],[r])[0].stockIssueStatus,'unknown');
+assert.equal(attachTestIssueStatus([order],[row,row])[0].stockIssueStatus,'unknown');
+assert.equal(attachTestIssueStatus([order],null)[0].stockIssueStatus,'unknown');
+assert.equal(attachTestIssueStatus([{...order,items:[{id:'wipes-5',quantity:1}]}],[row])[0].stockIssueStatus,'unknown');
+console.log('PASS: exact completed ledger entry; missing/duplicate/wrong quantity, identity or warehouse never marked completed.');
