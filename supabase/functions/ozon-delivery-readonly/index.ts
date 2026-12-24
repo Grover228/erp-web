@@ -41,7 +41,7 @@ Deno.serve(async req=>{
   const phone=env('OZON_DELIVERY_TEST_PHONE');
   if(!/^7\d{10}$/.test(phone)||env('OZON_DELIVERY_TEST_PHONE_CONFIRMED')!=='true')return reply({ok:false,code:'verified_phone_required'},409);
   const skuMap=JSON.parse(env('OZON_DELIVERY_SKU_MAP')||'{}');
-  const query=buildQuote({phone,pointId:b.pointId,lines:b.lines,skuMap});
+  const query=buildQuote({phone,pointId:b.pointId,lines:b.lines,skuMap,deliverySchema:'FBS'});
   const available=await readOnly('check',{client_phone:phone},t);
   if(available?.is_possible!==true)return reply({ok:false,code:'buyer_delivery_unavailable'},409);
   const quote=parseQuote(await readOnly('quote',query,t),query.items);
