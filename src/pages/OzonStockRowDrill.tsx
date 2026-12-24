@@ -1,3 +1,4 @@
+import {getSharedFbsMode} from "./sharedFbsMode";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { supabase } from "../supabase";
 import ProductsDirectory from "../directories/ProductsDirectory";
@@ -81,7 +82,8 @@ export default function OzonStockRowDrill({ selection, close }: { selection: Ozo
         setMatch(found);
         if (view !== "stock") return;
         try {
-          const w = await supabase.from("warehouses").select("id").eq("code", "OZON_FBS").eq("is_active", true).maybeSingle();
+          const mode=await getSharedFbsMode();
+          const w = await supabase.from("warehouses").select("id").eq("code", mode.shared?"PRIMARY":"OZON_FBS").eq("is_active", true).maybeSingle();
           if (w.error) throw w.error;
           if (!w.data) { if (!cancelled) setMovements([]); return; }
           const m = await supabase.from("stock_movements").select("id,created_at,quantity")
