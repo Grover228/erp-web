@@ -41,11 +41,19 @@ Deno.serve(async req=>{
   const phone=env('OZON_DELIVERY_TEST_PHONE');
   if(!/^7\d{10}$/.test(phone)||env('OZON_DELIVERY_TEST_PHONE_CONFIRMED')!=='true')return reply({ok:false,code:'verified_phone_required'},409);
   const skuMap=JSON.parse(env('OZON_DELIVERY_SKU_MAP')||'{}');
-  const query=buildQuote({phone,pointId:b.pointId,lines:b.lines,skuMap,deliverySchema:'FBS'});
+  let pointId=b.pointId,point=null;
+  // Owner-only comparative Moscow pilot: select a genuine Ozon pickup point near its centre.
+  if(b.city==='moscow'){
+    const lat=55.7558,long=37.6173;
+    const ids=mapIds(await readOnly('map',searchRequest(lat,long),t));
+    const points=ids.length?parsePoints(await readOnly('info',{map_point_ids:ids},t),lat,long):[];
+    point=points[0]??null;if(!point)return reply({ok:false,code:'point_unavailable'},409);pointId=point.id;
+  }
+  const query=buildQuote({phone,pointId,lines:b.lines,skuMap,deliverySchema:'FBS'});
   const available=await readOnly('check',{client_phone:phone},t);
   if(available?.is_possible!==true)return reply({ok:false,code:'buyer_delivery_unavailable'},409);
   const quote=parseQuote(await readOnly('quote',query,t),query.items);
   if(!quote)return reply({ok:false,code:'quote_unavailable'},409);
-  return reply({ok:true,quote});
+  return reply({ok:true,quote,...(point?{point}:{} )});
  }catch{return reply({ok:false,code:'delivery_unavailable'},503)}
 });
