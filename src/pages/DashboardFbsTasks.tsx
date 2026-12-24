@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import {useFbsMarkingTasks,taskLabel,type FbsMarkingTask} from "./useFbsMarkingTasks";
+import OzonFbsMarkingPanel from "./OzonFbsMarkingPanel";
 import {useTaskDisclosure} from "./useTaskDisclosure";
 import { supabase } from "../supabase";
 import DashboardFbsPicking from "./DashboardFbsPicking";
@@ -13,6 +15,8 @@ const deadline = (posting: Posting) => Date.parse(posting.shipmentDate) || Infin
 export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrders: () => void; refreshed: string | null }) {
   const [state, setState] = useState<{ data: Mirror | null; loading: boolean; failed: boolean }>({ data: null, loading: true, failed: false });
   const [selected, setSelected] = useState<string[]>([]);
+  const [markingOpen,setMarkingOpen]=useState("");
+  const [sessionProof,setSessionProof]=useState<Record<string,FbsMarkingTask>>({});
   const [printing, setPrinting] = useState(false);
   const [printNotice, setPrintNotice] = useState("");
   const [printError, setPrintError] = useState("");
@@ -47,9 +51,16 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
     postingNumber: row.posting_number, status: row.status, substatus: row.substatus, shipmentDate: row.shipment_at,
     products: (row.products || []).map(p => ({ name: p.name ?? "", offerId: p.offer_id ?? "", quantity: Number(p.quantity || 0) })),
   }));
+  const {tasks,loading:markingLoading,refresh:refreshMarking}=useFbsMarkingTasks(rows.map(row=>row.postingNumber),known);
+  const currentTasks={...tasks,...sessionProof};
+  for(const [id,task] of Object.entries(tasks))if(task.state==="required"||task.state==="ordinary")currentTasks[id]=task;
+  const scanCount=rows.filter(row=>currentTasks[row.postingNumber]?.state==="required").length;
+  const unchecked=rows.filter(row=>!["required","ready","ordinary"].includes(currentTasks[row.postingNumber]?.state??"unknown")).length;
+  const exactScanCount=known&&state.data?.total===rows.length&&!markingLoading&&unchecked===0?scanCount:null;
+  useEffect(()=>{if(!known)return;const link=new URL(window.location.href);const n=link.searchParams.get("fbs_marking_posting");if(n&&rows.some(r=>r.postingNumber===n)){setMarkingOpen(n);link.searchParams.delete("fbs_marking_posting");window.history.replaceState(null,"",link.toString());}},[known,rows.map(r=>r.postingNumber).join("|")]);
   const fetched = state.data?.refreshedAt;
   const stale = !!state.data && !state.data.fresh;
-  const eligible = rows.filter(row => row.status === "awaiting_deliver");
+  const eligible = rows.filter(row => row.status === "awaiting_deliver"&&sessionProof[row.postingNumber]?.state!=="ready");
   const numbers = eligible.filter(row => selected.includes(row.postingNumber)).map(row => row.postingNumber);
   const allSelected = eligible.length > 0 && numbers.length === eligible.length;
   const canPrint = !!state.data?.fresh && !state.loading && !state.failed && !printing && state.data.total === rows.length;
@@ -66,7 +77,7 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
   }
 
   return <section className="production-fbs-tasks" aria-label="Текущие дела Ozon ФБС" style={{padding:open?undefined:0}}>
-    <button type="button" aria-expanded={open} onClick={toggle} style={{display:"flex",justifyContent:"space-between",gap:8,width:"100%",alignItems:"center",textAlign:"left",padding:"8px 12px",borderRadius:9,border:"1px solid #cbd5e1",background:"#fff",fontWeight:700}}><span>Ozon ФБС: {count??"—"}</span><span>{open?"⌃":"⌄"}</span></button>
+    <button type="button" aria-expanded={open} onClick={toggle} style={{display:"flex",justifyContent:"space-between",gap:8,width:"100%",alignItems:"center",textAlign:"left",padding:"8px 12px",borderRadius:9,border:"1px solid #cbd5e1",background:"#fff",fontWeight:700}}><span>Ozon ФБС: {count??"—"}{known&&count!==0?` · сканировать ${exactScanCount??(scanCount>0?scanCount+" подтвержд.":"—")}`:""}</span><span>{open?"⌃":"⌄"}</span></button>
     {open&&<>
     <header className="production-dashboard-panel-header">
       <h2>К сборке и отгрузке · Ozon ФБС</h2>
@@ -78,6 +89,7 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
       {stale ? "Данные могут быть устаревшими. Проверьте заказы перед отгрузкой." : "По последней синхронизации Ozon"}
     </p>}
     <DashboardFbsPicking refreshed={refreshed} />
+    {known&&unchecked>0&&<small>Маркировка ещё не подтверждена для {unchecked} отправлений. Проверьте их в списке.</small>}
     {!state.loading && !state.failed && state.data?.fresh && !rows.length && <p>Нет заказов к сборке и передаче.</p>}
     {eligible.length > 0 && <div className="production-fbs-print">
       <button type="button" className="production-fbs-open" disabled={!canPrint}
@@ -94,7 +106,7 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
     {rows.length > 0 && <ul className="production-fbs-list">
       {rows.map(row => <li key={row.postingNumber}>
         <div className="production-fbs-task-product">
-          {row.status === "awaiting_deliver" && <input type="checkbox" aria-label={`Выбрать для печати ${row.postingNumber}`}
+          {row.status === "awaiting_deliver" && sessionProof[row.postingNumber]?.state!=="ready" && <input type="checkbox" aria-label={`Выбрать для печати ${row.postingNumber}`}
             checked={selected.includes(row.postingNumber)} disabled={!canPrint}
             onChange={event => {
               const checked = event.target.checked;
@@ -105,9 +117,12 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
         <div>
           <strong>{row.status === "awaiting_packaging" ? "Собрать" : row.substatus === "posting_transferring_to_delivery" ? "Передаётся в доставку" : "Передать в доставку"}</strong>
           <small>{Number.isFinite(deadline(row)) ? `Срок: ${format(row.shipmentDate)} МСК` : "Срок не указан"}</small>
+          {known&&<small style={{fontWeight:750}}>{taskLabel(currentTasks[row.postingNumber])}</small>}
+          {known&&row.status==="awaiting_deliver"&&["required","check"].includes(currentTasks[row.postingNumber]?.state??"")&&<button type="button" className="production-fbs-open" onClick={()=>setMarkingOpen(row.postingNumber)}>{currentTasks[row.postingNumber]?.state==="required"?"Сканировать":"Проверить КИЗ"}</button>}
         </div>
       </li>)}
     </ul>}
+    {markingOpen&&rows.some(row=>row.postingNumber===markingOpen)&&<OzonFbsMarkingPanel key={markingOpen} postingNumber={markingOpen} confirmed={sessionProof[markingOpen]?.state==="ready"} onConfirmed={yes=>{if(!yes)setSessionProof(old=>{const next={...old};delete next[markingOpen];return next;});}} onTaskResult={next=>{setSessionProof(old=>({...old,[markingOpen]:next}));if(next.state==="ready")setSelected(old=>old.filter(id=>id!==markingOpen));refreshMarking();}} onClose={()=>{setMarkingOpen("");refreshMarking();}} />}
     {state.data && state.data.total > rows.length && <p className="production-fbs-meta">Показано {rows.length} из {state.data.total}.</p>}
     </>}
   </section>;

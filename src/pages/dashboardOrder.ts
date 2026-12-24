@@ -1,6 +1,7 @@
 export function normalizeOrder(saved:unknown,available:string[]){
  const a=Array.isArray(saved)?saved.filter(x=>typeof x==="string"&&available.includes(x)):[];
- return [...new Set([...a,...available])];
+ const newlyAddedSignature=available.includes("signature")&&!a.includes("signature")?["signature"]:[];
+ return [...new Set([...newlyAddedSignature,...a,...available])];
 }
 export function reorderBlock(order:string[],id:string,target:string){
  const from=order.indexOf(id),to=order.indexOf(target);

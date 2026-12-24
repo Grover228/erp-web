@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import DashboardFbsTasks from "./DashboardFbsTasks";
+import DashboardChzSignatureQueue from "./DashboardChzSignatureQueue";
 import DashboardReorder from "./DashboardReorder";
 import DashboardActiveOperation from "./DashboardActiveOperation";
 import type {ActiveOperationTarget} from "./activeOperationTarget";
@@ -25,6 +26,7 @@ type DashboardPageProps = {
   onOpenFbs?: () => void;
   onOpenShift?: (target?:ActiveOperationTarget)=>void;
   dashboardUserId?:string|null;
+  showSignatureQueue?:boolean;
   onOpenDashboardScanner?:()=>void;
   onStartDashboardCutting?:()=>void;
   showBatchLabels?: boolean;
@@ -341,6 +343,7 @@ export default function DashboardPage({
   onOpenFbs,
   onOpenShift,
   dashboardUserId,
+  showSignatureQueue=false,
   onOpenDashboardScanner,
   onStartDashboardCutting,
   showBatchLabels = false,
@@ -1035,6 +1038,7 @@ export default function DashboardPage({
 
       {!isPayroll && <div className="production-dashboard">
         <DashboardReorder userId={dashboardUserId??null} blocks={[
+          ...(showSignatureQueue?[{id:"signature",label:"На подпись",content:<DashboardChzSignatureQueue />}]:[]),
           ...(onOpenFbs?[{id:"fbs",label:"Ozon ФБС",content:<DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}]:[]),
           ...(onOpenShift?[{id:"active",label:"Моя операция",content:<DashboardActiveOperation openShift={onOpenShift} openScanner={onOpenDashboardScanner??(()=>onOpenShift())} startCutting={onStartDashboardCutting??(()=>onOpenShift())} />}]:[]),
           ...(showBatchLabels?[{id:"labels",label:"Пачки",content:<DashboardBatchLabels />}]:[]),

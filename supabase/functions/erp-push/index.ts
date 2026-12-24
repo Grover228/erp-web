@@ -1,5 +1,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.8";
 import * as webpush from "jsr:@negrel/webpush@0.5.0";
+import {resolveSellerCredentials} from "../_shared/ozonSellerCredentials.ts";
+import {readMarkedTask,readObservation,aggregateScanTasks} from "../ozon-fbs-orders/marking-task.mjs";
+import {shouldSendSignatureReminder,signatureReminderPayload} from "./chz-signature-reminder.mjs";
 
 type SubscriptionInput = {
   endpoint: string;
@@ -161,6 +164,63 @@ Deno.serve(async (req: Request) => {
         vapidKeys: keys,
       });
       return reply({ cryptoReady: true, configured: true }, 200, origin);
+    }
+
+
+    if (action === "run-chz-signature-check") {
+      const cronKey=req.headers.get("x-erp-cron");
+      if(!cronKey||cronKey!==secret.cron_secret)return reply({error:"Forbidden"},403,origin);
+      if(Deno.env.get("CHZ_INTRO_REMINDER_ENABLED")!=="true")return reply({skipped:"Disabled"},200,origin);
+      const userId=Deno.env.get("CHZ_INTRO_REMINDER_USER_ID")||"";
+      if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId))return reply({skipped:"No verified recipient"},200,origin);
+      const local=moscowDateTime();
+      if(local.hour!==16)return reply({skipped:"Outside Moscow signature reminder window"},200,origin);
+      const emp=await db.from("employees").select("app_role,role,is_active").eq("auth_user_id",userId).limit(2);
+      if(emp.error||emp.data?.length!==1||(emp.data[0].app_role||emp.data[0].role)!=="admin"||emp.data[0].is_active===false)return reply({skipped:"Recipient is not an active administrator"},200,origin);
+      const countUnsigned=async()=>{
+        try{const r=await db.from("chz_intro_queue").select("code_id",{count:"exact",head:true}).in("status",["queued","prepared"]);
+        if(r.error||!Number.isSafeInteger(r.count)||Number(r.count)<0)return null;
+        return Number(r.count);}catch{return null;}
+      };
+      const countScans=async()=>{
+       if(Deno.env.get("OZON_FBS_MARKING_TASK_HINTS_ENABLED")!=="true")return {count:null,unknown:null};
+       try{
+        const creds=await resolveSellerCredentials(),seller=creds.clientId;
+        if(!seller||!creds.apiKey)return {count:null,unknown:null};
+        const [s,n]=await Promise.all([db.from("ozon_order_sync_state").select("status,refreshed_at").eq("seller_client_id",seller).eq("scheme","FBS").maybeSingle(),db.from("ozon_order_mirror").select("posting_number",{count:"exact"}).eq("seller_client_id",seller).eq("scheme","FBS").in("status",["awaiting_packaging","awaiting_deliver"]).limit(13)]);
+        const age=Date.now()-Date.parse(s.data?.refreshed_at??"");
+        if(s.error||n.error||s.data?.status!=="completed"||!Number.isFinite(age)||age<0||age>30*60000||!Number.isSafeInteger(n.count)||n.count!==n.data?.length||n.count>12)return {count:null,unknown:null};
+        const readOnly=async(path:string,payload:unknown)=>{
+         if(!["/v3/posting/fbs/get","/v1/posting/fbs/settings/get","/v5/fbs/posting/product/exemplar/status"].includes(path))throw Error("read only");
+         const r=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":seller,"Api-Key":creds.apiKey,"Content-Type":"application/json"},body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(3000)});
+         if(!r.ok)throw Error("unconfirmed");return await r.json();
+        };
+        const rows=[];
+        for(let i=0;i<n.data.length;i+=4)rows.push(...await Promise.all(n.data.slice(i,i+4).map(async(row)=>readMarkedTask(readOnly,row.posting_number,await readObservation(db,seller,row.posting_number)))));
+        const a=aggregateScanTasks(rows);
+        return {count:a.total??(a.confirmed>0?a.confirmed:null),unknown:a.unknown};
+       }catch{return {count:null,unknown:null};}
+      };
+      const [pending,scans]=await Promise.all([countUnsigned(),countScans()]);
+      if(!shouldSendSignatureReminder(local,pending,scans.count))return reply({skipped:"No confirmed evening tasks",pending,scans},200,origin);
+      const {data:devices,error:devicesError}=await db.from("erp_push_subscriptions")
+        .select("id,user_id,endpoint,p256dh,auth").eq("user_id",userId).eq("enabled",true);
+      if(devicesError)throw Error("Push subscriptions unavailable");
+      if(!devices?.length)return reply({skipped:"No enabled devices",pending},200,origin);
+      // Reserve once before sending; even a crash after accepted push cannot duplicate.
+      const claimed=await db.from("chz_intro_reminder_claims").insert({user_id:userId,local_day:local.day,code_count:pending,scan_count:scans.count,scan_unknown:scans.unknown});
+      if(claimed.error){
+        if(claimed.error.code==="23505")return reply({skipped:"Already claimed today"},200,origin);
+        throw Error("Signature reminder claim unavailable");
+      }
+      const [fresh,freshScans]=await Promise.all([countUnsigned(),countScans()]);
+      if(!shouldSendSignatureReminder(local,fresh,freshScans.count)){
+        await db.from("chz_intro_reminder_claims").update({code_count:fresh,scan_count:freshScans.count,scan_unknown:freshScans.unknown,accepted:0,failed:0}).eq("user_id",userId).eq("local_day",local.day);
+        return reply({skipped:"No unsigned codes after verification",pending:fresh},200,origin);
+      }
+      const delivery=await pushTo(devices,signatureReminderPayload(fresh,local.day,freshScans.count,freshScans.unknown));
+      await db.from("chz_intro_reminder_claims").update({code_count:fresh,scan_count:freshScans.count,scan_unknown:freshScans.unknown,accepted:delivery.succeeded,failed:delivery.failed}).eq("user_id",userId).eq("local_day",local.day);
+      return reply({pending:fresh,scans:freshScans,pushAccepted:delivery.succeeded,failures:delivery.failed},200,origin);
     }
 
     if (action === "run-shift-check") {

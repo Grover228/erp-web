@@ -149,6 +149,7 @@ function App() {
         return "employee-home";
       }
       if (new URL(window.location.href).searchParams.get("erp_screen") === "ozon") return "ozon";
+      if (new URL(window.location.href).searchParams.get("erp_screen") === "dashboard") return "dashboard";
       const saved = window.localStorage.getItem(SCREEN_STORAGE_KEY);
 
       if (launch.requested && launch.source === "android") {
@@ -938,6 +939,7 @@ function App() {
       return (
         <DashboardPage
           showBatchLabels={false}
+          showSignatureQueue={isAdmin}
           dashboardUserId={session?.user?.id??null}
           onOpenDashboardScanner={canUseScanner?()=>setCurrentScreen("scanner"):undefined}
           onStartDashboardCutting={()=>{setDashboardStartCutting(true);setCurrentScreen("employee-home");}}
