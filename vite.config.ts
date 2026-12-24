@@ -13,7 +13,7 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: true,
         navigateFallback: null,
-        globPatterns: ["**/*.{js,css,png,svg,ico,woff2}"],
+        globPatterns: ["**/*.{js,css,png,svg,ico,woff2,mp3}"],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       },
       includeAssets: ["pwa-192x192.png", "pwa-512x512.png"],

@@ -6,14 +6,32 @@ export const SCAN_FEEDBACK_PATTERNS: Record<ScanFeedback,{tones:Tone[];vibration
   success: {tones:[
     {hz:1050,offset:0,duration:0.105,peak:0.65},
     {hz:1580,offset:0.13,duration:0.16,peak:0.68},
-  ],vibration:320},
+  ],vibration:450},
   error: {tones:[
     {hz:420,offset:0,duration:0.15,peak:0.64},
     {hz:315,offset:0.21,duration:0.18,peak:0.66},
     {hz:245,offset:0.45,duration:0.27,peak:0.68},
-  ],vibration:[180,75,180,75,290]},
+  ],vibration:[250,80,250,80,420]},
 };
 let context: AudioContext|null=null;
+const selectedClips: Partial<Record<ScanFeedback,string>>={
+  success:"/scan-feedback/success-v1.mp3",
+  error:"/scan-feedback/error-v1.mp3",
+};
+const audioBuffers: Partial<Record<ScanFeedback,AudioBuffer>>={};
+let loading:Promise<void>|null=null;
+async function loadSelectedClips(ctx:AudioContext){
+  if(loading)return loading;
+  loading=Promise.all(Object.entries(selectedClips).map(async ([kind,url])=>{
+    try{
+      const response=await fetch(url);
+      if(!response.ok)return;
+      audioBuffers[kind as ScanFeedback]=await ctx.decodeAudioData(await response.arrayBuffer());
+    }catch{/* keep existing feedback available */}
+  })).then(()=>{});
+  return loading;
+}
+
 
 export async function unlockScanFeedback():Promise<boolean>{
   try{
@@ -21,6 +39,7 @@ export async function unlockScanFeedback():Promise<boolean>{
     if(!AudioCtor)return false;
     if(!context||context.state==="closed")context=new AudioCtor();
     if(context.state!=="running")await context.resume();
+    await loadSelectedClips(context);
     return context.state==="running";
   }catch{return false;}
 }
@@ -43,6 +62,15 @@ export function playScanFeedback(kind:ScanFeedback):boolean{
   try{
     const ctx=context;
     if(!ctx||ctx.state!=="running")return false;
+    const selectedBuffer=audioBuffers[kind];
+    if(selectedBuffer){
+      const source=ctx.createBufferSource();
+      source.buffer=selectedBuffer;
+      source.connect(ctx.destination);
+      source.onended=()=>source.disconnect();
+      source.start();
+      return true;
+    }
     const now=ctx.currentTime;
     for(const tone of pattern.tones){
       const start=now+tone.offset,osc=ctx.createOscillator(),gain=ctx.createGain();

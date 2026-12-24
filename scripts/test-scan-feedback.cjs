@@ -3,19 +3,21 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const ts=require('typescript');
 const js=ts.transpileModule(fs.readFileSync('src/integrations/scanFeedback.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-const vibrations=[],oscillators=[],events=[];
+const vibrations=[],oscillators=[],events=[],clips=[];
 class AudioContextMock{
  constructor(){this.state='suspended';this.currentTime=1;this.destination={};}
  async resume(){this.state='running';}
+ async decodeAudioData(bytes){return bytes;}
+ createBufferSource(){return {buffer:null,connect(){},disconnect(){},start(){clips.push(this.buffer);}};}
  createOscillator(){const o={type:'',frequency:{setValueAtTime:(hz,t)=>{o.hz=hz;o.at=t}},connect(){},disconnect(){},start(){},stop(){}};oscillators.push(o);return o;}
  createGain(){return {gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){},disconnect(){}};}
 }
-const e={};vm.runInNewContext(js,{exports:e,window:{AudioContext:AudioContextMock,addEventListener:(n)=>events.push(n),removeEventListener:(n)=>events.push('-'+n)},navigator:{vibrate:(p)=>vibrations.push(p)}});
+const e={};vm.runInNewContext(js,{exports:e,window:{AudioContext:AudioContextMock,addEventListener:(n)=>events.push(n),removeEventListener:(n)=>events.push('-'+n)},navigator:{vibrate:(p)=>vibrations.push(p)},fetch:async url=>({ok:true,arrayBuffer:async()=>url})});
 (async()=>{
-assert.equal(e.playScanFeedback('success'),false);assert.equal(vibrations[0],320);
+assert.equal(e.playScanFeedback('success'),false);assert.equal(vibrations[0],450);
 assert.equal(await e.unlockScanFeedback(),true);
-assert.equal(e.playScanFeedback('success'),true);assert.equal(oscillators.length,2);assert.ok(oscillators[1].hz>oscillators[0].hz);
-assert.equal(e.playScanFeedback('error'),true);assert.equal(oscillators.length,5);assert.equal(Array.from(vibrations.at(-1)).join(','),'180,75,180,75,290');assert.ok(oscillators[2].hz>oscillators[3].hz&&oscillators[3].hz>oscillators[4].hz);
+assert.equal(e.playScanFeedback('success'),true);assert.equal(oscillators.length,0);assert.deepEqual(clips,['/scan-feedback/success-v1.mp3']);
+assert.equal(e.playScanFeedback('error'),true);assert.equal(oscillators.length,0);assert.equal(Array.from(vibrations.at(-1)).join(','),'250,80,250,80,420');assert.deepEqual(clips,['/scan-feedback/success-v1.mp3','/scan-feedback/error-v1.mp3']);const mp3=fs.readFileSync('public/scan-feedback/error-v1.mp3');assert.ok(mp3.length>0);
 e.installScanFeedbackUnlock()();assert.deepEqual(events,['pointerup','keydown','-pointerup','-keydown']);
 const f=fs.readFileSync('src/pages/OzonFboPackingTest.tsx','utf8'),q=fs.readFileSync('src/QRScanner.tsx','utf8');
 assert.equal((f.match(/feedback\("success"\)/g)||[]).length,2);assert.ok(f.includes('feedback("error")'));assert.ok(q.includes('changeBasketStep("ready")'));assert.ok(q.includes('feedback("success")'));assert.ok(q.includes('scanError(message)'));
