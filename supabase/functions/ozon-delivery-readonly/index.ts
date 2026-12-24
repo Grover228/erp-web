@@ -1,3 +1,4 @@
+import {readCatalogSnapshot,validateReservableCart} from "../website-catalog-readonly/catalog-logic.mjs";
 import {signQuote,normalizeContact,contactHmac} from './quote-proof.mjs';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
 import {equal,tokenExchange,hash} from '../ozon-delivery-oauth/logic.mjs';
@@ -51,6 +52,7 @@ Deno.serve(async req=>{
      if(!equal(contactProof,pilotConfig.contact_hmac))return reply({ok:false,code:'pilot_contact_not_allowed'},403);
      customer={id:u.id,phone};
    }else customer=await verifiedCustomer(req.headers.get('x-ss-customer-token')||'');
+   if(customer&&!validateReservableCart(b.lines,await readCatalogSnapshot(db)))return reply({ok:false,code:'product_unavailable'},409);
    const result=await customerQuote({pointId:b.pointId,lines:b.lines,skuMap:JSON.parse(env('OZON_DELIVERY_SKU_MAP')||'{}'),phoneConsent:b.phoneConsent,verifiedUser:customer,getAccess,allowQuote:async(id:string)=>await rpc('ozon_delivery_public_allow',{p_subject:await hash('customer:'+id),p_action:'quote'})});
    if((isOwner||draftEnabled)&&result.status===200&&customer?.id===(isOwner?pilotConfig.user_id:env('STREETSTREAM_DRAFT_TEST_USER_ID'))){
     const pointInfo=await readOnly('info',{map_point_ids:[String(b.pointId)]},await getAccess());
