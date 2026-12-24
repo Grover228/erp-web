@@ -1,7 +1,8 @@
 // Same-origin callback gateway. No Seller/Ozon credentials or service-role key in Vercel.
 const redirectUri='https://streetstream.ru/api/ozon-delivery-oauth';
 const edge='https://jjwmaibsqdaofilxuvaw.supabase.co/functions/v1/ozon-delivery-oauth';
-const baseHeaders={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
+const baseHeaders={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; form-action 'self' https://seller.ozon.ru; base-uri 'none'; frame-ancestors 'none'"};
+const OWNER_FORM='<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ozon Доставка</title><h1>Настройка Ozon Доставки</h1><p>Только для владельца магазина.</p><form method="post" action="/api/ozon-delivery-oauth"><label>Одноразовый код настройки <input name="setup" type="password" autocomplete="off" required></label> <button type="submit">Подключить</button></form></html>';
 const fail=(message,status=503)=>new Response(message,{status,headers:{...baseHeaders,'Content-Type':'text/plain; charset=utf-8'}});
 async function forward(request){
   const url=new URL(request.url);
@@ -26,6 +27,8 @@ async function forward(request){
     const body=request.method==='POST'?await request.text():undefined;
     if(body&&body.length>4096)return fail('Запрос слишком большой.',413);
     const upstream=await fetch(target,{method:request.method,headers,body,redirect:'manual',signal:AbortSignal.timeout(20000)});
+    // Supabase's default function hostname downgrades HTML responses. Render only this known static form, never upstream HTML.
+    if(request.method==='GET'&&!target.search&&upstream.status===200)return new Response(OWNER_FORM,{status:200,headers:{...baseHeaders,'Content-Type':'text/html; charset=utf-8'}});
     const outHeaders=new Headers(baseHeaders);
     const location=upstream.headers.get('location');
     if(location){
@@ -34,7 +37,7 @@ async function forward(request){
       outHeaders.set('location',u.href);
     }
     const setCookie=upstream.headers.get('set-cookie');if(setCookie?.startsWith('__Host-ss-ozon='))outHeaders.set('set-cookie',setCookie);
-    outHeaders.set('content-type',upstream.headers.get('content-type')??'text/plain; charset=utf-8');
+    outHeaders.set('content-type','text/plain; charset=utf-8');
     return new Response(upstream.body,{status:upstream.status,headers:outHeaders});
   }catch{return fail('Связь с сервисом Ozon Доставки временно недоступна.');}
 }
