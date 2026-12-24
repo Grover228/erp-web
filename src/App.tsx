@@ -924,6 +924,7 @@ function App() {
       return (
         <DashboardPage
           showBatchLabels={false}
+          showWebsiteOrders={isAdmin}
           dashboardUserId={session?.user?.id??null}
           onOpenDashboardScanner={canUseScanner?()=>setCurrentScreen("scanner"):undefined}
           onStartDashboardCutting={()=>{setDashboardStartCutting(true);setCurrentScreen("employee-home");}}

@@ -1,3 +1,4 @@
+import WebsiteOrdersReadOnly from "./warehouse/WebsiteOrdersReadOnly";
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import DashboardFbsTasks from "./DashboardFbsTasks";
@@ -21,6 +22,7 @@ type Employee = {
 };
 
 type DashboardPageProps = {
+  showWebsiteOrders?: boolean;
   view?: "production" | "payroll";
   onOpenFbs?: () => void;
   onOpenShift?: (target?:ActiveOperationTarget)=>void;
@@ -338,6 +340,7 @@ function getHoursFromNow(value: string | null) {
 
 export default function DashboardPage({
   view = "production",
+  showWebsiteOrders = false,
   onOpenFbs,
   onOpenShift,
   dashboardUserId,
@@ -1036,6 +1039,7 @@ export default function DashboardPage({
       {!isPayroll && <div className="production-dashboard">
         <DashboardReorder userId={dashboardUserId??null} blocks={[
           ...(onOpenFbs?[{id:"fbs",label:"Ozon ФБС",content:<DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}]:[]),
+          ...(showWebsiteOrders?[{id:"website-orders",label:"Заказы с сайта",content:<WebsiteOrdersReadOnly compact />}]:[]),
           ...(onOpenShift?[{id:"active",label:"Моя операция",content:<DashboardActiveOperation openShift={onOpenShift} openScanner={onOpenDashboardScanner??(()=>onOpenShift())} startCutting={onStartDashboardCutting??(()=>onOpenShift())} />}]:[]),
           ...(showBatchLabels?[{id:"labels",label:"Пачки",content:<DashboardBatchLabels />}]:[]),
           {id:"overview",label:"Производство",content:<Panel title="Дашборд производства" action={

@@ -1,0 +1,31 @@
+CREATE OR REPLACE FUNCTION public.shared_fbs_preview(p_seller text, p_remote jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+AS $function$
+declare c record; r record; w uuid; v_free numeric; v_reserved numeric; v_id uuid; out jsonb:='[]';
+begin
+ perform pg_advisory_xact_lock(hashtext('ozon_fbs_publish'),hashtext(p_seller));
+ if p_remote->>'complete' is distinct from 'true' or p_remote->'warehouse'->>'id' is distinct from '1020005000144499' or p_remote->'warehouse'->>'isRfbs' is distinct from 'false' then raise exception 'warehouse_evidence_invalid'; end if;
+ if not coalesce((p_remote->>'fetchedAt')::timestamptz between now()-interval '30 seconds' and now()+interval '5 seconds',false) or jsonb_typeof(p_remote->'stocks') is distinct from 'array' then raise exception 'warehouse_evidence_stale'; end if;
+ if not exists(select 1 from public.ozon_order_sync_state where seller_client_id=p_seller and scheme='FBS' and status='completed' and refreshed_at between now()-interval '180 seconds' and now()) then raise exception 'orders_not_fresh'; end if;
+ if not exists(select 1 from public.shared_fbs_mode where seller=p_seller and mode='shared' and enabled) then raise exception 'shared_mode_disabled';end if;
+ select id into strict w from public.warehouses where code='PRIMARY' and is_active;
+ for c in select * from public.shared_fbs_catalog where seller=p_seller and enabled order by article loop
+  if exists(select 1 from public.shared_fbs_attempts where seller=p_seller and article=c.article and state in ('sending','uncertain')) then continue; end if;
+  if exists(select 1 from public.ozon_fbs_explicit_stock x where x.seller=p_seller and x.article=c.article and x.id=(select y.id from public.ozon_fbs_explicit_stock y where y.seller=p_seller and y.article=c.article order by y.created_at desc limit 1) and (x.target=0 or x.state<>'verified')) then continue;end if;
+  if (select count(*) from jsonb_array_elements(p_remote->'stocks') x where lower(trim(x->>'article'))=lower(trim(c.article)))<>1 then continue;end if;
+  select x->>'sku' sku,(x->>'free')::numeric free,(x->>'reserved')::numeric reserved,(x->>'present')::numeric present into r from jsonb_array_elements(p_remote->'stocks') x where x->>'article'=c.article;
+  if not found or r.sku is distinct from c.sku or r.reserved<>0 or r.present<>r.free or r.free<0 or r.free<>trunc(r.free) then continue;end if;
+  if (select count(*) from public.ozon_sku_mappings where sku::text=c.sku)<>1 or not exists(select 1 from public.ozon_sku_mappings where sku::text=c.sku and article=c.article) then continue;end if;
+  select coalesce(sum(quantity_available),0),coalesce(sum(quantity_reserved),0) into v_free,v_reserved from public.stock_available_by_warehouse where warehouse_id=w and item_type=c.kind and product_id is not distinct from c.product_id and item_id is not distinct from c.item_id;
+  if v_free<0 or v_reserved<0 or v_free<>trunc(v_free) or v_reserved<>trunc(v_reserved) then continue; end if;
+  if v_free=r.free then update public.shared_fbs_catalog set last_agreed_free=r.free where seller=p_seller and article=c.article;continue;end if;
+  -- A changed remote quantity must first reconcile with imported Ozon orders.
+  if c.last_agreed_free is distinct from r.free then continue;end if;
+  insert into public.shared_fbs_plans(seller,article,sku,warehouse,previous,target,reserved) values(p_seller,c.article,c.sku,'1020005000144499',r.free,v_free,v_reserved) returning id into v_id;
+  out:=out||jsonb_build_array(jsonb_build_object('id',v_id,'article',c.article,'sku',c.sku,'previous',r.free,'target',v_free));
+ end loop;
+ return jsonb_build_object('changes',out);
+end $function$
+
