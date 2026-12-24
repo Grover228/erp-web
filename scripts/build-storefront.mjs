@@ -30,3 +30,6 @@ await cp('storefront/shop/index.html',resolve(root,'shop/index.html'));
 await cp('storefront/shop/shop.css',resolve(root,'shop/shop.css'));
 await build({entryPoints:['storefront/shop/shop.mjs'],bundle:true,platform:'browser',format:'esm',outfile:resolve(root,'shop/shop.js'),minify:true});
 console.log('Verified isolated customer shop preview');
+
+await cp('storefront/shop/qa.html',resolve(root,'shop/qa.html'));
+await build({entryPoints:['storefront/shop/qa.mjs'],bundle:true,platform:'browser',format:'esm',outfile:resolve(root,'shop/qa.js'),minify:true});
