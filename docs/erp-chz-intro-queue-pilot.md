@@ -1,0 +1,31 @@
+# «На подпись» — отдельная очередь ввода в оборот
+  
+Кандидат для review; рабочие таблицы, FBO, отгрузки, витрина и остатки не менялись. Живой вызов подписи/ввода не выполнялся.
+
+## Пользовательский сценарий
+- Дашборд администратора: один компактный блок «На подпись: N кодов», без списка серийных кодов. N — точный count строк queued+prepared (подтверждённые, ещё не подписанные). При раскрытии — документы с числом изделий и статусами.
+- До предложения покупателю: при физической подготовке собственного изделия/пачки нажать «Добавить проверенное изделие или пачку до продажи», отсканировать КИЗ или QR завершённой пачки, подтвердить нанесение и наличие всех изделий. Проверка сопоставляет ERP, готовую продукцию, GTIN, разрешительные документы, настоящий статус ГИС МТ. Неизвестные старые/складские остатки автоматически не добавляются; нужна инвентаризация и собственные действительные записи. INTRODUCED пропускается; APPLIED можно поставить в очередь. Другие/ошибочные состояния не включаются.
+- FBS: если при проверке заказа обнаружен APPLIED, можно добавить тот же физически подтверждённый скан в очередь как исправление, но отгрузка/привязка остаётся запрещённой до подтверждения INTRODUCED. Это не означает разрешение выставить или продать товар с не введённым КИЗ. Нет автоматической публикации/изменения доступности.
+- Вечером нажать «Сформировать документ» (до 1000 шт. за раз). Сервер заново сверяет все КИЗ с ГИС МТ, уже введённые не повторяет. Только после явного подтверждения оператора — отдельная подпись Рутокеном через действующий CryptoPro и отправка документа. Удаление или автоматический повтор документа не предусмотрены.
+- Закрытие смены никак не меняется.
+
+## Безопасность
+- Новые таблицы chz_intro_queue, chz_intro_queue_documents, chz_intro_reminder_claims, RLS service_role only, уникальные code_id/CIS.
+- Queue RPC получает подтверждённый точный состав; повторное сканирование идемпотентно. Подготовка/claim submit атомарны, перед запросом к ЧЗ документ помечается submitting. Повтор при submitting/submitted/uncertain/rejected запрещён; неизвестный ответ требует ручной сверки.
+- FBO API/экран/документы не меняются. Узкий guard существующей таблицы claims через общий lock на batch_id запрещает только пересечение FBS очереди с FBO документом. Остальные FBO пачки не блокируются. После подтверждения статуса INTRODUCED FBO исключает уже введённые коды по своему прежнему алгоритму.
+- Отдельные выключенные по умолчанию флаги CHZ_INTRO_QUEUE_WRITE_ENABLED и CHZ_INTRO_QUEUE_SUBMIT_ENABLED. Сначала схема/тест на отдельной БД и review edge. После одобрения отдельно включить очередь, затем отдельно согласовать подпись первой реальной партии. Server verifies admin and valid Rutoken-signed payload exact, no background submission.
+
+## PWA напоминание 16:35 МСК
+ERP уже имеет service-worker, подписки, erp-push, отдельный 19:00 МСК cron смены. Подготовлен отдельный action run-chz-signature-check и SQL supabase/sql/chz_intro_queue_reminder_prepare.sql, **не migration** и не применён. Не меняет прежний cron.
+- Для включения после review: сохранить рабочие VAPID/cron secrets как есть; развернуть дополнение erp-push с тем же verify_jwt=false и server cron secret, настроить только CHZ_INTRO_REMINDER_ENABLED=true и CHZ_INTRO_REMINDER_USER_ID=верифицированный UUID Лёши, активного администратора. Проверить существующую включённую подписку телефона и exact count.
+- Сначала контроль на тестовой БД/подписке (без отправки реального уведомления), затем отдельно согласовать запуск optional cron на 13:35 UTC (16:35 МСК). При точном положительном count — перед отправкой уникальный durable claim (user_id, local_day), повторная сверка count, push только владельцу. Если очередь нулевая/не доступна/настройки не подтверждены, уведомление не отправляется. Ссылка открывает дашборд и блок документов. Повтор после неизвестного результата не выполняется. Резервное уведомление Dot должно проверять claim/accepted, чтобы не дублировать доставленное push.
+- Отключение — флаг false и отдельный unschedule только job erp-push-chz-signature-1635-msk; рабочий shift job сохранён.
+
+## Тесты
+marking.test.mjs, queue.test.mjs, queue-sql.test.mjs. Для последнего требуется временный dev-пакет @electric-sql/pglite; запускается строго на синтетической in-memory БД, никогда на живом проекте. Необходим ещё review живой Deno упаковки относительных зависимостей, RLS/конкурентных транзакций на отдельном Supabase/Postgres, затем отдельное согласование активации. Preview Vercel без нового backend честно показывает «данные не подтверждены», а не фальшивый N=0. 
+
+## Reviewed rollout on 248
+- Deploy add-only migration without installing a trigger. Verify 0 new rows and guard_ready=false; write, submit, reminder flags remain false. Existing FBO path remains untouched. Optional read-only Edge deployment can show actual confirmed count; no writes.
+- Separate, explicitly approved step: test PostgreSQL default READ COMMITTED; run `supabase/sql/chz_intro_queue_guard_activate.sql` after staging tests. It guards only a batch with an active signature claim, serializes both directions, and fails closed at other isolation levels. Concurrent multi-batch attempts may get a safe PostgreSQL deadlock abort, so keep normal retry/reconciliation (no external doc retry). Enable queue writes only once guard_ready=true; then controlled physical scan only. Enable submission only after separate exact document/Rutoken workflow review and user confirmation. No live signatures in QA.
+- If reverting: disable write/submit/reminder flags, unschedule only the separate queue cron, wait for in-flight requests to settle. Frontend rollback is always possible without altering journals. If any active claims remain, retain guard and reconcile under official status checks; do not delete histories. Only when none remain (including uncertain/rejected), run `supabase/sql/chz_intro_queue_guard_rollback.sql`; it refuses active claims under the same activation lock and preserves journal. Do not drop tables.
+- Test `node --test scripts/chz-guard-concurrency.test.mjs` with pinned embedded-postgres in an isolated local temp cluster. Tests use synthetic IDs and two independent transactions only, no network calls to production data.
