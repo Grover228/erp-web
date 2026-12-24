@@ -27,6 +27,9 @@ import { build } from 'esbuild';
 await mkdir(resolve(root,'shop'),{recursive:true});
 await cp('storefront/shop/index.html',resolve(root,'shop/index.html'));
 await cp('storefront/shop/shop.css',resolve(root,'shop/shop.css'));
+await cp('storefront/shop/cities-ru.json',resolve(root,'shop/cities-ru.json'));
+await cp('node_modules/leaflet/dist/leaflet.css',resolve(root,'shop/leaflet.css'));
+await cp('node_modules/leaflet/dist/images',resolve(root,'shop/images'),{recursive:true});
 await cp('storefront/shop/legal.css',resolve(root,'shop/legal.css'));
 await cp('storefront/shop/legal.html',resolve(root,'shop/legal.html'));
 const legal=await readFile(resolve(root,'shop/legal.html'),'utf8');for(const id of ['seller','payment','returns','offer','terms','privacy']){if(!legal.includes('id="'+id+'"'))throw Error('Missing legal section '+id);for(const page of [site,await readFile(resolve(root,'shop/index.html'),'utf8')])if(!page.includes('/shop/legal.html#'+id))throw Error('Missing legal footer link '+id);}
