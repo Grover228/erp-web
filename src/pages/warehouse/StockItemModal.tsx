@@ -231,7 +231,7 @@ function renderColor(row: StockRow) {
 
   return (
     <span style={colorChipStyle}>
-      <span
+      <span data-erp-color-swatch=""
         style={{
           ...colorDotStyle,
           background: row.colorHex || "#e2e8f0",

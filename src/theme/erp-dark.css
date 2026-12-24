@@ -1,0 +1,101 @@
+/* Persistent, device-local ERP theme; storefront is a distinct entrypoint. */
+.erp-theme-picker {
+  min-width: 0;
+  border: 1px solid #3b4c68;
+  border-radius: 12px;
+  padding: 9px;
+  margin: 20px 0 10px;
+  color: #fff;
+}
+.erp-theme-picker legend {
+  color: #c5d3e7;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0 5px;
+}
+.erp-theme-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.erp-theme-option {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  place-items: center;
+  min-height: 44px;
+  padding: 5px 2px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 11px;
+  color: #dce8fb;
+}
+.erp-theme-option span:first-of-type { font-size: 19px; line-height: 1; }
+.erp-theme-option input[type="radio"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.erp-theme-option:has(input:checked) {
+  color: #fff;
+  background: #244675;
+  border-color: #91bdff;
+}
+.erp-theme-option:has(input:focus-visible) { outline: 2px solid #91bdff; outline-offset: 2px; }
+
+@media screen {
+  html[data-erp-theme="dark"] {
+    --erp-bg: #101722;
+    --erp-surface: #182332;
+    --erp-surface-soft: #202e3e;
+    --erp-text: #e4ebf5;
+    --erp-text-muted: #a8b8cb;
+    --erp-border: #34465b;
+    --erp-border-strong: #435a74;
+    --erp-primary: #92bfff;
+    --erp-primary-dark: #b3d1ff;
+    --erp-primary-soft: #1a334e;
+    --erp-success: #8ae2a8;
+    --erp-warning: #f5c77e;
+    --erp-danger: #fda4af;
+    --erp-shadow-sm: 0 1px 3px rgb(0 0 0 / .16);
+    --erp-shadow-md: 0 10px 24px rgb(0 0 0 / .24);
+    --erp-shadow-lg: 0 18px 42px rgb(0 0 0 / .35);
+    background: var(--erp-bg);
+    color: var(--erp-text);
+    color-scheme: dark;
+  }
+  html[data-erp-theme="dark"] body { background: var(--erp-bg); }
+  html[data-erp-theme="dark"] input:not([type="color"]),
+  html[data-erp-theme="dark"] select,
+  html[data-erp-theme="dark"] textarea {
+    background: var(--erp-surface-soft) !important;
+    color: var(--erp-text) !important;
+    -webkit-text-fill-color: var(--erp-text) !important;
+    border-color: var(--erp-border-strong) !important;
+    caret-color: var(--erp-primary) !important;
+  }
+  html[data-erp-theme="dark"] input[type="color"] { background: var(--erp-surface) !important; }
+  html[data-erp-theme="dark"] input::placeholder,
+  html[data-erp-theme="dark"] textarea::placeholder { color: #a8b8cb !important; }
+  html[data-erp-theme="dark"] input:focus,
+  html[data-erp-theme="dark"] select:focus,
+  html[data-erp-theme="dark"] textarea:focus {
+    border-color: #92bfff !important;
+    box-shadow: 0 0 0 3px rgb(146 191 255 / .22) !important;
+  }
+  html[data-erp-theme="dark"] th { background: var(--erp-surface-soft); color: var(--erp-text-muted); }
+  html[data-erp-theme="dark"] tr:hover td { background: #233348; }
+  html[data-erp-theme="dark"] button[aria-label="Открыть меню"] > span { background: var(--erp-text) !important; }
+  html[data-erp-theme="dark"] .bg-white { background-color: var(--erp-surface); }
+  html[data-erp-theme="dark"] .text-slate-500,
+  html[data-erp-theme="dark"] .text-slate-600 { color: var(--erp-text-muted); }
+  html[data-erp-theme="dark"] .text-green-700 { color: var(--erp-success); }
+  html[data-erp-theme="dark"] .bg-emerald-600 { background-color: #166b49; }
+  html[data-erp-theme="dark"] .border { border-color: var(--erp-border); }
+  html[data-erp-theme="dark"] .bm-chart text[fill="#526777"] { fill: var(--erp-text-muted); }
+  html[data-erp-theme="dark"] .bm-chart text[fill="#986728"] { fill: var(--erp-warning); }
+  html[data-erp-theme="dark"] .bm-chart polyline[stroke="#64748b"] { stroke: var(--erp-text-muted); }
+}

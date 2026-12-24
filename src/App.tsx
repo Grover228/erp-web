@@ -1,5 +1,9 @@
 import {installScanFeedbackUnlock} from "./integrations/scanFeedback";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useErpTheme } from "./theme/erpTheme";
+import ErpThemeSelector from "./theme/ErpThemeSelector";
+import "./theme/erp-dark.css";
+import "./theme/legacy-dark.generated.css";
 import Production, { type ProductionTab } from "./Production";
 import QRScanner from "./QRScanner";
 import AuthPage from "./AuthPage";
@@ -123,6 +127,7 @@ function isScreen(value: string | null): value is Screen {
 }
 
 function App() {
+  const { preference, chooseTheme } = useErpTheme();
   useEffect(() => installScanFeedbackUnlock(), []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [chzPrintOpen,setChzPrintOpen]=useState(false);
@@ -1325,6 +1330,7 @@ function App() {
                 );
               })}
             </div>
+            <ErpThemeSelector preference={preference} onChoose={chooseTheme} />
           </aside>
         </div>
       )}

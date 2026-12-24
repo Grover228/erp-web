@@ -1372,7 +1372,7 @@ function ColorValue({ color }: { color: ColorItem | null }) {
 
   return (
     <span style={colorValueStyle}>
-      <span
+      <span data-erp-color-swatch=""
         style={{
           ...colorSwatchStyle,
           background: color.hex || "#e5e7eb",
@@ -1389,7 +1389,7 @@ function ColorPreview({ color }: { color: ColorItem | null }) {
 
   return (
     <div style={colorPreviewStyle}>
-      <span
+      <span data-erp-color-swatch=""
         style={{
           ...colorSwatchStyle,
           background: color.hex || "#e5e7eb",
