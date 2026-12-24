@@ -1,4 +1,4 @@
-import {unlockScanFeedback,playScanFeedback,requestScanVibration} from "./integrations/scanFeedback";
+import {unlockScanFeedback,playScanFeedback,requestScanVibrationDetailed,describeScanVibration} from "./integrations/scanFeedback";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Html5Qrcode, Html5QrcodeScannerState } from "html5-qrcode";
 import { supabase } from "./supabase";
@@ -169,6 +169,7 @@ export default function QRScanner({
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const lastScannedRef = useRef("");
+  const processingScanRef=useRef(false);
   const lastRejectedBasketRef=useRef({text:"",time:0});
   const isStartingRef = useRef(false);
 
@@ -177,8 +178,11 @@ export default function QRScanner({
   const [errorMessage, setErrorMessage] = useState("");
   const [soundUnavailable,setSoundUnavailable] = useState(false);
   const [vibrationTestResult,setVibrationTestResult] = useState("");
+  const [scanVibrationResult,setScanVibrationResult] = useState("");
+  function testVibration(){setVibrationTestResult(describeScanVibration(requestScanVibrationDetailed("success")));}
+  function vibrationDiagnostics(){return <details style={{marginTop:8,fontSize:12,color:"#475569"}}><summary>Проверка вибрации</summary><button type="button" style={{marginTop:6,padding:6,borderRadius:6,border:"1px solid #cbd5e1",background:"#fff"}} onClick={testVibration}>Проверить вибрацию (1 сек)</button>{vibrationTestResult&&<div role="status" style={{marginTop:4}}>Тест: {vibrationTestResult}</div>}</details>;}
   const [needsCameraActivation,setNeedsCameraActivation] = useState(()=>typeof navigator!=="undefined" && typeof navigator.vibrate==="function" && navigator.userActivation?.hasBeenActive===false);
-  function feedback(kind:"success"|"error"){if(!playScanFeedback(kind))setSoundUnavailable(true);}
+  function feedback(kind:"success"|"error"){if(!playScanFeedback(kind,result=>setScanVibrationResult(describeScanVibration(result))))setSoundUnavailable(true);}
   function scanError(message:string){setErrorMessage(message);feedback("error");}
   const [successMessage, setSuccessMessage] = useState("");
 
@@ -232,7 +236,9 @@ export default function QRScanner({
       const state = scannerRef.current.getState();
 
       if (state === Html5QrcodeScannerState.SCANNING) {
-        scannerRef.current.pause(true);
+        // Halt decoding, not the video stream, as in FBO. This avoids
+        // changing the camera/video lifecycle while a result is processed.
+        scannerRef.current.pause(false);
       }
 
       setIsScanning(false);
@@ -345,9 +351,10 @@ export default function QRScanner({
   async function handleDecodedText(decodedText: string) {
     if (!decodedText.trim()) return;
 
-    if (lastScannedRef.current === decodedText) return;
+    if (processingScanRef.current || lastScannedRef.current === decodedText) return;
+    processingScanRef.current=true;
     lastScannedRef.current = decodedText;
-
+    try {
     await pauseScannerAfterScan();
     const containerCode = decodedText.trim().replace(/^ERP:CONTAINER:/i, "");
     if (basketStepRef.current === "scan") {
@@ -375,6 +382,7 @@ export default function QRScanner({
       return;
     }
     await findBatchByQr(decodedText);
+    } finally {processingScanRef.current=false;}
   }
 
   async function startScanner() {
@@ -647,10 +655,8 @@ export default function QRScanner({
 
         {needsCameraActivation && <button type="button" style={{marginTop:8,padding:10,borderRadius:8,border:"1px solid #cbd5e1",background:"#fff",fontWeight:700}} onClick={()=>{setNeedsCameraActivation(false);void unlockScanFeedback();void startScanner();}}>Включить камеру</button>}
         {soundUnavailable && <button type="button" style={{marginTop:6,padding:8,borderRadius:8,border:"1px solid #cbd5e1",background:"#fff"}} onClick={()=>void unlockScanFeedback().then(ok=>{setSoundUnavailable(!ok);if(ok)feedback("success");})}>Включить звук сканера</button>}
-        <div style={{marginTop:8,fontSize:12,color:"#475569"}}>
-          <button type="button" style={{padding:6,borderRadius:6,border:"1px solid #cbd5e1",background:"#fff"}} onClick={()=>setVibrationTestResult(requestScanVibration("success")?"Запрос на 1 секунду отправлен.":"Браузер не разрешил вибрацию. Проверьте настройки телефона.")}>Проверить вибрацию</button>
-          {vibrationTestResult && <div role="status" style={{marginTop:4}}>{vibrationTestResult}</div>}
-        </div>
+        {vibrationDiagnostics()}
+        {scanVibrationResult&&<small role="status" style={{display:"block",color:"#475569",marginTop:4}}>Скан: {scanVibrationResult}</small>}
         {!isScanning && !needsCameraActivation && (
           <div role="status" style={{ marginTop: 8, color: "#475569", fontSize: 14 }}>
             {isStarting ? "Запускаю камеру…" : "Камера остановлена."}
@@ -835,6 +841,8 @@ export default function QRScanner({
               </button>
             </div>
 
+            {scanVibrationResult&&<small role="status" style={{color:"#475569"}}>Скан: {scanVibrationResult}</small>}
+            {vibrationDiagnostics()}
             {errorMessage && (
               <div role="alert" style={{padding:14,background:"#fef2f2",border:"2px solid #ef4444",borderRadius:12,color:"#991b1b",fontWeight:800,wordBreak:"break-word",flexShrink:0,position:"sticky",top:0,zIndex:2}}>
                 Ошибка запуска: {errorMessage}
