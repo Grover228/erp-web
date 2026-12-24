@@ -40,12 +40,14 @@
         background: #111416 url('/splash-1080x1920.png') 50% 36.8538% / 114.8936% 339.2226% no-repeat;
       }
       #app-splash {z-index: 999999; pointer-events: none; opacity: 1; transition: opacity 220ms ease;}
+      #app-splash .stream-startup__brand {animation: stream-startup-in 220ms ease-out;}
+      @keyframes stream-startup-in {from{opacity:.4}to{opacity:1}}
       #app-splash.app-splash--hide {opacity: 0;}
-      @media (prefers-reduced-motion: reduce) {#app-splash {transition: none;}}
+      @media (prefers-reduced-motion: reduce) {#app-splash {transition: none;} #app-splash .stream-startup__brand{animation:none;}}
     </style>
   </head>
 
-  <body>
+  <body style="margin:0;background:#090b0c">
     <div id="app-splash" class="stream-startup" aria-hidden="true"><span class="stream-startup__brand"></span></div>
     <div id="root"></div>
     <script src="/cadesplugin_api.js"></script>

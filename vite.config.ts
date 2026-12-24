@@ -6,12 +6,13 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: "autoUpdate",
+      registerType: "prompt",
+      injectRegister:false,
       workbox: {
         importScripts: ["/erp-push-sw.js"],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
-        skipWaiting: true,
+        skipWaiting: false,
         navigateFallback: null,
         globPatterns: ["**/*.{js,css,png,svg,ico,woff2,mp3}"],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
@@ -24,7 +25,9 @@ export default defineConfig({
         theme_color: "#111827",
         background_color: "#f3f4f6",
         display: "standalone",
-        start_url: "/",
+        id: "/",
+        scope:"/",
+        start_url: "/erp/",
         icons: [
           {
             src: "/pwa-192x192.png",
