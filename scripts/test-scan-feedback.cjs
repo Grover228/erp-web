@@ -22,5 +22,6 @@ e.installScanFeedbackUnlock()();assert.deepEqual(events,['pointerup','keydown','
 const f=fs.readFileSync('src/pages/OzonFboPackingTest.tsx','utf8'),q=fs.readFileSync('src/QRScanner.tsx','utf8');
 assert.equal((f.match(/feedback\("success"\)/g)||[]).length,2);assert.ok(f.includes('feedback("error")'));assert.ok(q.includes('changeBasketStep("ready")'));assert.ok(q.includes('feedback("success")'));assert.ok(q.includes('scanError(message)'));
 assert.ok(q.includes('requestScanVibration("success")'));assert.ok(q.includes('Проверить вибрацию'));
-console.log('20 feedback checks passed: sound, vibration, gesture unlock, scan success and error wiring.');
+assert.ok(q.includes('navigator.userActivation?.hasBeenActive===false'));assert.ok(q.includes('if (!needsCameraActivation) startScanner()'));assert.ok(q.includes('void unlockScanFeedback();void startScanner()'));
+console.log('23 feedback checks passed: sound, vibration, gesture unlock, scan success and error wiring.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
