@@ -1,3 +1,4 @@
+import {initDeliveryPickup} from './delivery-pickup.mjs';
 import {createClient} from '@supabase/supabase-js';import {products,normalize,total,mergeGuest,change,hasUnpriced} from './cart-core.mjs';
 const db=createClient("https://b90c67a9264dea448e7e4d1d937a657f.supa.tatnet.cloud","sb_publishable_E3Qxs6boqz8bCkfmPBcEwcwykudG",{auth:{storageKey:'streetstream-customer-auth-v1',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const G='streetstream.shop.guest.v1';const $=id=>document.getElementById(id);
@@ -19,5 +20,6 @@ $('auth').addEventListener('submit',e=>{e.preventDefault();void authAction('logi
 $('logout').addEventListener('click',async()=>{busy=true;render();try{await queue;const {error}=await db.auth.signOut();if(error)throw error;user=null;cart=guest();$('display-name').value='';$('orders').replaceChildren();note('Вы можете покупать без регистрации.')}catch(e){note('Не удалось выйти. Попробуйте ещё раз.')}finally{busy=false;render()}});
 $('save-profile').addEventListener('click',async()=>{if(!user||busy)return;const name=$('display-name').value.trim();const {error}=await db.from('customer_profiles').upsert({user_id:user.id,display_name:name||null,updated_at:new Date().toISOString()});note(error?'Не удалось сохранить имя.':'Имя сохранено.')});
 $('nav-cart').onclick=()=>$('cart').scrollIntoView({behavior:'smooth'});$('nav-account').onclick=()=>$('account').scrollIntoView({behavior:'smooth'});
-$('demo-order').onclick=()=>{$('checkout-message').textContent='Стоимость товаров: '+fmt(total(cart))+'. Доставка рассчитывается отдельно; на этом этапе платежи и доставка отключены.'};
+const delivery=initDeliveryPickup({message:s=>$('checkout-message').textContent=s});
+$('demo-order').onclick=()=>{$('checkout-message').textContent=delivery.selected()?'Пункт выбран. Расчёт доставки появится после подтверждения телефона покупателя. Оплата пока недоступна.':'Выберите пункт выдачи Ozon. Оплата пока недоступна.'};
 (async()=>{cart=guest();render();try{const {data,error}=await db.auth.getSession();if(error)throw error;if(data.session)await loadAccount(data.session.user);else note('Войти или зарегистрироваться можно по желанию.')}catch{note('Не удалось подключить личный кабинет. Корзина гостя доступна.')}finally{busy=false;render()}})();
