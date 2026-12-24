@@ -19,6 +19,7 @@ def setup(page,verified=False,owner=False):
             b=route.request.post_data_json;assert b['p_proof']=='test-proof-only' and b['p_recipient_name']=='Тестовый покупатель';assert b.get('p_contact_phone')==('79990000000' if owner else None);state['draftCalls']+=1;route.fulfill(status=200,json={'ok':True,'draft':{'id':'00000000-0000-0000-0000-000000000022','status':'test_awaiting_payment','total_kopecks':23400}})
         elif 'customer_carts' in url: route.fulfill(status=200,json={'items':{'wipes-3':1}} if route.request.method=='GET' else {})
         elif 'customer_profiles' in url:route.fulfill(status=200,json={'display_name':'Тест'})
+        elif 'customer_order_drafts' in url:route.fulfill(status=200,json=([{'id':'00000000-0000-0000-0000-000000000022','status':'test_awaiting_payment','total_kopecks':23400,'created_at':'2026-12-24T00:00:00Z','pickup_address':'Тестовый ПВЗ'}] if state['draftCalls'] else []))
         elif 'customer_orders' in url:route.fulfill(status=200,json=[])
         else:route.fulfill(status=200,json=fake['user'])
     page.route('https://b90c67a9264dea448e7e4d1d937a657f.supa.tatnet.cloud/**',route_customer)
@@ -79,7 +80,7 @@ try:
     page.locator('#delivery-calc').click()
     page.get_by_text('Предварительный итог:').wait_for(timeout=10000)
     assert '234' in page.locator('#delivery-quote').inner_text()
-    page.locator('#delivery-recipient-name').fill('Тестовый покупатель');page.locator('#delivery-save-draft').click();page.get_by_text('Тестовый заказ сохранён:',exact=False).wait_for(timeout=10000);assert state['draftCalls']==1
+    page.locator('#delivery-recipient-name').fill('Тестовый покупатель');page.locator('#delivery-save-draft').click();page.get_by_text('Тестовый заказ сохранён:',exact=False).wait_for(timeout=10000);assert state['draftCalls']==1;assert '234' in page.locator('#draft-orders').inner_text()
     state['quoteFail']=True
     page.locator('#delivery-calc').click()
     page.get_by_text('Не удалось подтвердить доставку всех товаров.',exact=False).wait_for(timeout=10000)
