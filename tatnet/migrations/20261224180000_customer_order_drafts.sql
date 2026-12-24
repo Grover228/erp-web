@@ -9,6 +9,7 @@ create table public.customer_order_drafts (
   pickup_address text not null check(length(pickup_address) between 1 and 512),
   recipient_name text not null check(length(recipient_name) between 1 and 120),
   recipient_phone text not null check(recipient_phone ~ '^7[0-9]{10}$'),
+  recipient_phone_source text not null check(recipient_phone_source in ('auth_verified','owner_authorized_pilot')),
   goods_kopecks bigint not null check(goods_kopecks>0),
   delivery_kopecks bigint not null check(delivery_kopecks>=0),
   total_kopecks bigint generated always as (goods_kopecks+delivery_kopecks) stored,
@@ -25,13 +26,13 @@ create policy customer_own_draft_read on public.customer_order_drafts for select
 -- Only the signed, short-lived quote and authenticated owner's contact are accepted.
 -- Operator configures these two named Vault entries separately before the pilot:
 -- streetstream_order_quote_hmac (64 hex chars), streetstream_draft_test_user_id (UUID).
-create function public.save_customer_order_draft(p_proof text,p_recipient_name text)
+create function public.save_customer_order_draft(p_proof text,p_recipient_name text,p_contact_phone text default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   uid uuid:=auth.uid(); owner_cfg text; key_hex text; msg text; sig text;
   expected bytea; actual bytea; diff int:=0; q jsonb; item jsonb; period jsonb;
   stamp bigint:=extract(epoch from clock_timestamp())::bigint;
-  recipient text; recipient_phone text; confirmed timestamptz; draft public.customer_order_drafts%rowtype;
+  recipient text; recipient_phone text; confirmed timestamptz; email_confirmed timestamptz; source text; allowed_contact text; shown_hash text; draft public.customer_order_drafts%rowtype;
   goods bigint; delivery bigint; quote_uuid uuid; item_count int:=0; distinct_count int;
 begin
   if uid is null then raise exception 'authentication required'; end if;
@@ -68,13 +69,25 @@ begin
   if goods<=0 or goods+delivery<>(q->>'totalKopecks')::bigint or goods+delivery>100000000 then raise exception 'invalid price'; end if;
   recipient:=btrim(regexp_replace(coalesce(p_recipient_name,''),'[[:space:]]+',' ','g'));
   if length(recipient) not between 1 and 120 or recipient~'[[:cntrl:]]' then raise exception 'invalid contact'; end if;
-  select regexp_replace(u.phone,'^\+',''), u.phone_confirmed_at into recipient_phone,confirmed from auth.users u where u.id=uid;
-  if confirmed is null or recipient_phone is null or recipient_phone!~'^7[0-9]{10}$' then raise exception 'confirmed phone required'; end if;
-  insert into public.customer_order_drafts(user_id,quote_id,items,pickup_id,pickup_address,recipient_name,recipient_phone,goods_kopecks,delivery_kopecks,deliveries)
-    values(uid,quote_uuid,q->'items',q->>'pickupId',q->>'pickupAddress',recipient,recipient_phone,goods,delivery,q->'deliveries') on conflict(quote_id) do nothing;
+  source:=coalesce(q->>'recipientSource','auth_verified');
+  if source='owner_authorized_pilot' then
+    select u.email_confirmed_at into email_confirmed from auth.users u where u.id=uid;
+    if email_confirmed is null then raise exception 'confirmed account required'; end if;
+    recipient_phone:=regexp_replace(coalesce(p_contact_phone,''),'[^0-9]','','g');
+    if length(recipient_phone)=11 and left(recipient_phone,1)='8' then recipient_phone:='7'||substr(recipient_phone,2); end if;
+    if recipient_phone!~'^7[0-9]{10}$' then raise exception 'pilot contact invalid'; end if;
+    select decrypted_secret into allowed_contact from vault.decrypted_secrets where name='streetstream_draft_test_phone_hmac';
+    shown_hash:=encode(extensions.hmac(convert_to('owner-contact:v1:'||recipient_phone,'UTF8'),decode(key_hex,'hex'),'sha256'),'hex');
+    if allowed_contact is null or shown_hash<>allowed_contact or q->>'contactHmac' is distinct from shown_hash then raise exception 'pilot contact not allowed'; end if;
+  elsif source='auth_verified' then
+    select regexp_replace(u.phone,'^\+',''), u.phone_confirmed_at into recipient_phone,confirmed from auth.users u where u.id=uid;
+    if confirmed is null or recipient_phone is null or recipient_phone!~'^7[0-9]{10}$' then raise exception 'confirmed phone required'; end if;
+  else raise exception 'invalid contact source'; end if;
+  insert into public.customer_order_drafts(user_id,quote_id,items,pickup_id,pickup_address,recipient_name,recipient_phone,recipient_phone_source,goods_kopecks,delivery_kopecks,deliveries)
+    values(uid,quote_uuid,q->'items',q->>'pickupId',q->>'pickupAddress',recipient,recipient_phone,source,goods,delivery,q->'deliveries') on conflict(quote_id) do nothing;
   select * into draft from public.customer_order_drafts where quote_id=quote_uuid and user_id=uid;
   if draft.id is null then raise exception 'draft unavailable'; end if;
   return jsonb_build_object('ok',true,'draft',jsonb_build_object('id',draft.id,'status',draft.status,'total_kopecks',draft.total_kopecks,'created_at',draft.created_at));
 end;$$;
-revoke all on function public.save_customer_order_draft(text,text) from public,anon,service_role,authenticated;
-grant execute on function public.save_customer_order_draft(text,text) to authenticated;
+revoke all on function public.save_customer_order_draft(text,text,text) from public,anon,service_role,authenticated;
+grant execute on function public.save_customer_order_draft(text,text,text) to authenticated;

@@ -31,10 +31,13 @@ export async function cachedPoints({lat,long,zoom},getAccess){
   const payload={ok:true,points,clusters,cached:false};if(cache.size>=MAX_CACHE)cache.delete(cache.keys().next().value);cache.set(key,{expires:Date.now()+TTL,payload});return payload;
  })();pending.set(key,request);try{return await request}finally{pending.delete(key)}
 }
-export async function verifiedCustomer(token,fetcher=fetch){
+export async function authenticatedCustomer(token,fetcher=fetch){
  if(typeof token!=='string'||!/^[A-Za-z0-9._-]{20,4096}$/.test(token))return null;
  const r=await fetcher(AUTH_URL,{headers:{apikey:AUTH_PUBLIC_KEY,Authorization:'Bearer '+token},signal:AbortSignal.timeout(6000)});
- if(!r.ok)return null;const user=await r.json(),phone=String(user.phone??'').replace(/^\+/,'');
+ if(!r.ok)return null;const user=await r.json();return user&&typeof user.id==='string'?user:null;
+}
+export async function verifiedCustomer(token,fetcher=fetch){
+ const user=await authenticatedCustomer(token,fetcher);if(!user)return null;const phone=String(user.phone??'').replace(/^\+/,'');
  // Do not trust user_metadata, client-entered number, or email confirmation.
  if(!user.id||!user.phone_confirmed_at||!Number.isFinite(Date.parse(user.phone_confirmed_at))||!/^7\d{10}$/.test(phone))return null;
  return {id:String(user.id),phone};

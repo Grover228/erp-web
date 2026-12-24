@@ -1,8 +1,8 @@
-import {signQuote} from './quote-proof.mjs';
+import {signQuote,normalizeContact,contactHmac} from './quote-proof.mjs';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
 import {equal,tokenExchange,hash} from '../ozon-delivery-oauth/logic.mjs';
 import {readOnly,searchRequest,mapIds,parsePoints,buildQuote,parseQuote} from '../ozon-delivery-oauth/read-only.mjs';
-import {cachedPoints,verifiedCustomer,customerQuote} from './public.mjs';
+import {cachedPoints,verifiedCustomer,authenticatedCustomer,customerQuote} from './public.mjs';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer'};
 const reply=(body:Record<string,unknown>,status=200)=>new Response(JSON.stringify(body),{status,headers});
 const env=(n:string)=>Deno.env.get(n)||'';
@@ -27,23 +27,38 @@ Deno.serve(async req=>{
   if(mode==='public'||mode==='preview'){
    const enabled=mode==='preview'?env('OZON_DELIVERY_PREVIEW_POINTS')==='true':env('OZON_DELIVERY_PUBLIC_POINTS')==='true';
    const quoteEnabled=mode==='preview'?env('OZON_DELIVERY_PREVIEW_QUOTE')==='true':env('OZON_DELIVERY_PUBLIC_QUOTE')==='true';
+   const ownerAction=b.action==='owner-status'||b.action==='owner-quote';
+   const pilotConfig=mode==='public'&&ownerAction?await rpc('ozon_delivery_owner_pilot_config',{}):null;
+   const pilotEnabled=pilotConfig?.enabled===true;
    const draftEnabled=quoteEnabled&&env('OZON_DELIVERY_DRAFT_TEST_ENABLED')==='true'&&!!env('STREETSTREAM_ORDER_QUOTE_HMAC')&&!!env('STREETSTREAM_DRAFT_TEST_USER_ID');
    if(b.action==='status')return reply({ok:true,pointsEnabled:enabled,quoteEnabled,draftEnabled,phoneVerificationEnabled:env('OZON_DELIVERY_PHONE_VERIFICATION_ENABLED')==='true'});
-   if(!enabled||!['points','quote'].includes(b.action))return reply({ok:false,code:'delivery_pending'},503);
+   if(!enabled||!['points','quote','owner-status','owner-quote'].includes(b.action))return reply({ok:false,code:'delivery_pending'},503);
    const fingerprint=req.headers.get('x-delivery-client-key')||'';
    if(!/^[a-f0-9]{64}$/.test(fingerprint))return reply({ok:false,code:'invalid_request'},403);
-   if(!await rpc('ozon_delivery_public_allow',{p_subject:fingerprint,p_action:b.action}))return reply({ok:false,code:'too_many_requests'},429);
+   const isOwner=b.action==='owner-status'||b.action==='owner-quote';
+   if(isOwner&&!pilotEnabled)return reply({ok:false,code:'delivery_pending'},503);
+   if(!await rpc('ozon_delivery_public_allow',{p_subject:fingerprint,p_action:b.action==='points'||b.action==='owner-status'?'points':'quote'}))return reply({ok:false,code:'too_many_requests'},429);
    if(b.action==='points')return reply(await cachedPoints({lat:b.lat,long:b.long,zoom:b.zoom},getAccess));
-   if(!quoteEnabled)return reply({ok:false,code:'delivery_pending'},503);
-   const customer=await verifiedCustomer(req.headers.get('x-ss-customer-token')||'');
+   if(!isOwner&&!quoteEnabled)return reply({ok:false,code:'delivery_pending'},503);
+   let customer,contactProof:string|null=null;
+   if(isOwner){
+     const u=await authenticatedCustomer(req.headers.get('x-ss-customer-token')||'');
+     if(!u||u.id!==pilotConfig.user_id||!u.email_confirmed_at||!Number.isFinite(Date.parse(u.email_confirmed_at)))return reply({ok:false,code:'verified_phone_required'},403);
+     if(b.action==='owner-status')return reply({ok:true,ownerPilot:true});
+     const phone=normalizeContact(b.pilotPhone);
+     if(!phone||b.phoneConsent!==true)return reply({ok:false,code:'verified_phone_required'},400);
+     contactProof=await contactHmac(phone,pilotConfig.key);
+     if(!equal(contactProof,pilotConfig.contact_hmac))return reply({ok:false,code:'pilot_contact_not_allowed'},403);
+     customer={id:u.id,phone};
+   }else customer=await verifiedCustomer(req.headers.get('x-ss-customer-token')||'');
    const result=await customerQuote({pointId:b.pointId,lines:b.lines,skuMap:JSON.parse(env('OZON_DELIVERY_SKU_MAP')||'{}'),phoneConsent:b.phoneConsent,verifiedUser:customer,getAccess,allowQuote:async(id:string)=>await rpc('ozon_delivery_public_allow',{p_subject:await hash('customer:'+id),p_action:'quote'})});
-   if(draftEnabled&&result.status===200&&customer?.id===env('STREETSTREAM_DRAFT_TEST_USER_ID')){
+   if((isOwner||draftEnabled)&&result.status===200&&customer?.id===(isOwner?pilotConfig.user_id:env('STREETSTREAM_DRAFT_TEST_USER_ID'))){
     const pointInfo=await readOnly('info',{map_point_ids:[String(b.pointId)]},await getAccess());
     const point=pointInfo.points?.find((x:any)=>x.enabled===true&&String(x.delivery_method?.map_point_id)===String(b.pointId));
     const address=String(point?.delivery_method?.address||'').slice(0,400);
     if(!address)return reply({ok:false,code:'quote_unavailable'},409);
     const q=result.body.quote;
-    const proof=await signQuote({sub:customer.id,pickupId:String(b.pointId),pickupAddress:address,items:b.lines,goodsKopecks:q.goodsKopecks,deliveryKopecks:q.deliveryKopecks,totalKopecks:q.totalKopecks,deliveries:q.deliveries},env('STREETSTREAM_ORDER_QUOTE_HMAC'));
+    const proof=await signQuote({sub:customer.id,pickupId:String(b.pointId),pickupAddress:address,items:b.lines,goodsKopecks:q.goodsKopecks,deliveryKopecks:q.deliveryKopecks,totalKopecks:q.totalKopecks,deliveries:q.deliveries,recipientSource:isOwner?'owner_authorized_pilot':'auth_verified',...(isOwner?{contactHmac:contactProof}:{})},isOwner?pilotConfig.key:env('STREETSTREAM_ORDER_QUOTE_HMAC'));
     return reply({...result.body,draftProof:proof},result.status);
    }
    return reply(result.body,result.status);

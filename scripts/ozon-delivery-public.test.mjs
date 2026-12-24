@@ -26,7 +26,7 @@ test('quote without verified session/consent cannot call Ozon',async()=>{
 });
 test('public Vercel gateway cannot route pilot actions or arbitrary phones',()=>{
  const x=readFileSync('api/ozon-delivery.js','utf8');
- assert.match(x,/\['status','points','quote'\]/);assert.ok(!x.includes('quote-pilot'));assert.ok(!x.includes('body.testPhone'));assert.ok(x.includes('x-ss-customer-token'));
+ assert.match(x,/\['status','points','quote','owner-status','owner-quote'\]/);assert.ok(!x.includes('quote-pilot'));assert.ok(!x.includes('body.testPhone'));assert.ok(x.includes('x-ss-customer-token'));
 });
 test('city search dataset is real and includes requested cities',()=>{
  const cities=JSON.parse(readFileSync('storefront/shop/cities-ru.json','utf8'));
