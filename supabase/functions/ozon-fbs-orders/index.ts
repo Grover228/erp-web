@@ -105,7 +105,9 @@ Deno.serve(async (req: Request) => {
           if(!context.eligible)return json({...context,writeEnabled,readOnly:true});
           // Read CHZ status + prepare an unsigned document only. No state/database writes.
           const chz=await checkChz(context,body.code);
-          return json({...context,writeEnabled,readOnly:true,chz});
+          // The separate dashboard queue owns the persisted draft; never expose full payload here.
+          const {documentText:_,...safeChz}=chz as any;
+          return json({...context,writeEnabled,readOnly:true,chz:safeChz});
         }
         if(!writeEnabled)return json({error:"Пилот привязки пока отключён. Оформите через кабинет Ozon."},409);
         if(body.action==="marking_scan")return json({...await scanMarkedPosting(ozon,body.postingNumber,body.code,body.confirmed,checkChz),writeEnabled});

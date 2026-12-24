@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState} from "react";
 import {Html5Qrcode,Html5QrcodeSupportedFormats} from "html5-qrcode";
 import {supabase} from "../supabase";
+import {invokeChzIntroQueue} from "./DashboardChzSignatureQueue";
 
 type ChzCheck={status:string;documentPrepared:boolean;documentType?:string;documentText?:string;reason:string};
 type Result={eligible:boolean;noLabelConfirmed?:boolean;postingNumber?:string;sku?:string;reason:string;writeEnabled?:boolean;status?:string;errorCodes?:string[];chz?:ChzCheck};
@@ -43,6 +44,8 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [camera,setCamera]=useState(false);
+  const [queueNotice,setQueueNotice]=useState("");
+  const [physical,setPhysical]=useState(false);
   const lock=useRef(false),mounted=useRef(true);
   async function work(fn:()=>Promise<void>){
     if(lock.current)return;
@@ -60,7 +63,7 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
   }
   useEffect(()=>{mounted.current=true;void precheck();return ()=>{mounted.current=false;};},[postingNumber]);
   function edit(value:string){
-    setCode(value);setChz(null);setResult(null);
+    setCode(value);setChz(null);setResult(null);setPhysical(false);setQueueNotice("");
     // Never keep an old shipping exemption after changing the scanned code.
     if(confirmed)onConfirmed(false);
   }
@@ -72,6 +75,13 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
       if(!mounted.current)return;
       setResult(next);setEligible(next.eligible);setWriteEnabled(next.writeEnabled===true);setChz(next.chz??null);
       if(!next.eligible)onConfirmed(false);
+    });
+  }
+  async function enqueue(){
+    if(chz?.status!=="APPLIED"||!code||!physical||lock.current)return;
+    await work(async()=>{
+      const r=await invokeChzIntroQueue("enqueue_single",{code,source:"fbs_scan",physicalConfirmed:true});
+      if(mounted.current){setQueueNotice("На подпись: добавлено "+(r.inserted??0)+", уже в очереди "+(r.existing??0)+", уже в обороте "+(r.alreadyIntroduced??0)+".");setPhysical(false);}
     });
   }
   async function bind(){
@@ -109,7 +119,12 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
         <button type="submit" style={button} disabled={busy||!code||confirmed}>Проверить КИЗ в Честном ЗНАКЕ</button>
       </form>
       {chz&&<div role="status" style={{background:chz.status==="INTRODUCED"?"#dcfce7":"#fff7ed",padding:9,borderRadius:8}}>
-        {chz.reason}{chz.documentPrepared&&<div><b>Документ подготовлен на 1 изделие, не подписан и не отправлен.</b> Отдельный подтверждённый ввод с Рутокеном ещё необходим. После ввода повторите проверку КИЗ.</div>}
+        {chz.status==="APPLIED"?"КИЗ нанесён, но ввод в оборот не подтверждён. Ввод должен быть до предложения товара покупателю. Для исправления добавьте КИЗ в «На подпись», после подтверждения повторите проверку.":chz.reason}
+        {chz.status==="APPLIED"&&<div style={{display:"grid",gap:6,marginTop:8}}>
+          <label><input type="checkbox" disabled={busy} checked={physical} onChange={e=>setPhysical(e.target.checked)}/> Изделие в наличии, КИЗ нанесён физически.</label>
+          <button style={button} disabled={busy||!physical||!code} onClick={()=>void enqueue()}>Добавить тот же КИЗ в «На подпись»</button>
+          {queueNotice&&<small role="status">{queueNotice}</small>}
+        </div>}
       </div>}
       {!confirmed&&<button style={primary} disabled={busy||!code||!writeEnabled||chz?.status!=="INTRODUCED"} onClick={()=>void bind()}>{result?.status==="PROCESSING"?"Повторно проверить привязку КИЗ":"Привязать код к отправлению"}</button>}
       {confirmed&&<><div style={{background:"#dcfce7",padding:10,borderRadius:8,color:"#166534",fontWeight:850}}>Ozon подтвердил КИЗ. Можно без транспортной этикетки, если маркировка считывается с упаковки.</div><button style={button} disabled={busy||!writeEnabled} onClick={()=>void unbind()}>Отвязать КИЗ</button></>}

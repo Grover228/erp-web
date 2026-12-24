@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import DashboardFbsTasks from "./DashboardFbsTasks";
 import DashboardBatchLabels from "./DashboardBatchLabels";
+import DashboardChzSignatureQueue from "./DashboardChzSignatureQueue";
 
 type Employee = {
   id: string;
@@ -1024,6 +1025,7 @@ export default function DashboardPage({
 
       {!isPayroll && <div className="production-dashboard">
         {showBatchLabels && <DashboardBatchLabels />}
+        {onOpenFbs && <DashboardChzSignatureQueue />}
         {onOpenFbs && <DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}
         <Panel title="Дашборд производства" action={
           <button type="button" onClick={() => void loadDashboardData()} disabled={loading} style={secondaryButtonStyle}>

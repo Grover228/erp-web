@@ -26,7 +26,7 @@ export function classifySingleMark(local,response,claimed){
 }
 
 function one(data,error,message){if(error||!Array.isArray(data)||data.length!==1)throw Error(message);return data[0];}
-export async function checkFbsChz(server,context,value,fetcher=fetch,now=Date.now()){
+export async function resolveSingleMark(server,context,value){
  const raw=normalizeMarkedScan(value);
  if(!raw)throw Error("Нужен полный КИЗ.");
  let rows=[];
@@ -57,16 +57,31 @@ export async function checkFbsChz(server,context,value,fetcher=fetch,now=Date.no
  ]);
  if(opsResponse.error||claims.error)throw Error("ERP не подтвердила производственные операции и журнал ввода.");
  const mapping=one(mapResponse.data,mapResponse.error,"Нет единственной карточки Честного ЗНАКА.");
- const local=prepareSingleMark(context,raw,code,batch,order,opsResponse.data,mapping);
+ const actual=context??{eligible:true,offerId:order.product?.article};
+ const local=prepareSingleMark(actual,raw,code,batch,order,opsResponse.data,mapping);
+ return {local,codeId:code.id,batchId:batch.id,article:order.product?.article,gtin:local.all[0].gtin,claimed:Boolean(claims.data?.length)};
+}
+
+export async function readChzToken(server,now=Date.now()){
  const session=await server.from("chz_integration_state").select("gis_token,gis_expires_at").eq("key","default").limit(2);
  const active=one(session.data,session.error,"Нет сессии Честного ЗНАКА.");
  if(!active.gis_token||!Number.isFinite(Date.parse(active.gis_expires_at))||Date.parse(active.gis_expires_at)<=now)throw Error("Сессия ГИС МТ истекла. Войдите в разделе Честный ЗНАК.");
+ return String(active.gis_token);
+}
+
+export async function readChzStatuses(server,local,fetcher=fetch,now=Date.now()){
+ const token=await readChzToken(server,now);
  // Read-only True API status query; do not sign or create a document.
  const res=await fetcher("https://markirovka.crpt.ru/api/v3/true-api/cises/info?pg=lp",{method:"POST",
-   headers:{Authorization:"Bearer "+active.gis_token,Accept:"application/json","Content-Type":"application/json"},
+   headers:{Authorization:"Bearer "+token,Accept:"application/json","Content-Type":"application/json"},
    body:JSON.stringify(local.all.map(c=>c.cis)),redirect:"error",signal:AbortSignal.timeout(35000)});
  if(!res.ok)throw Error("Честный ЗНАК не подтвердил статус (HTTP "+res.status+").");
  const data=await res.json().catch(()=>null);
  if(!data)throw Error("Честный ЗНАК вернул неизвестный ответ.");
- return classifySingleMark(local,data,Boolean(claims.data?.length));
+ return data;
+}
+
+export async function checkFbsChz(server,context,value,fetcher=fetch,now=Date.now()){
+ const info=await resolveSingleMark(server,context,value);
+ return classifySingleMark(info.local,await readChzStatuses(server,info.local,fetcher,now),info.claimed);
 }
