@@ -1024,9 +1024,9 @@ export default function DashboardPage({
 
 
       {!isPayroll && <div className="production-dashboard">
-        {showBatchLabels && <DashboardBatchLabels />}
         {onOpenFbs && <DashboardChzSignatureQueue />}
         {onOpenFbs && <DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}
+        {showBatchLabels && <DashboardBatchLabels />}
         <Panel title="Дашборд производства" action={
           <button type="button" onClick={() => void loadDashboardData()} disabled={loading} style={secondaryButtonStyle}>
             {loading ? "Обновляю…" : "Обновить"}

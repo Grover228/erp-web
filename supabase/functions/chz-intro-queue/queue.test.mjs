@@ -47,3 +47,13 @@ test("source safeguards: durable journal, no shift or sales mutations, gated ext
  assert.ok(!sql.includes("employee_shifts"));assert.match(ui,/На подпись/);assert.match(ui,/signChallengeWithCryptoPro/);
  assert.match(push,/CHZ_INTRO_REMINDER_USER_ID/);assert.ok(push.indexOf('chz_intro_reminder_claims").insert')<push.indexOf("pushTo(devices,signatureReminderPayload"));
 });
+
+test("dashboard order puts signature first, FBS second, labels third; unknown count stays unavailable",()=>{
+ const dash=fs.readFileSync("src/pages/DashboardPage.tsx","utf8");
+ assert.ok(dash.indexOf("<DashboardChzSignatureQueue")<dash.indexOf("<DashboardFbsTasks"));
+ assert.ok(dash.indexOf("<DashboardFbsTasks")<dash.indexOf("<DashboardBatchLabels"));
+ const edge=fs.readFileSync("supabase/functions/chz-intro-queue/index.ts","utf8");
+ assert.match(edge,/Number.isSafeInteger\(unsigned.count\)/);
+ const ui=fs.readFileSync("src/pages/DashboardChzSignatureQueue.tsx","utf8");
+ assert.match(ui,/flexWrap:"wrap"/);assert.match(ui,/#fef3c7/);
+});

@@ -86,7 +86,7 @@ export default function DashboardChzSignatureQueue(){
   });
  }
  return <section className="production-fbs-tasks" aria-label="На подпись" style={{display:"grid",gap:9}}>
-  <button type="button" aria-expanded={open} onClick={()=>{setOpen(x=>!x);if(!open&&!lock.current)void work(list);}} style={{...btn,display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",textAlign:"left",background:data&&data.awaitingSignature>0?"#fffbeb":"#fff"}}>
+  <button type="button" aria-expanded={open} onClick={()=>{setOpen(x=>!x);if(!open&&!lock.current)void work(list);}} style={{...btn,display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",textAlign:"left",flexWrap:"wrap",gap:8,background:data&&!failed&&Number(data.awaitingSignature)>0?"#fef3c7":"#fff",borderColor:data&&!failed&&Number(data.awaitingSignature)>0?"#d97706":"#cbd5e1",color:data&&!failed&&Number(data.awaitingSignature)>0?"#92400e":"#0f172a"}}>
    <b>На подпись: {data&&!failed?data.awaitingSignature+" кодов":"—"}</b><span>{open?"⌃":"Открыть документы ›"}</span>
   </button>
   {open&&<div style={{display:"grid",gap:9,background:"#fff",padding:12,border:"1px solid #e2e8f0",borderRadius:10}}>

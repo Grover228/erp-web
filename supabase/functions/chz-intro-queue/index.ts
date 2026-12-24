@@ -55,14 +55,14 @@ async function docRows(server:any,d:any){
 }
 async function list(server:any){
  const [total,unsigned]=await Promise.all([server.from(qTable).select("code_id",{count:"exact",head:true}).eq("status","queued"),server.from(qTable).select("code_id",{count:"exact",head:true}).in("status",["queued","prepared"])]);
- if(total.error||unsigned.error)throw Error("ERP не подтвердила количество очереди.");
+ if(total.error||unsigned.error||!Number.isSafeInteger(total.count)||!Number.isSafeInteger(unsigned.count))throw Error("ERP не подтвердила количество очереди.");
  const [rows,documents]=await Promise.all([
    read(server.from(qTable).select("article").eq("status","queued").order("physically_confirmed_at").limit(1000)),
    read(server.from(dTable).select(docSafe).order("created_at",{ascending:false}).limit(20))
  ]);
  const groups=new Map<string,number>();
  for(const row of rows)groups.set(row.article,(groups.get(row.article)||0)+1);
- return {queued:total.count??0,awaitingSignature:unsigned.count??0,groupedCount:rows.length,groups:[...groups.entries()].map(([article,quantity])=>({article,quantity})),documents,
+ return {queued:total.count,awaitingSignature:unsigned.count,groupedCount:rows.length,groups:[...groups.entries()].map(([article,quantity])=>({article,quantity})),documents,
    writeEnabled:Deno.env.get("CHZ_INTRO_QUEUE_WRITE_ENABLED")==="true",submitEnabled:Deno.env.get("CHZ_INTRO_QUEUE_SUBMIT_ENABLED")==="true"};
 }
 function b64(text:string){let s="";for(const byte of new TextEncoder().encode(text))s+=String.fromCharCode(byte);return btoa(s);}
