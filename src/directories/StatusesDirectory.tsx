@@ -3,6 +3,7 @@ import { CSSProperties } from "react";
 type StatusesDirectoryProps = {
   onOpenProcurement: () => void;
   onOpenWarehouse: () => void;
+  onOpenWebsite?: () => void;
 };
 
 const modules = [
@@ -59,6 +60,7 @@ const modules = [
 export default function StatusesDirectory({
   onOpenProcurement,
   onOpenWarehouse,
+  onOpenWebsite,
 }: StatusesDirectoryProps) {
   return (
     <div style={styles.page}>
@@ -75,7 +77,7 @@ export default function StatusesDirectory({
       </div>
 
       <div style={styles.grid}>
-        {modules.map((module) => (
+        {[...modules,...(onOpenWebsite?[{icon:'🌐',title:'Заказы с сайта',description:'Настройки названий и цветов статусов заказов сайта.',color:'#2563eb',statuses:[]}]:[])].map((module) => (
           <button
             key={module.title}
             style={{
@@ -88,6 +90,7 @@ export default function StatusesDirectory({
                         return;
                       }
 
+                      if (module.title === "Заказы с сайта") {onOpenWebsite?.();return;}
                       if (module.title === "Склад") {
                         onOpenWarehouse();
                       }
