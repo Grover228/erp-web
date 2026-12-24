@@ -5,7 +5,7 @@ type EventSummary={pending:number;unknown:boolean};
 export function summarizeWebsiteEvents(orders:unknown):EventSummary{
  if(!Array.isArray(orders))throw Error('invalid feed');
  const seen=new Set<string>();let pending=0,unknown=false;
- for(const o of orders){if(!o||o.source!=='website'||o.test!==true||typeof o.externalId!=='string'||seen.has(o.externalId))throw Error('invalid feed');seen.add(o.externalId);if(o.stockIssueStatus==='not_processed')pending++;else if(o.stockIssueStatus!=='completed')unknown=true;}
+ for(const o of orders){if(!o||o.source!=='website'||o.test!==true||typeof o.externalId!=='string'||seen.has(o.externalId))throw Error('invalid feed');seen.add(o.externalId);if(o.stockIssueStatus==='completed'||['test_stock_issued','in_assembly','assembled','cancelled'].includes(o.assemblyStatus))continue;if(o.stockIssueStatus==='not_processed'&&(o.assemblyStatus==='new'||o.assemblyStatus===undefined))pending++;else unknown=true;}
  return {pending,unknown};
 }
 export default function WebsiteNotificationBell({onOpenOrders,onOpenSettings}:{onOpenOrders:()=>void;onOpenSettings:()=>void}){

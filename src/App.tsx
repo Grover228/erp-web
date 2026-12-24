@@ -96,7 +96,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.24-256";
+const APP_BUILD = "2026.12.24-257";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -949,6 +949,7 @@ function App() {
       return (
         <DashboardPage
           showBatchLabels={false}
+          showWebsiteOrders={isAdmin}
           showSignatureQueue={isAdmin}
           dashboardUserId={session?.user?.id??null}
           onOpenDashboardScanner={canUseScanner?()=>setCurrentScreen("scanner"):undefined}

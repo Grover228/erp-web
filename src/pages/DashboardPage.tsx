@@ -3,6 +3,7 @@ import { supabase } from "../supabase";
 import DashboardFbsTasks from "./DashboardFbsTasks";
 import DashboardChzSignatureQueue from "./DashboardChzSignatureQueue";
 import DashboardReorder from "./DashboardReorder";
+import WebsiteOrdersReadOnly from "./warehouse/WebsiteOrdersReadOnly";
 import DashboardActiveOperation from "./DashboardActiveOperation";
 import type {ActiveOperationTarget} from "./activeOperationTarget";
 import DashboardBatchLabels from "./DashboardBatchLabels";
@@ -30,6 +31,7 @@ type DashboardPageProps = {
   onOpenDashboardScanner?:()=>void;
   onStartDashboardCutting?:()=>void;
   showBatchLabels?: boolean;
+  showWebsiteOrders?: boolean;
   alerts?: string[];
   alertsOpen?: boolean;
   setAlertsOpen?: React.Dispatch<React.SetStateAction<boolean>>;
@@ -347,6 +349,7 @@ export default function DashboardPage({
   onOpenDashboardScanner,
   onStartDashboardCutting,
   showBatchLabels = false,
+  showWebsiteOrders = false,
   alerts = [],
   alertsOpen: externalAlertsOpen,
   setAlertsOpen: externalSetAlertsOpen,
@@ -1040,6 +1043,7 @@ export default function DashboardPage({
         <DashboardReorder userId={dashboardUserId??null} blocks={[
           ...(showSignatureQueue?[{id:"signature",label:"На подпись",content:<DashboardChzSignatureQueue />}]:[]),
           ...(onOpenFbs?[{id:"fbs",label:"Ozon ФБС",content:<DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}]:[]),
+          ...(showWebsiteOrders?[{id:"website-orders",label:"Заказы с сайта",content:<WebsiteOrdersReadOnly compact />}]:[]),
           ...(onOpenShift?[{id:"active",label:"Моя операция",content:<DashboardActiveOperation openShift={onOpenShift} openScanner={onOpenDashboardScanner??(()=>onOpenShift())} startCutting={onStartDashboardCutting??(()=>onOpenShift())} />}]:[]),
           ...(showBatchLabels?[{id:"labels",label:"Пачки",content:<DashboardBatchLabels />}]:[]),
           {id:"overview",label:"Производство",content:<Panel title="Дашборд производства" action={

@@ -24,6 +24,9 @@ Deno.serve(async req=>{
   const ids=orders.map((o:any)=>o.externalId);
   if(!ids.length)return reply(200,{ok:true,orders});
   const stockIssue=await server.from('stock_movements').select('id,source_document_id,source_document_type,movement_type,item_type,product_id,item_id,warehouse_id,quantity').eq('source_document_type','website_test_stock_issue').in('source_document_id',ids);
-  return reply(200,{ok:true,orders:attachTestIssueStatus(orders,stockIssue.error?null:stockIssue.data)});
+  const enriched=attachTestIssueStatus(orders,stockIssue.error?null:stockIssue.data);
+  const [states,authz]=await Promise.all([server.from('website_order_assembly').select('external_id,status').in('external_id',ids),server.from('website_assembly_authorizations').select('external_id,enabled,allow_test_reservation').in('external_id',ids)]);
+  if(states.error||authz.error)return reply(200,{ok:true,orders:enriched.map((o:any)=>({...o,assemblyStatus:o.stockIssueStatus==='completed'?'test_stock_issued':'unknown',canAssemble:false}))});
+  return reply(200,{ok:true,orders:enriched.map((o:any)=>{const current=states.data?.find((v:any)=>v.external_id===o.externalId)?.status;const allowed=authz.data?.some((a:any)=>a.external_id===o.externalId&&a.enabled===true&&(!o.test||a.allow_test_reservation===true))===true;return {...o,assemblyStatus:o.stockIssueStatus==='completed'?'test_stock_issued':o.stockIssueStatus==='unknown'?'unknown':current||'new',canAssemble:o.stockIssueStatus==='not_processed'&&allowed};})});
  }catch{return reply(503,{ok:false,code:'feed_unavailable'})}
 });
