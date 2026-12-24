@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
 import { openFbsLabelPreview } from "./ozonFbsLabelPreview";
+import OzonFbsMarkingPanel from "./OzonFbsMarkingPanel";
 
 type FbsProduct = {
   offerId: string;
@@ -64,10 +65,18 @@ export default function OzonFbsOrders() {
   const [selected, setSelected] = useState<string[]>([]);
   const [printing, setPrinting] = useState(false);
   const [printMessage, setPrintMessage] = useState("");
+  const [markingOpen,setMarkingOpen]=useState("");
+  const [confirmedNoLabel,setConfirmedNoLabel]=useState<string[]>([]);
+  function markConfirmed(number:string,yes:boolean){
+    setConfirmedNoLabel(current=>yes?[...new Set([...current,number])]:current.filter(n=>n!==number));
+    if(yes)setSelected(current=>current.filter(n=>n!==number));
+  }
 
   function reset() {
     setSelected([]);
     setPrintMessage("");
+    setMarkingOpen("");
+    setConfirmedNoLabel([]);
     setRows([]);
     setCursor("");
     setHasNext(false);
@@ -85,6 +94,8 @@ export default function OzonFbsOrders() {
       setLoading(true);
       setError("");
       if (firstPage) {
+        setMarkingOpen("");
+        setConfirmedNoLabel([]);
         setSelected([]);
         setPrintMessage("");
         setRows([]);
@@ -128,7 +139,7 @@ export default function OzonFbsOrders() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const eligible = rows.filter(row => row.status === "awaiting_deliver");
+  const eligible = rows.filter(row => row.status === "awaiting_deliver"&&!confirmedNoLabel.includes(row.postingNumber));
   async function previewLabels() {
     if (printing || loading || !selected.length) return;
     const numbers = eligible.filter(row => selected.includes(row.postingNumber)).map(row => row.postingNumber);
@@ -152,7 +163,7 @@ export default function OzonFbsOrders() {
         <div>
           <h2 style={{ margin: 0, fontSize: 20, color: "#0f172a" }}>Заказы Ozon FBS</h2>
           <div style={{ fontSize: 13, color: "#64748b", marginTop: 5 }}>
-            Просмотр и печать FBS. Сборка, статусы на Ozon и остатки ERP не изменяются.
+            Просмотр и печать FBS. Для одного маркированного товара можно отдельно проверить КИЗ и привязать его к отправлению, если Ozon разрешил упрощённый процесс.
           </div>
         </div>
         <div style={{ display: "flex", gap: 12, alignItems: "end", flexWrap: "wrap" }}>
@@ -200,11 +211,12 @@ export default function OzonFbsOrders() {
         <section key={row.postingNumber} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 16, padding: 16, display: "grid", gap: 12 }}>
           <div style={{ display: "flex", gap: 12, alignItems: "start", justifyContent: "space-between", flexWrap: "wrap" }}>
             <div>
-              {row.status==="awaiting_deliver" && <label style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
+              {row.status==="awaiting_deliver" && !confirmedNoLabel.includes(row.postingNumber) && <label style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
                 <input type="checkbox" checked={selected.includes(row.postingNumber)} disabled={printing||loading||(!selected.includes(row.postingNumber)&&selected.length>=10)}
                   onChange={e=>setSelected(current=>e.target.checked?[...current,row.postingNumber]:current.filter(n=>n!==row.postingNumber))}/>
                 В комплект печати
               </label>}
+              {confirmedNoLabel.includes(row.postingNumber)&&<div style={{color:"#15803d",fontWeight:800,marginBottom:6}}>КИЗ подтверждён · без транспортной этикетки</div>}
               <div style={{ fontSize: 17, fontWeight: 900, color: "#0f172a" }}>{row.postingNumber}</div>
               <div style={{ color: "#64748b", fontSize: 12, marginTop: 4 }}>{row.warehouse || row.deliveryMethod || "Склад не указан"}</div>
             </div>
@@ -217,6 +229,8 @@ export default function OzonFbsOrders() {
             <span>Плановая отгрузка: {displayDate(row.shipmentDate)}</span>
             <span>Позиций: {row.products.length}</span>
           </div>
+          {row.status==="awaiting_deliver"&&row.products.length===1&&Number(row.products[0].quantity)===1&&<button type="button" style={{...fieldStyle,justifySelf:"start",fontWeight:750}} disabled={loading||printing} onClick={()=>setMarkingOpen(current=>current===row.postingNumber?"":row.postingNumber)}>КИЗ · проверить отгрузку без этикетки</button>}
+          {markingOpen===row.postingNumber&&<OzonFbsMarkingPanel key={row.postingNumber} postingNumber={row.postingNumber} confirmed={confirmedNoLabel.includes(row.postingNumber)} onConfirmed={yes=>markConfirmed(row.postingNumber,yes)} onClose={()=>setMarkingOpen("")}/>}
           <div style={{ display: "grid", gap: 8 }}>
             {row.products.map((item, index) => (
               <div key={item.sku + ":" + index} style={{ borderTop: "1px solid #f1f5f9", paddingTop: 9, display: "flex", justifyContent: "space-between", gap: 14 }}>

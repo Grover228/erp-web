@@ -2,6 +2,8 @@ import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.104.0";
 import { prepareFbsLabels } from "./labels.ts";
+import {readMarkedContext,scanMarkedPosting,unbindMarkedPosting} from "./marking.mjs";
+import {checkFbsChz} from "./marking-chz.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -53,10 +55,10 @@ Deno.serve(async (req: Request) => {
 
     const { data: employee, error: employeeError } = await userClient
       .from("employees")
-      .select("app_role,role")
+      .select("app_role,role,is_active")
       .eq("auth_user_id", auth.user.id)
       .maybeSingle();
-    if (employeeError || (employee?.app_role || employee?.role) !== "admin") {
+    if (employeeError || employee?.is_active === false || (employee?.app_role || employee?.role) !== "admin") {
       return json({ error: "Заказы FBS доступны только администратору ERP." }, 403);
     }
 
@@ -68,6 +70,54 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json().catch(() => ({}));
+
+    // Marked FBS pilot. Reads are safe; the mutation gate stays OFF until a reviewed
+    // deployment is explicitly enabled. Never change seller settings, ship or split.
+    if (["marking_check","marking_chz_check","marking_scan","marking_unbind"].includes(body?.action)) {
+      const writeEnabled=Deno.env.get("OZON_FBS_MARKING_WRITE_ENABLED")==="true";
+      const paths=new Set(["/v3/posting/fbs/get","/v1/posting/fbs/settings/get",
+        "/v1/fbs/posting/product/exemplar/scan","/v1/fbs/posting/product/exemplar/unbind"]);
+      const ozon=async(path:string,payload:Record<string,unknown>)=>{
+        if(!paths.has(path))throw Error("Метод Ozon не разрешён для маркировки.");
+        const changing=path.endsWith("/scan")||path.endsWith("/unbind");
+        if(changing&&!writeEnabled)throw Error("Пилот привязки пока отключён.");
+        const response=await fetch("https://api-seller.ozon.ru"+path,{
+          method:"POST",headers:{"Client-Id":clientId,"Api-Key":apiKey,"Content-Type":"application/json"},
+          body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(18000)
+        });
+        const result=await response.text();
+        // Do not return upstream payload/errors that could contain full marking codes.
+        if(response.status!==200)throw Error("Ozon API: HTTP "+response.status+". Привязка не подтверждена; сверяйте данные в Ozon.");
+        if(!result.trim()){
+          if(path.endsWith("/unbind"))return null;
+          throw Error("Ozon вернул пустой ответ. Привязка не подтверждена.");
+        }
+        try{return JSON.parse(result);}catch{throw Error("Ozon вернул неизвестный ответ. Привязка не подтверждена.");}
+      };
+      try{
+        if(body.action==="marking_check")return json({...await readMarkedContext(ozon,body.postingNumber),writeEnabled,readOnly:true});
+        const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+        if(!service)throw Error("Нет настройки серверной проверки Честного ЗНАКА.");
+        const server=createClient(supabaseUrl,service,{auth:{persistSession:false,autoRefreshToken:false}});
+        const checkChz=(context:any,code:string)=>checkFbsChz(server,context,code);
+        if(body.action==="marking_chz_check"){
+          const context=await readMarkedContext(ozon,body.postingNumber);
+          if(!context.eligible)return json({...context,writeEnabled,readOnly:true});
+          // Read CHZ status + prepare an unsigned document only. No state/database writes.
+          const chz=await checkChz(context,body.code);
+          // The separate dashboard queue owns the persisted draft; never expose full payload here.
+          const {documentText:_,...safeChz}=chz as any;
+          return json({...context,writeEnabled,readOnly:true,chz:safeChz});
+        }
+        if(!writeEnabled)return json({error:"Пилот привязки пока отключён. Оформите через кабинет Ozon."},409);
+        if(body.action==="marking_scan")return json({...await scanMarkedPosting(ozon,body.postingNumber,body.code,body.confirmed,checkChz),writeEnabled});
+        return json({...await unbindMarkedPosting(ozon,body.postingNumber,body.confirmed),writeEnabled});
+      }catch(error){
+        // Timeout or malformed response never authorizes shipping without an Ozon label.
+        return json({error:error instanceof Error && error.name==="Error"?error.message:
+          "Ответ не подтверждён. Не повторяйте автоматически и не сдавайте без сверки в Ozon."},422);
+      }
+    }
     if (body?.action === "print_labels") {
       try {
         const ozon = async (path: string, payload: Record<string, unknown>) => {
