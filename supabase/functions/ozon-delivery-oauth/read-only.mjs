@@ -23,11 +23,12 @@ export function parsePoints(data,lat,long){
   return {id:String(numericId(p.map_point_id)),name:String(p.name??'Пункт выдачи Ozon').slice(0,200),address:String(p.address).slice(0,400),lat,long,distanceKm:Math.round(6371*2*Math.asin(Math.min(1,Math.sqrt(a)))*10)/10};
  }).sort((a,b)=>a.distanceKm-b.distanceKm).slice(0,30);
 }
-export function buildQuote({phone,pointId,lines,skuMap}){
+export function buildQuote({phone,pointId,lines,skuMap,deliverySchema='MIX'}){
  if(!/^7\d{10}$/.test(phone))throw Error('verified Russian mobile required');
  if(!Array.isArray(lines)||!lines.length||lines.length>10||new Set(lines.map(l=>l.id)).size!==lines.length)throw Error('invalid lines');
  const items=lines.map(l=>{if(!Object.hasOwn(skuMap,l.id)||!Number.isInteger(l.quantity)||l.quantity<1||l.quantity>20)throw Error('unknown product');return {sku:numericId(skuMap[l.id]),quantity:l.quantity}});
- return {buyer_phone:phone,delivery_schema:'MIX',delivery_type:{pick_up:{map_point_id:numericId(pointId)}},items};
+ if(!['MIX','FBS','FBO'].includes(deliverySchema))throw Error('invalid schema');
+ return {buyer_phone:phone,delivery_schema:deliverySchema,delivery_type:{pick_up:{map_point_id:numericId(pointId)}},items};
 }
 export function parseQuote(data,requested){
  if(!Array.isArray(data?.splits)||!data.splits.length)return null;
@@ -37,7 +38,7 @@ export function parseQuote(data,requested){
   const money=split.commissions?.total;if(money?.currency!=='RUB'||!/^\d+(\.\d{1,2})?$/.test(money.amount))return null;
   const [r,k='']=money.amount.split('.');const amount=Number(r)*100+Number(k.padEnd(2,'0'));if(!Number.isSafeInteger(amount)||amount<0)return null;kopecks+=amount;
   const ranges=split.delivery_method.timeslots?.map(t=>t.client_date_range).filter(t=>typeof t?.from==='string'&&typeof t?.to==='string'&&Number.isFinite(Date.parse(t.from))&&Date.parse(t.to)>=Date.parse(t.from));if(!ranges?.length)return null;
-  ranges.sort((a,b)=>Date.parse(a.from)-Date.parse(b.from));deliveries.push({schema:split.delivery_schema,from:ranges[0].from,to:ranges[0].to});
+  ranges.sort((a,b)=>Date.parse(a.from)-Date.parse(b.from));deliveries.push({schema:split.delivery_schema,warehouseId:Number.isSafeInteger(Number(split.warehouse_id))&&Number(split.warehouse_id)>0?String(split.warehouse_id):null,from:ranges[0].from,to:ranges[0].to});
   for(const item of split.items){const sku=String(item.sku);if(!want.has(sku)||!Number.isInteger(item.quantity)||item.quantity<1)return null;actual.set(sku,(actual.get(sku)??0)+item.quantity);}
  }
  if(actual.size!==want.size||[...want].some(([sku,q])=>actual.get(sku)!==q)||!Number.isSafeInteger(kopecks))return null;
