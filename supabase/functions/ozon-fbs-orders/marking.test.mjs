@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import fs from "node:fs";
 import {classifyMarkedMono,normalizeMarkedScan,classifyScanResult,readMarkedContext,scanMarkedPosting,unbindMarkedPosting} from "./marking.mjs";
 import {prepareSingleMark,classifySingleMark,checkFbsChz} from "./marking-chz.mjs";
 
@@ -79,7 +80,7 @@ const inn="123456789012";
 const localCode={id:"code-id",code,production_batch_id:"batch-1",status:"printed",printed_at:"2026-12-20T00:00:00Z"};
 const localBatch={id:"batch-1",production_order_id:"order-1",status:"done",current_operation_order:2,completed_quantity:21,chz_gtin:gtin};
 const localOrder={id:"order-1",product_id:"p-1",product:{article:"hat-58"}};
-const ops=[{sort_order:1},{sort_order:2}];
+const ops=[{production_order_id:"order-1",sort_order:1},{production_order_id:"order-1",sort_order:2}];
 const mapping={product_id:"p-1",gtin,tnved:"6505009000",good_mark_flag:true,good_turn_flag:true,raw_data:{producer_inn:inn,good_attrs:[{attr_name:"Декларация о соответствии",attr_value:"TEST-DECL:::2026-01-01"}]}};
 const cisInfo={cis,requestedCis:cis,gtin,ownerInn:inn,producerInn:inn,emissionType:"LOCAL",packageType:"UNIT",productGroup:"lp",markWithdraw:false,statusEx:"EMPTY"};
 const statusOf=(status)=>[{cisInfo:{...cisInfo,status}}];
@@ -105,4 +106,20 @@ test("CHZ status checks exact supplied row and read-only /cises/info query; no d
  const fetcher=async(url,options)=>{calls.push([url,options.method,JSON.parse(options.body)]);return new Response(JSON.stringify(statusOf("INTRODUCED")),{status:200});};
  const out=await checkFbsChz(server,expected,code,fetcher,Date.parse("2026-12-24"));
  assert.equal(out.status,"INTRODUCED");assert.deepEqual(calls,[["https://markirovka.crpt.ru/api/v3/true-api/cises/info?pg=lp","POST",[cis]]]);
+});
+
+test("guarded backend and user workflow preserve legacy print and only exempt confirmed KIZ",()=>{
+ const edge=fs.readFileSync(new URL("./index.ts",import.meta.url),"utf8");
+ const panel=fs.readFileSync("src/pages/OzonFbsMarkingPanel.tsx","utf8");
+ const orders=fs.readFileSync("src/pages/OzonFbsOrders.tsx","utf8");
+ assert.match(edge,/OZON_FBS_MARKING_WRITE_ENABLED/);
+ assert.match(edge,/if \(!writeEnabled\)return json/);
+ assert.match(edge,/employee\?\.is_active === false/);
+ assert.ok(!edge.includes("/v1/posting/fbs/settings/update"));assert.ok(!edge.includes("/v1/posting/fbs/split"));assert.ok(!edge.includes("/v4/posting/fbs/ship"));
+ assert.match(panel,/Html5QrcodeSupportedFormats.DATA_MATRIX/);
+ assert.match(panel,/marking_chz_check/);
+ assert.match(panel,/chz\?\.status!=="INTRODUCED"/);
+ assert.match(panel,/onConfirmed\(next\.noLabelConfirmed===true\)/);
+ assert.match(orders,/!confirmedNoLabel\.includes\(row\.postingNumber\)/);
+ assert.match(orders,/openFbsLabelPreview\(numbers\)/);
 });
