@@ -13,6 +13,7 @@ import DashboardPage from "./pages/DashboardPage";
 import DirectoriesPage from "./pages/DirectoriesPage";
 import ProcurementStatusesPage from "./pages/ProcurementStatusesPage";
 import WarehouseStatusesPage from "./pages/WarehouseStatusesPage";
+import WebsiteOrderStatusesPage from "./pages/WebsiteOrderStatusesPage";
 import type {ActiveOperationTarget} from "./pages/activeOperationTarget";
 import EmployeeMobilePage from "./pages/EmployeeMobilePage";
 import PushNotificationsPanel from "./components/PushNotificationsPanel";
@@ -71,6 +72,7 @@ type Screen =
   | "directory-statuses"
   | "procurement-statuses"
   | "warehouse-statuses"
+  | "website-order-statuses"
   | "ozon-shipment-statuses";
 
 type Employee = {
@@ -128,7 +130,7 @@ function isScreen(value: string | null): value is Screen {
     value === "directory-units" ||
     value === "directory-statuses" ||
     value === "procurement-statuses" ||
-    value === "warehouse-statuses" || value === "ozon-shipment-statuses";
+    value === "warehouse-statuses" || value === "website-order-statuses" || value === "ozon-shipment-statuses";
 }
 
 function App() {
@@ -304,6 +306,8 @@ function App() {
       ? "Закупки и поступления"
       : currentScreen === "ozon-shipment-statuses"
       ? "Статусы Ozon"
+      : currentScreen === "website-order-statuses"
+      ? "Статусы сайта"
       : currentScreen === "warehouse-statuses"
       ? "Складские статусы"
       : "Сканер QR";
@@ -361,6 +365,8 @@ function App() {
       ? "Справочник цветов и размеров"
       : currentScreen === "directory-units"
       ? "Справочник единиц измерения"
+      : currentScreen === "website-order-statuses"
+      ? "Названия и цвета статусов заказов сайта"
       : currentScreen === "directory-statuses"
       ? "Справочник статусов"
       : "Сканирование кодов";
@@ -479,7 +485,7 @@ function App() {
       return;
     }
 
-    if (currentScreen === "website" && !isAdmin) {
+    if ((currentScreen === "website" || currentScreen === "website-order-statuses") && !isAdmin) {
       setCurrentScreen("employee-home");
       return;
     }
@@ -519,7 +525,7 @@ function App() {
         currentScreen === "directory-units" ||
         currentScreen === "directory-statuses" ||
         currentScreen === "procurement-statuses" ||
-        currentScreen === "warehouse-statuses" || currentScreen === "ozon-shipment-statuses") &&
+        currentScreen === "warehouse-statuses" || currentScreen === "website-order-statuses" || currentScreen === "ozon-shipment-statuses") &&
       !canManageDirectories
     ) {
       setCurrentScreen("employee-home");
@@ -698,6 +704,9 @@ function App() {
       case "ozon-shipment-statuses":
         setCurrentScreen("ozon-shipment-statuses");
         break;
+      case "website-order-statuses":
+        setCurrentScreen(isAdmin ? "website-order-statuses" : "directories");
+        break;
       case "warehouse-statuses":
         setCurrentScreen("warehouse-statuses");
         break;
@@ -760,7 +769,7 @@ function App() {
       currentScreen === "directory-units" ||
       currentScreen === "directory-statuses" ||
       currentScreen === "procurement-statuses" ||
-      currentScreen === "warehouse-statuses" || currentScreen === "ozon-shipment-statuses"
+      currentScreen === "warehouse-statuses" || currentScreen === "website-order-statuses" || currentScreen === "ozon-shipment-statuses"
     ) {
       setCurrentScreen("directories");
       return;
@@ -1011,7 +1020,7 @@ function App() {
     if (currentScreen === "directories") {
       if (!canManageDirectories) return renderAccessDenied();
 
-      return <DirectoriesPage onOpenDirectory={handleOpenDirectory} />;
+      return <DirectoriesPage onOpenDirectory={handleOpenDirectory} showWebsiteStatuses={isAdmin} />;
     }
 
     if (currentScreen === "directory-employees") {
@@ -1087,6 +1096,7 @@ function App() {
         <StatusesDirectory
           onOpenProcurement={() => setCurrentScreen("procurement-statuses")}
           onOpenWarehouse={() => setCurrentScreen("warehouse-statuses")}
+          onOpenWebsite={isAdmin?()=>setCurrentScreen("website-order-statuses"):undefined}
         />
       );
     }
@@ -1101,6 +1111,8 @@ function App() {
       if (!canManageDirectories) return renderAccessDenied();
       return <OzonShipmentStatuses />;
     }
+
+    if (currentScreen === "website-order-statuses") return isAdmin ? <WebsiteOrderStatusesPage /> : renderAccessDenied();
 
     if (currentScreen === "warehouse-statuses") {
       if (!canManageDirectories) return renderAccessDenied();
@@ -1270,7 +1282,7 @@ function App() {
                       currentScreen === "directory-units" ||
                       currentScreen === "directory-statuses" ||
                       currentScreen === "procurement-statuses" ||
-                      currentScreen === "warehouse-statuses" || currentScreen === "ozon-shipment-statuses")) ||
+                      currentScreen === "warehouse-statuses" || currentScreen === "website-order-statuses" || currentScreen === "ozon-shipment-statuses")) ||
                   (item.key === "scanner" && currentScreen === "scanner") ||
                   (item.key === "employee-home" &&
                     currentScreen === "employee-home") ||
@@ -1808,3 +1820,4 @@ function App() {
 }
 
 export default App;
+

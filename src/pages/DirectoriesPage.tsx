@@ -4,6 +4,7 @@ import DirectorySearch from "./DirectorySearch";
 
 type DirectoriesPageProps = {
   onOpenDirectory: (directoryKey: string, recordId?: string) => void;
+  showWebsiteStatuses?: boolean;
 };
 
 type IconName = "catalog" | "sheet" | "equipment" | "people";
@@ -40,7 +41,7 @@ function CardHeader({ icon, title, subtitle, id }: { icon: IconName; title: stri
   </header>;
 }
 
-export default function DirectoriesPage({ onOpenDirectory }: DirectoriesPageProps) {
+export default function DirectoriesPage({ onOpenDirectory,showWebsiteStatuses=false }: DirectoriesPageProps) {
   function row(key: string, label: string, detail?: string) {
     return <button key={key} type="button" className="dir-row" onClick={() => onOpenDirectory(key)}>
       <span className="dir-row-copy"><span className="dir-row-label">{label}</span>{detail && <small>{detail}</small>}</span>
@@ -78,10 +79,11 @@ export default function DirectoriesPage({ onOpenDirectory }: DirectoriesPageProp
     <section className="dir-settings" aria-labelledby="dir-settings-title">
       <h2 id="dir-settings-title">Настройки справочников</h2>
       <div className="dir-settings-links">
-        {settings.map(([key,label])=><button type="button" key={key} onClick={()=>onOpenDirectory(key)}>
+        {[...settings,...(showWebsiteStatuses?[["website-order-statuses","Статусы сайта"]] as const:[])].map(([key,label])=><button type="button" key={key} onClick={()=>onOpenDirectory(key)}>
           {label}<Chevron />
         </button>)}
       </div>
     </section>
   </div>;
 }
+
