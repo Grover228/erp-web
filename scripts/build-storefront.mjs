@@ -27,6 +27,10 @@ import { build } from 'esbuild';
 await mkdir(resolve(root,'shop'),{recursive:true});
 await cp('storefront/shop/index.html',resolve(root,'shop/index.html'));
 await cp('storefront/shop/shop.css',resolve(root,'shop/shop.css'));
+await cp('storefront/shop/legal.css',resolve(root,'shop/legal.css'));
+await cp('storefront/shop/legal.html',resolve(root,'shop/legal.html'));
+const legal=await readFile(resolve(root,'shop/legal.html'),'utf8');for(const id of ['seller','payment','returns','offer','terms','privacy']){if(!legal.includes('id="'+id+'"'))throw Error('Missing legal section '+id);for(const page of [site,await readFile(resolve(root,'shop/index.html'),'utf8')])if(!page.includes('/shop/legal.html#'+id))throw Error('Missing legal footer link '+id);}
+console.log('Verified legal page and footer links');
 await build({entryPoints:['storefront/shop/shop.mjs'],bundle:true,platform:'browser',format:'esm',outfile:resolve(root,'shop/shop.js'),minify:true});
 console.log('Verified isolated customer shop preview');
 
