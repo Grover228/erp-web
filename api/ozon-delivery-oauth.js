@@ -12,12 +12,7 @@ async function forward(request){
   try{
     const headers={'x-delivery-proxy-secret':key};
     if (request.method==='POST'){
-      const origin=request.headers.get('origin');
-      // no-referrer can cause browsers to send a null Origin for a form navigation.
-      // Accept that only for a browser-attested same-origin document navigation. A
-      // client still needs the 256-bit owner-only setup code checked by the Edge.
-      const sameOriginNavigation=(origin===null||origin==='null')&&request.headers.get('sec-fetch-site')==='same-origin'&&request.headers.get('sec-fetch-mode')==='navigate'&&request.headers.get('sec-fetch-dest')==='document';
-      if(origin!=='https://streetstream.ru'&&!sameOriginNavigation) return fail('Запрос отклонён.',403);
+      if(request.headers.get('origin')!=='https://streetstream.ru') return fail('Запрос отклонён.',403);
       if(Number(request.headers.get('content-length')??0)>4096)return fail('Запрос слишком большой.',413);
       headers['content-type']='application/x-www-form-urlencoded';
     }
@@ -33,7 +28,7 @@ async function forward(request){
     if(body&&body.length>4096)return fail('Запрос слишком большой.',413);
     const upstream=await fetch(target,{method:request.method,headers,body,redirect:'manual',signal:AbortSignal.timeout(20000)});
     // Supabase's default function hostname downgrades HTML responses. Render only this known static form, never upstream HTML.
-    if(request.method==='GET'&&!target.search&&upstream.status===200)return new Response(OWNER_FORM,{status:200,headers:{...baseHeaders,'Content-Type':'text/html; charset=utf-8'}});
+    if(request.method==='GET'&&!target.search&&upstream.status===200)return new Response(OWNER_FORM,{status:200,headers:{...baseHeaders,'Referrer-Policy':'strict-origin-when-cross-origin','Content-Type':'text/html; charset=utf-8'}});
     const outHeaders=new Headers(baseHeaders);
     const location=upstream.headers.get('location');
     if(location){
