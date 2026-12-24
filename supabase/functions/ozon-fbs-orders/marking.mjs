@@ -6,22 +6,25 @@ const postingNumber=(v)=>typeof v==="string"&&/^\d+(?:-\d+){2}$/.test(v)?v:null;
 
 export function classifyMarkedMono(posting, settings){
   const number=postingNumber(posting?.posting_number);
-  const no=(reason)=>({eligible:false,reason,postingNumber:number});
+  const required=posting?.requirements?.products_requiring_mandatory_mark;
+  const requiresMark=Array.isArray(required)&&Array.isArray(posting?.products)?posting.products.some(p=>required.some(v=>numericId(v)===numericId(p?.sku)&&numericId(v)!==null)):null;
+  const no=(reason,ordinary=false)=>({eligible:false,reason,postingNumber:number,requiresMark,ordinary});
   if(!number)return no("Некорректный номер отправления.");
-  if(posting.status!=="awaiting_deliver")return no("Отправление не ожидает отгрузки.");
-  if(!Array.isArray(posting.products)||posting.products.length!==1)return no("Нужно отдельное отправление с одним товаром.");
+  if(posting.status!=="awaiting_deliver")return no("Отправление не ожидает отгрузки.",posting.status==="awaiting_packaging");
+  if(!Array.isArray(posting.products)||posting.products.length===0)return no("Ozon не подтвердил состав отправления.");
+  if(posting.products.length!==1)return no("Нужно отдельное отправление с одним товаром.",true);
   const product=posting.products[0];
   const sku=numericId(product?.sku);
-  if(!sku||Number(product?.quantity)!==1||!Number.isSafeInteger(Number(product?.quantity)))return no("Нужен один экземпляр одного SKU.");
-  const required=posting?.requirements?.products_requiring_mandatory_mark;
+  if(!sku||!Number.isSafeInteger(Number(product?.quantity))||Number(product?.quantity)<1)return no("Ozon не подтвердил состав SKU.");
+  if(Number(product?.quantity)!==1)return no("Нужен один экземпляр одного SKU.",true);
   if(!Array.isArray(required))return no("Ozon не подтвердил обязательную маркировку.");
-  if(!required.some(v=>numericId(v)===sku))return no("Для этого SKU нет подтверждения обязательной маркировки.");
+  if(!required.some(v=>numericId(v)===sku))return no("Для этого SKU нет подтверждения обязательной маркировки.",true);
   const otherRequirements=["products_requiring_gtd","products_requiring_rnpt","products_requiring_weight","products_requiring_change_country"];
-  if(otherRequirements.some(k=>Array.isArray(posting.requirements?.[k])&&posting.requirements[k].length>0))return no("Есть дополнительные требования Ozon; оформите обычным способом.");
+  if(otherRequirements.some(k=>Array.isArray(posting.requirements?.[k])&&posting.requirements[k].length>0))return no("Есть дополнительные требования Ozon; оформите обычным способом.",true);
   const warehouseId=numericId(posting?.delivery_method?.warehouse_id);
   if(!warehouseId||!Number.isSafeInteger(Number(warehouseId)))return no("Ozon не подтвердил склад отправления.");
-  if(settings?.processing_postings?.fbs_auto_ship!=="ENABLED")return no("Ozon не подтвердил включённую быструю сборку.");
-  return {eligible:true,postingNumber:number,sku,offerId:String(product?.offer_id??""),name:String(product?.name??""),quantity:1,warehouseId:Number(warehouseId),autoSplit:settings.processing_postings.fbs_auto_split==="ENABLED",
+  if(settings?.processing_postings?.fbs_auto_ship!=="ENABLED")return no("Ozon не подтвердил включённую быструю сборку.",settings?.processing_postings?.fbs_auto_ship==="DISABLED");
+  return {eligible:true,requiresMark:true,postingNumber:number,sku,offerId:String(product?.offer_id??""),name:String(product?.name??""),quantity:1,warehouseId:Number(warehouseId),autoSplit:settings.processing_postings.fbs_auto_split==="ENABLED",
     // Eligible to TRY the binding; shipment without label is NOT yet confirmed.
     noLabelConfirmed:false,reason:"Можно проверить привязку КИЗ. Без этикетки — только после подтверждения Ozon."};
 }
@@ -50,8 +53,10 @@ export function classifyScanResult(raw, expected, code){
   // ALREADY_BOUND is the only status the official API describes as confirmed.
   const errors=result?.error_codes===undefined?[]:Array.isArray(result.error_codes)&&result.error_codes.every(x=>typeof x==="string")?result.error_codes.filter(Boolean):null;
   const matches=p?.posting_number===expected.postingNumber&&numericId(product?.sku)===expected.sku&&numericId(exemplar?.exemplar_id)!==null&&expectedMark;
+  const exactTarget=p?.posting_number===expected.postingNumber&&numericId(product?.sku)===expected.sku&&numericId(exemplar?.exemplar_id)!==null;
+  const taskRequiredConfirmed=status==="MARK_REQUIRED"&&exactTarget;
   const confirmed=status==="ALREADY_BOUND"&&errors!==null&&errors.length===0&&matches;
-  if(confirmed)return {eligible:true,noLabelConfirmed:true,postingNumber:expected.postingNumber,sku:expected.sku,status,reason:"КИЗ подтверждён Ozon. Транспортная этикетка не нужна, если КИЗ читается на товаре/упаковке."};
+  if(confirmed)return {eligible:true,noLabelConfirmed:true,postingNumber:expected.postingNumber,sku:expected.sku,warehouseId:expected.warehouseId,status,reason:"КИЗ подтверждён Ozon. Транспортная этикетка не нужна, если КИЗ читается на товаре/упаковке."};
   const statusMessages={
     PROCESSING:"Ozon ещё проверяет привязку. Не отгружайте без этикетки до подтверждения.",
     BARCODE_REQUIRED:"Ozon не смог сопоставить КИЗ. Проверьте отправление и код.",
@@ -63,7 +68,7 @@ export function classifyScanResult(raw, expected, code){
     POSTING_INVALID:"Отправление не подходит для привязки КИЗ.",
     ALREADY_BOUND:"Получен ответ о привязке, но данные отправления, SKU, КИЗ или ошибок не совпали. Сверьте в Ozon; без этикетки не отгружайте."
   };
-  return {eligible:expected.eligible===true,noLabelConfirmed:false,postingNumber:expected.postingNumber,sku:expected.sku,status,
+  return {eligible:expected.eligible===true,noLabelConfirmed:false,postingNumber:expected.postingNumber,sku:expected.sku,warehouseId:expected.warehouseId,status,taskRequiredConfirmed,
     errorCodes:(errors??[]).map(x=>x.replace(/[^A-Z0-9_.-]/gi,"").slice(0,80)).filter(Boolean),reason:statusMessages[status]??"Ozon не подтвердил привязку. Без этикетки не отгружайте."};
 }
 
@@ -100,7 +105,7 @@ export async function unbindMarkedPosting(ozon, number, confirmed){
   if(!context.eligible)return context;
   const raw=await ozon("/v1/fbs/posting/product/exemplar/unbind",{posting_number:context.postingNumber});
   if(raw!==null)throw Error("Ozon не подтвердил отвязку пустым ответом.");
-  return {eligible:true,postingNumber:context.postingNumber,sku:context.sku,noLabelConfirmed:false,status:"UNBOUND",reason:"Ozon принял отвязку. Перед отгрузкой снова привяжите КИЗ или оформите обычную этикетку."};
+  return {eligible:true,postingNumber:context.postingNumber,sku:context.sku,warehouseId:context.warehouseId,noLabelConfirmed:false,status:"UNBOUND",reason:"Ozon принял отвязку. Перед отгрузкой снова привяжите КИЗ или оформите обычную этикетку."};
 }
 
 export function sameRawMark(a,b){const x=normalizedComparison(a),y=normalizedComparison(b);return x!==null&&x===y;}

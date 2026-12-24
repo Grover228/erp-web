@@ -38,10 +38,12 @@ export async function collectOrders(request,scheme,now=new Date()){
  }
  err("posting_page_limit");
 }
-export function pushPayload(posting){
+export function pushPayload(posting,task=null){
  const products=posting.products||[];
  const count=products.reduce((a,p)=>a+p.quantity,0);
  const names=products.slice(0,2).map(p=>p.offer_id||p.name||p.sku).join(", ");
- return {title:"Стритстрим ERP · Новый заказ FBS",body:("Заказ "+posting.posting_number+" · "+count+" шт. "+names).slice(0,240),url:"/?erp_screen=ozon&ozon_tab=fbs",tag:"ozon-fbs-"+posting.posting_number,renotify:false};
+ const prompt=task?.state==="required"?"Нужно отсканировать маркировку. ":task?.state==="check"&&task.requiresMark===true?"Маркированный товар: проверьте КИЗ. ":task?.state==="ordinary"&&task.requiresMark===true?"Маркированный товар: обычная сборка. ":"";
+ const url=prompt&&task?.state!=="ordinary"?"/erp/?erp_screen=dashboard&fbs_marking_posting="+encodeURIComponent(posting.posting_number):"/?erp_screen=ozon&ozon_tab=fbs";
+ return {title:"Стритстрим ERP · Новый заказ FBS",body:(prompt+"Заказ "+posting.posting_number+" · "+count+" шт. "+names).slice(0,240),url,tag:"ozon-fbs-"+posting.posting_number,renotify:false};
 }
 export function isCronToken(header){return typeof header==="string"?/^Bearer ([a-f0-9]{64})$/.exec(header)?.[1]??null:null;}

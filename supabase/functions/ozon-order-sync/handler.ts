@@ -2,6 +2,7 @@ import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.104.0";
 import * as webpush from "jsr:@negrel/webpush@0.5.0";
 import { SCHEMES, collectOrders, pushPayload, isCronToken } from "./logic.mjs";
+import {readMarkedTask,readObservation} from "../ozon-fbs-orders/marking-task.mjs";
 import {buildFbsPicking} from "./picking.mjs";
 import {runFbsShadow} from "./fbs-shadow.mjs";
 function urlB64ToBytes(text: string): Uint8Array {
@@ -228,7 +229,16 @@ export async function handle(req:Request,scheduled=false){
      if(!sub?.enabled||(role?.app_role||role?.role)!=="admin"||!posting||!["awaiting_packaging","awaiting_deliver"].includes(posting.status)||Date.now()-Date.parse(item.created_at)>86400000){await finish("skipped");continue;}
      try{
       const subscriber=server.subscribe({endpoint:sub.endpoint,keys:{p256dh:sub.p256dh,auth:sub.auth}});
-      await subscriber.pushTextMessage(JSON.stringify(pushPayload(posting)),{});
+      let markingTask=null;
+      if(Deno.env.get("OZON_FBS_MARKING_TASK_HINTS_ENABLED")==="true"&&Date.now()+9000<deadline){
+       const readOnly=async(path:string,payload:unknown)=>{
+        if(!["/v3/posting/fbs/get","/v1/posting/fbs/settings/get","/v5/fbs/posting/product/exemplar/status"].includes(path))throw Error("marking_read_only");
+        const r=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":seller!,"Api-Key":key!,"Content-Type":"application/json"},body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(4000)});
+        if(!r.ok)throw Error("marking_status_unavailable");return await r.json();
+       };
+       markingTask=await Promise.race([(async()=>readMarkedTask(readOnly,posting.posting_number,await readObservation(db,seller,posting.posting_number)))(),new Promise<null>(resolve=>setTimeout(()=>resolve(null),6000))]);
+      }
+      await subscriber.pushTextMessage(JSON.stringify(pushPayload(posting,markingTask)),{});
      }catch(e){
       const code=(e as {status?:number;statusCode?:number})?.status??(e as {statusCode?:number})?.statusCode;
       if(code===404||code===410){await db.from("erp_push_subscriptions").update({enabled:false}).eq("id",sub.id);await finish("skipped");}

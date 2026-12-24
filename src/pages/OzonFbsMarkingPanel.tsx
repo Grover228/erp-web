@@ -1,10 +1,11 @@
 import {useEffect,useId,useRef,useState} from "react";
 import {Html5Qrcode,Html5QrcodeSupportedFormats} from "html5-qrcode";
 import {supabase} from "../supabase";
+import type {FbsMarkingTask} from "./useFbsMarkingTasks";
 import {invokeChzIntroQueue} from "./DashboardChzSignatureQueue";
 
 type ChzCheck={status:string;documentPrepared:boolean;documentType?:string;documentText?:string;reason:string};
-type Result={eligible:boolean;noLabelConfirmed?:boolean;postingNumber?:string;sku?:string;reason:string;writeEnabled?:boolean;status?:string;errorCodes?:string[];chz?:ChzCheck};
+type Result={eligible:boolean;noLabelConfirmed?:boolean;postingNumber?:string;sku?:string;reason:string;writeEnabled?:boolean;status?:string;taskRequiredConfirmed?:boolean;journalConfirmed?:boolean|null;errorCodes?:string[];chz?:ChzCheck};
 const button={background:"#fff",border:"1px solid #cbd5e1",color:"#0f172a",padding:"8px 12px",borderRadius:9,fontWeight:700};
 const primary={...button,background:"#005bff",borderColor:"#005bff",color:"#fff"};
 
@@ -35,7 +36,7 @@ function DataMatrixCamera({onCode,onError}:{onCode:(text:string)=>void;onError:(
   return <div id={id} style={{width:"100%",maxWidth:360,margin:"0 auto",overflow:"hidden",borderRadius:10,background:"#0f172a"}}/>;
 }
 
-export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed,onClose}:{postingNumber:string;confirmed:boolean;onConfirmed:(yes:boolean)=>void;onClose:()=>void}){
+export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed,onClose,onTaskResult}:{postingNumber:string;confirmed:boolean;onConfirmed:(yes:boolean)=>void;onClose:()=>void;onTaskResult?:(task:FbsMarkingTask)=>void}){
   const [code,setCode]=useState("");
   const [result,setResult]=useState<Result|null>(null);
   const [eligible,setEligible]=useState(false);
@@ -92,6 +93,8 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
       if(!mounted.current)return;
       setResult(next);setEligible(next.eligible);
       onConfirmed(next.noLabelConfirmed===true);
+      if(next.noLabelConfirmed===true)onTaskResult?.({postingNumber,state:"ready",requiresMark:true,verifiedAt:new Date().toISOString()});
+      else if(next.status==="MARK_REQUIRED"&&next.taskRequiredConfirmed===true)onTaskResult?.({postingNumber,state:"required",requiresMark:true});
       if(next.status==="CHZ_REQUIRED")setChz(null);
     });
   }
@@ -99,13 +102,14 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
     if(!confirmed||!writeEnabled||lock.current)return;
     if(!window.confirm("Отвязать КИЗ от отправления "+postingNumber+"? Без повторной подтверждённой привязки сдавать его без этикетки нельзя."))return;
     onConfirmed(false);
-    await work(async()=>{const next=await invoke("marking_unbind",postingNumber,undefined,true);if(mounted.current){setResult(next);setChz(null);setCode("");}});
+    await work(async()=>{const next=await invoke("marking_unbind",postingNumber,undefined,true);if(mounted.current){setResult(next);setChz(null);setCode("");if(next.status==="UNBOUND")onTaskResult?.({postingNumber,state:"required",requiresMark:true});}});
   }
   return <div style={{border:"1px solid #bfdbfe",background:"#f8fbff",borderRadius:12,padding:12,display:"grid",gap:9}}>
-    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}><b>КИЗ · {postingNumber}</b><button style={button} disabled={busy} onClick={onClose}>Закрыть</button></div>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}><b>КИЗ · {postingNumber}</b><button style={button} disabled={busy} onClick={onClose}>Позже</button></div>
     <small>Сначала сверьте КИЗ с Честным ЗНАКом, затем подтвердите привязку в Ozon. Без подтверждения транспортную этикетку не отменяем.</small>
     {busy&&<div role="status">Проверяю…</div>}
     {result&&<div role="status" style={{padding:9,borderRadius:8,background:result.noLabelConfirmed?"#dcfce7":"#fff",color:result.noLabelConfirmed?"#166534":"#334155"}}>{result.reason}{result.errorCodes?.length? <div>Код ответа: {result.errorCodes.join(", ")}</div>:null}</div>}
+    {result?.journalConfirmed===false&&<small role="status">Ozon подтвердил действие; обновление статуса ERP пока не подтверждено.</small>}
     {error&&<div role="alert" style={{background:"#fff7ed",color:"#9a3412",borderRadius:8,padding:9}}>{error} Без подтверждения не сдавайте товар без этикетки.</div>}
     {!eligible&&!busy&&<button style={button} onClick={()=>void precheck()}>Повторить проверку отправления</button>}
     {eligible&&<>

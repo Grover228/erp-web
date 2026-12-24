@@ -3,6 +3,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.104.0";
 import { prepareFbsLabels } from "./labels.ts";
 import {readMarkedContext,scanMarkedPosting,unbindMarkedPosting} from "./marking.mjs";
+import {readMarkedTask,readObservation,saveObservation} from "./marking-task.mjs";
 import {checkFbsChz} from "./marking-chz.mjs";
 
 const corsHeaders = {
@@ -73,10 +74,10 @@ Deno.serve(async (req: Request) => {
 
     // Marked FBS pilot. Reads are safe; the mutation gate stays OFF until a reviewed
     // deployment is explicitly enabled. Never change seller settings, ship or split.
-    if (["marking_check","marking_chz_check","marking_scan","marking_unbind"].includes(body?.action)) {
+    if (["marking_check","marking_tasks","marking_chz_check","marking_scan","marking_unbind"].includes(body?.action)) {
       const writeEnabled=Deno.env.get("OZON_FBS_MARKING_WRITE_ENABLED")==="true";
       const paths=new Set(["/v3/posting/fbs/get","/v1/posting/fbs/settings/get",
-        "/v1/fbs/posting/product/exemplar/scan","/v1/fbs/posting/product/exemplar/unbind"]);
+        "/v1/fbs/posting/product/exemplar/scan","/v1/fbs/posting/product/exemplar/unbind","/v5/fbs/posting/product/exemplar/status"]);
       const ozon=async(path:string,payload:Record<string,unknown>)=>{
         if(!paths.has(path))throw Error("Метод Ozon не разрешён для маркировки.");
         const changing=path.endsWith("/scan")||path.endsWith("/unbind");
@@ -100,6 +101,13 @@ Deno.serve(async (req: Request) => {
         if(!service)throw Error("Нет настройки серверной проверки Честного ЗНАКА.");
         const server=createClient(supabaseUrl,service,{auth:{persistSession:false,autoRefreshToken:false}});
         const checkChz=(context:any,code:string)=>checkFbsChz(server,context,code);
+        if(body.action==="marking_tasks"){
+          const numbers=body.postingNumbers;
+          if(!Array.isArray(numbers)||numbers.length<1||numbers.length>12||new Set(numbers).size!==numbers.length||numbers.some(n=>typeof n!=="string"||!/^\d+(?:-\d+){2}$/.test(n)))return json({error:"Укажите подходящие отправления."},400);
+          const tasks=[];
+          for(let i=0;i<numbers.length;i+=3)tasks.push(...await Promise.all(numbers.slice(i,i+3).map(async(number)=>readMarkedTask(ozon,number,await readObservation(server,clientId,number)))));
+          return json({tasks,readOnly:true});
+        }
         if(body.action==="marking_chz_check"){
           const context=await readMarkedContext(ozon,body.postingNumber);
           if(!context.eligible)return json({...context,writeEnabled,readOnly:true});
@@ -110,8 +118,9 @@ Deno.serve(async (req: Request) => {
           return json({...context,writeEnabled,readOnly:true,chz:safeChz});
         }
         if(!writeEnabled)return json({error:"Пилот привязки пока отключён. Оформите через кабинет Ozon."},409);
-        if(body.action==="marking_scan")return json({...await scanMarkedPosting(ozon,body.postingNumber,body.code,body.confirmed,checkChz),writeEnabled});
-        return json({...await unbindMarkedPosting(ozon,body.postingNumber,body.confirmed),writeEnabled});
+        const next=body.action==="marking_scan"?await scanMarkedPosting(ozon,body.postingNumber,body.code,body.confirmed,checkChz):await unbindMarkedPosting(ozon,body.postingNumber,body.confirmed);
+        const journal=await saveObservation(server,clientId,next);
+        return json({...next,writeEnabled,journalConfirmed:journal});
       }catch(error){
         // Timeout or malformed response never authorizes shipping without an Ozon label.
         return json({error:error instanceof Error && error.name==="Error"?error.message:
