@@ -11,17 +11,19 @@ def setup(page,verified=False):
     # No live customer account, phone, or payment. Ozon response fixtures only.
     fake={'access_token':'synthetic.token.for.preview.only','refresh_token':'synthetic-refresh','expires_at':4102444800,'expires_in':3600,'token_type':'bearer','user':{'id':'00000000-0000-0000-0000-000000000001','phone':'70000000000','phone_confirmed_at':'2026-12-24T00:00:00Z','aud':'authenticated','role':'authenticated','app_metadata':{},'user_metadata':{},'created_at':'2026-12-24T00:00:00Z'}}
     page.add_init_script("localStorage.setItem('streetstream.shop.guest.v1', JSON.stringify({'wipes-3':1}));"+("localStorage.setItem('streetstream-customer-auth-v1',"+json.dumps(json.dumps(fake))+");" if verified else ""))
-    state={'pointsFail':False,'quoteFail':False,'calls':0,'tileOK':0}
+    state={'pointsFail':False,'quoteFail':False,'calls':0,'tileOK':0,'draftCalls':0}
     def route_customer(route):
         url=route.request.url
-        if 'customer_carts' in url: route.fulfill(status=200,json={'items':{'wipes-3':1}} if route.request.method=='GET' else {})
+        if 'save_customer_order_draft' in url:
+            b=route.request.post_data_json;assert b['p_proof']=='test-proof-only' and b['p_recipient_name']=='Тестовый покупатель';state['draftCalls']+=1;route.fulfill(status=200,json={'ok':True,'draft':{'id':'00000000-0000-0000-0000-000000000022','status':'test_awaiting_payment','total_kopecks':23400}})
+        elif 'customer_carts' in url: route.fulfill(status=200,json={'items':{'wipes-3':1}} if route.request.method=='GET' else {})
         elif 'customer_profiles' in url:route.fulfill(status=200,json={'display_name':'Тест'})
         elif 'customer_orders' in url:route.fulfill(status=200,json=[])
         else:route.fulfill(status=200,json=fake['user'])
     page.route('https://b90c67a9264dea448e7e4d1d937a657f.supa.tatnet.cloud/**',route_customer)
     def delivery(route):
         b=route.request.post_data_json;action=b.get('action')
-        if action=='status':route.fulfill(json={'ok':True,'pointsEnabled':True,'quoteEnabled':True,'phoneVerificationEnabled':False})
+        if action=='status':route.fulfill(json={'ok':True,'pointsEnabled':True,'quoteEnabled':True,'phoneVerificationEnabled':False,'draftEnabled':True})
         elif action=='points':
             state['calls']+=1
             if state['pointsFail']:route.fulfill(status=503,json={'ok':False,'code':'delivery_unavailable'});return
@@ -31,7 +33,7 @@ def setup(page,verified=False):
             assert 'testPhone' not in b and 'phone' not in b and b.get('phoneConsent') is True
             if state['quoteFail']:route.fulfill(status=409,json={'ok':False,'code':'quote_unavailable'});return
             assert route.request.headers.get('authorization','').startswith('Bearer synthetic')
-            route.fulfill(json={'ok':True,'quote':{'goodsKopecks':13900,'deliveryKopecks':9500,'totalKopecks':23400,'currency':'RUB','estimated':True,'deliveries':[{'from':'2026-12-25T17:00:00Z','to':'2026-12-26T18:00:00Z','schema':'FBS'}]}})
+            route.fulfill(json={'ok':True,'draftProof':'test-proof-only','quote':{'goodsKopecks':13900,'deliveryKopecks':9500,'totalKopecks':23400,'currency':'RUB','estimated':True,'deliveries':[{'from':'2026-12-25T17:00:00Z','to':'2026-12-26T18:00:00Z','schema':'FBS'}]}})
         else:raise AssertionError('unexpected action '+action)
     page.route('**/api/ozon-delivery',delivery)
     page.on('response',lambda r:state.__setitem__('tileOK',state['tileOK']+1) if 'tile.openstreetmap.org' in r.url and r.ok else None)
@@ -71,10 +73,11 @@ try:
     page.locator('#delivery-calc').click()
     page.get_by_text('Предварительный итог:').wait_for(timeout=10000)
     assert '234' in page.locator('#delivery-quote').inner_text()
+    page.locator('#delivery-recipient-name').fill('Тестовый покупатель');page.locator('#delivery-save-draft').click();page.get_by_text('Тестовый заказ сохранён:',exact=False).wait_for(timeout=10000);assert state['draftCalls']==1
     state['quoteFail']=True
     page.locator('#delivery-calc').click()
     page.get_by_text('Не удалось подтвердить доставку всех товаров.',exact=False).wait_for(timeout=10000)
-    quote='verified synthetic quote / failure PASS'
+    quote='verified synthetic quote / draft / failure PASS'
    else:
     assert 'Проверка номера' in page.locator('#delivery-verification-status').inner_text()
     quote='verified phone refused by auth fixture (safe gate)'

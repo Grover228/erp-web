@@ -1,3 +1,4 @@
+import {signQuote} from './quote-proof.mjs';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
 import {equal,tokenExchange,hash} from '../ozon-delivery-oauth/logic.mjs';
 import {readOnly,searchRequest,mapIds,parsePoints,buildQuote,parseQuote} from '../ozon-delivery-oauth/read-only.mjs';
@@ -26,7 +27,8 @@ Deno.serve(async req=>{
   if(mode==='public'||mode==='preview'){
    const enabled=mode==='preview'?env('OZON_DELIVERY_PREVIEW_POINTS')==='true':env('OZON_DELIVERY_PUBLIC_POINTS')==='true';
    const quoteEnabled=mode==='preview'?env('OZON_DELIVERY_PREVIEW_QUOTE')==='true':env('OZON_DELIVERY_PUBLIC_QUOTE')==='true';
-   if(b.action==='status')return reply({ok:true,pointsEnabled:enabled,quoteEnabled,phoneVerificationEnabled:env('OZON_DELIVERY_PHONE_VERIFICATION_ENABLED')==='true'});
+   const draftEnabled=quoteEnabled&&env('OZON_DELIVERY_DRAFT_TEST_ENABLED')==='true'&&!!env('STREETSTREAM_ORDER_QUOTE_HMAC')&&!!env('STREETSTREAM_DRAFT_TEST_USER_ID');
+   if(b.action==='status')return reply({ok:true,pointsEnabled:enabled,quoteEnabled,draftEnabled,phoneVerificationEnabled:env('OZON_DELIVERY_PHONE_VERIFICATION_ENABLED')==='true'});
    if(!enabled||!['points','quote'].includes(b.action))return reply({ok:false,code:'delivery_pending'},503);
    const fingerprint=req.headers.get('x-delivery-client-key')||'';
    if(!/^[a-f0-9]{64}$/.test(fingerprint))return reply({ok:false,code:'invalid_request'},403);
@@ -35,6 +37,15 @@ Deno.serve(async req=>{
    if(!quoteEnabled)return reply({ok:false,code:'delivery_pending'},503);
    const customer=await verifiedCustomer(req.headers.get('x-ss-customer-token')||'');
    const result=await customerQuote({pointId:b.pointId,lines:b.lines,skuMap:JSON.parse(env('OZON_DELIVERY_SKU_MAP')||'{}'),phoneConsent:b.phoneConsent,verifiedUser:customer,getAccess,allowQuote:async(id:string)=>await rpc('ozon_delivery_public_allow',{p_subject:await hash('customer:'+id),p_action:'quote'})});
+   if(draftEnabled&&result.status===200&&customer?.id===env('STREETSTREAM_DRAFT_TEST_USER_ID')){
+    const pointInfo=await readOnly('info',{map_point_ids:[String(b.pointId)]},await getAccess());
+    const point=pointInfo.points?.find((x:any)=>x.enabled===true&&String(x.delivery_method?.map_point_id)===String(b.pointId));
+    const address=String(point?.delivery_method?.address||'').slice(0,400);
+    if(!address)return reply({ok:false,code:'quote_unavailable'},409);
+    const q=result.body.quote;
+    const proof=await signQuote({sub:customer.id,pickupId:String(b.pointId),pickupAddress:address,items:b.lines,goodsKopecks:q.goodsKopecks,deliveryKopecks:q.deliveryKopecks,totalKopecks:q.totalKopecks,deliveries:q.deliveries},env('STREETSTREAM_ORDER_QUOTE_HMAC'));
+    return reply({...result.body,draftProof:proof},result.status);
+   }
    return reply(result.body,result.status);
   }
   if(mode!=='admin')return reply({ok:false,code:'invalid_request'},403);

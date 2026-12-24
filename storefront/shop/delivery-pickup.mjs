@@ -5,9 +5,9 @@ const formatDate=s=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyl
 const norm=s=>String(s??'').toLocaleLowerCase('ru-RU').replaceAll('ё','е').replace(/[^а-яa-z0-9]+/g,' ').trim();
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 function safePoint(p){return p&&typeof p.id==='string'&&/^\d+$/.test(p.id)&&typeof p.address==='string'&&Number.isFinite(p.lat)&&Number.isFinite(p.long)&&Number.isFinite(p.distanceKm)}
-export function initDeliveryPickup({message,cart,getSession,sendOtp,verifyOtp}){
+export function initDeliveryPickup({message,cart,getSession,sendOtp,verifyOtp,saveDraft}){
  const $=id=>document.getElementById(id),dialog=$('delivery-dialog'),list=$('delivery-points'),mapEl=$('delivery-map'),mapStatus=$('delivery-map-status'),cityInput=$('delivery-city'),address=$('delivery-address'),choices=$('delivery-city-results');
- let map=null,tileLayer=null,markers=null,cities=[],cityPromise=null,points=[],clusters=[],draft=null,selected=null,quote=null,quoteSig='',previousCart='',apiState={pointsEnabled:false,quoteEnabled:false,phoneVerificationEnabled:false},statusPromise=null,reqGeneration=0,quoteGeneration=0,searchTimer=null,didDefault=false,activeController=null,verifiedSession=null,otpPhone=null,tileFailed=false;const cache=new Map();
+ let map=null,tileLayer=null,markers=null,cities=[],cityPromise=null,points=[],clusters=[],draft=null,selected=null,quote=null,quoteSig='',previousCart='',apiState={pointsEnabled:false,quoteEnabled:false,phoneVerificationEnabled:false,draftEnabled:false},statusPromise=null,reqGeneration=0,quoteGeneration=0,searchTimer=null,didDefault=false,activeController=null,verifiedSession=null,otpPhone=null,tileFailed=false;const cache=new Map();
  async function api(body,{token,signal}={}){
   const h={'Content-Type':'application/json'};if(token)h.Authorization='Bearer '+token;
   const r=await fetch(API,{method:'POST',headers:h,body:JSON.stringify(body),signal});let d;try{d=await r.json()}catch{throw Error('delivery_unavailable')}if(!r.ok||!d.ok)throw Error(d.code||'delivery_unavailable');return d;
@@ -15,7 +15,7 @@ export function initDeliveryPickup({message,cart,getSession,sendOtp,verifyOtp}){
  function messageRu(code){return ({delivery_pending:'Доставка ещё подключается. Корзина сохранена.',too_many_requests:'Слишком много запросов. Повторите чуть позже.',verified_phone_required:'Подтвердите номер телефона для расчёта.',buyer_delivery_unavailable:'Ozon пока не может доставить заказ на этот номер.',product_unavailable:'Не все товары доступно рассчитать через Ozon.',quote_unavailable:'Не удалось подтвердить доставку всех товаров. Попробуйте другой пункт.',delivery_unavailable:'Не удалось связаться с Ozon. Корзина сохранена.'})[code]||'Не удалось рассчитать доставку. Корзина сохранена.'}
  function cartLines(){return Object.entries(cart()).map(([id,quantity])=>({id,quantity})).filter(l=>Number.isInteger(l.quantity)&&l.quantity>0)}
  function sig(){return JSON.stringify({point:selected?.id,lines:cartLines()})}
- function clearQuote(){quote=null;quoteSig='';quoteGeneration++;$('delivery-quote').replaceChildren(el('p','Доставка: не рассчитана.'));$('delivery-calc').disabled=!selected||!$('delivery-consent').checked||!apiState.quoteEnabled||!verifiedSession?.user?.phone_confirmed_at}
+ function clearQuote(){quote=null;$('delivery-draft').hidden=true;$('delivery-draft-status').textContent='';quoteSig='';quoteGeneration++;$('delivery-quote').replaceChildren(el('p','Доставка: не рассчитана.'));$('delivery-calc').disabled=!selected||!$('delivery-consent').checked||!apiState.quoteEnabled||!verifiedSession?.user?.phone_confirmed_at}
  function updateCart(){const curr=JSON.stringify(cartLines());if(curr!==previousCart){previousCart=curr;clearQuote();if(selected&&$('delivery-consent').checked&&apiState.quoteEnabled&&verifiedSession?.user?.phone_confirmed_at)void calculate()}}
  function setSelected(point){selected=point;draft=point;clearQuote();$('delivery-selected').textContent=point.address;$('delivery-open').textContent='Изменить пункт выдачи';$('delivery-verification').hidden=false;updateVerification();message(apiState.quoteEnabled?'Пункт выбран. Можно рассчитать доставку.':'Пункт выбран. Расчёт доставки пока недоступен.');dialog.close();$('delivery-open').focus();}
  function setDraft(point){draft=point;$('delivery-selected-draft').textContent=point.address;$('delivery-choose').disabled=false;drawMarkers();renderList();}
@@ -31,17 +31,17 @@ export function initDeliveryPickup({message,cart,getSession,sendOtp,verifyOtp}){
  }
  async function calculate(){
   if(!selected||!cartLines().length||!$('delivery-consent').checked||!apiState.quoteEnabled)return;
-  const mySig=sig(),id=++quoteGeneration;quote=null;$('delivery-quote').textContent='Получаем точную предварительную стоимость Ozon…';
+  const mySig=sig(),id=++quoteGeneration;quote=null;$('delivery-draft').hidden=true;$('delivery-draft-status').textContent='';$('delivery-quote').textContent='Получаем точную предварительную стоимость Ozon…';
   try{const session=await getSession();if(!session?.access_token||!session.user?.phone_confirmed_at)throw Error('verified_phone_required');
    const data=await api({action:'quote',pointId:selected.id,lines:cartLines(),phoneConsent:true},{token:session.access_token});
    if(quoteGeneration!==id||sig()!==mySig)return;
    const q=data.quote;if(!q||q.estimated!==true||q.currency!=='RUB'||![q.goodsKopecks,q.deliveryKopecks,q.totalKopecks].every(Number.isSafeInteger)||q.totalKopecks!==q.goodsKopecks+q.deliveryKopecks||!Array.isArray(q.deliveries)||!q.deliveries.length)throw Error('quote_unavailable');
-   quote=q;quoteSig=mySig;showQuote(q);
+   quote={...q,draftProof:typeof data.draftProof==='string'?data.draftProof:null};quoteSig=mySig;showQuote(q);$('delivery-draft').hidden=!(apiState.draftEnabled&&quote.draftProof);
   }catch(e){if(quoteGeneration===id)$('delivery-quote').textContent=messageRu(e?.message)}
  }
  async function refreshStatus(){
   if(statusPromise)return statusPromise;
-  statusPromise=api({action:'status'}).then(d=>{apiState={pointsEnabled:d.pointsEnabled===true,quoteEnabled:d.quoteEnabled===true,phoneVerificationEnabled:d.phoneVerificationEnabled===true};return apiState}).catch(()=>apiState);return statusPromise;
+  statusPromise=api({action:'status'}).then(d=>{apiState={pointsEnabled:d.pointsEnabled===true,quoteEnabled:d.quoteEnabled===true,phoneVerificationEnabled:d.phoneVerificationEnabled===true,draftEnabled:d.draftEnabled===true};return apiState}).catch(()=>apiState);return statusPromise;
  }
  async function loadCities(){
   if(!cityPromise)cityPromise=fetch('/shop/cities-ru.json',{cache:'force-cache'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(c=>{cities=c;return c}).catch(()=>[]);
@@ -99,5 +99,6 @@ export function initDeliveryPickup({message,cart,getSession,sendOtp,verifyOtp}){
  $('delivery-consent').onchange=()=>{clearQuote();void updateVerification()};$('delivery-calc').onclick=()=>void calculate();
  $('delivery-send-code').onclick=async()=>{if(!apiState.phoneVerificationEnabled)return;let p=$('delivery-phone').value.replace(/\D/g,'');if(p.length===11&&p[0]==='8')p='7'+p.slice(1);if(!/^7\d{10}$/.test(p)){$('delivery-verification-status').textContent='Введите российский номер.';return}const btn=$('delivery-send-code');btn.disabled=true;try{await sendOtp('+'+p);otpPhone='+'+p;$('delivery-code-box').hidden=false;$('delivery-verification-status').textContent='Введите код из СМС.'}catch{$('delivery-verification-status').textContent='Не удалось отправить код. Попробуйте позже.'}finally{btn.disabled=false}};
  $('delivery-verify-code').onclick=async()=>{const c=$('delivery-code').value.trim();if(!otpPhone||!/^\d{4,8}$/.test(c))return;try{verifiedSession=await verifyOtp(otpPhone,c);$('delivery-code').value='';$('delivery-phone').value='';otpPhone=null;await updateVerification();if($('delivery-consent').checked)void calculate()}catch{$('delivery-verification-status').textContent='Не удалось подтвердить код.'}};
+ $('delivery-save-draft').onclick=async()=>{if(!apiState.draftEnabled||!quote?.draftProof||quoteSig!==sig())return;const name=$('delivery-recipient-name').value.trim();if(!name||name.length>120){$('delivery-draft-status').textContent='Укажите имя получателя.';return}const button=$('delivery-save-draft');button.disabled=true;try{const session=await getSession();if(!session?.access_token||!session.user?.phone_confirmed_at)throw Error();const d=await saveDraft(quote.draftProof,name,session.access_token);if(!d?.ok||!d.draft?.id||d.draft.status!=='test_awaiting_payment')throw Error();$('delivery-draft-status').textContent='Тестовый заказ сохранён: '+d.draft.id.slice(0,8)+'.';}catch{$('delivery-draft-status').textContent='Черновик не сохранён. Корзина сохранена.';}finally{button.disabled=false}};
  return {open:()=>void open(),selected:()=>selected,focusQuote:()=>{$('delivery-verification').scrollIntoView({behavior:'smooth'});void updateVerification()},updateCart};
 }
