@@ -6,16 +6,16 @@ export const SCAN_FEEDBACK_PATTERNS: Record<ScanFeedback,{tones:Tone[];vibration
   success: {tones:[
     {hz:1050,offset:0,duration:0.105,peak:0.65},
     {hz:1580,offset:0.13,duration:0.16,peak:0.68},
-  ],vibration:450},
+  ],vibration:1000},
   error: {tones:[
     {hz:420,offset:0,duration:0.15,peak:0.64},
     {hz:315,offset:0.21,duration:0.18,peak:0.66},
     {hz:245,offset:0.45,duration:0.27,peak:0.68},
-  ],vibration:[250,80,250,80,420]},
+  ],vibration:[300,120,300,120,400]},
 };
 let context: AudioContext|null=null;
 const selectedClips: Partial<Record<ScanFeedback,string>>={
-  success:"/scan-feedback/success-v1.mp3",
+  success:"/scan-feedback/success-v2.mp3",
   error:"/scan-feedback/error-v1.mp3",
 };
 const audioBuffers: Partial<Record<ScanFeedback,AudioBuffer>>={};
@@ -56,9 +56,14 @@ export function installScanFeedbackUnlock(){
   };
 }
 
+// A successful API response confirms the request, not actual motor output.
+export function requestScanVibration(kind:ScanFeedback):boolean{
+  try{return navigator.vibrate?.(SCAN_FEEDBACK_PATTERNS[kind].vibration)===true;}catch{return false;}
+}
+
 export function playScanFeedback(kind:ScanFeedback):boolean{
   const pattern=SCAN_FEEDBACK_PATTERNS[kind];
-  try{navigator.vibrate?.(pattern.vibration);}catch{/* no haptics */}
+  requestScanVibration(kind);
   try{
     const ctx=context;
     if(!ctx||ctx.state!=="running")return false;

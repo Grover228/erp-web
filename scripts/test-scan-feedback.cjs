@@ -12,14 +12,15 @@ class AudioContextMock{
  createOscillator(){const o={type:'',frequency:{setValueAtTime:(hz,t)=>{o.hz=hz;o.at=t}},connect(){},disconnect(){},start(){},stop(){}};oscillators.push(o);return o;}
  createGain(){return {gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){},disconnect(){}};}
 }
-const e={};vm.runInNewContext(js,{exports:e,window:{AudioContext:AudioContextMock,addEventListener:(n)=>events.push(n),removeEventListener:(n)=>events.push('-'+n)},navigator:{vibrate:(p)=>vibrations.push(p)},fetch:async url=>({ok:true,arrayBuffer:async()=>url})});
+const e={};vm.runInNewContext(js,{exports:e,window:{AudioContext:AudioContextMock,addEventListener:(n)=>events.push(n),removeEventListener:(n)=>events.push('-'+n)},navigator:{vibrate:(p)=>{vibrations.push(p);return true;}},fetch:async url=>({ok:true,arrayBuffer:async()=>url})});
 (async()=>{
-assert.equal(e.playScanFeedback('success'),false);assert.equal(vibrations[0],450);
+assert.equal(e.playScanFeedback('success'),false);assert.equal(vibrations[0],1000);
 assert.equal(await e.unlockScanFeedback(),true);
-assert.equal(e.playScanFeedback('success'),true);assert.equal(oscillators.length,0);assert.deepEqual(clips,['/scan-feedback/success-v1.mp3']);
-assert.equal(e.playScanFeedback('error'),true);assert.equal(oscillators.length,0);assert.equal(Array.from(vibrations.at(-1)).join(','),'250,80,250,80,420');assert.deepEqual(clips,['/scan-feedback/success-v1.mp3','/scan-feedback/error-v1.mp3']);const mp3=fs.readFileSync('public/scan-feedback/error-v1.mp3');assert.ok(mp3.length>0);
+assert.equal(e.playScanFeedback('success'),true);assert.equal(oscillators.length,0);assert.deepEqual(clips,['/scan-feedback/success-v2.mp3']);
+assert.equal(e.playScanFeedback('error'),true);assert.equal(oscillators.length,0);assert.equal(Array.from(vibrations.at(-1)).join(','),'300,120,300,120,400');assert.deepEqual(clips,['/scan-feedback/success-v2.mp3','/scan-feedback/error-v1.mp3']);const mp3=fs.readFileSync('public/scan-feedback/error-v1.mp3');assert.ok(mp3.length>0);assert.ok(fs.readFileSync('public/scan-feedback/success-v2.mp3').length>0);assert.equal(e.requestScanVibration('success'),true);assert.equal(vibrations.at(-1),1000);
 e.installScanFeedbackUnlock()();assert.deepEqual(events,['pointerup','keydown','-pointerup','-keydown']);
 const f=fs.readFileSync('src/pages/OzonFboPackingTest.tsx','utf8'),q=fs.readFileSync('src/QRScanner.tsx','utf8');
 assert.equal((f.match(/feedback\("success"\)/g)||[]).length,2);assert.ok(f.includes('feedback("error")'));assert.ok(q.includes('changeBasketStep("ready")'));assert.ok(q.includes('feedback("success")'));assert.ok(q.includes('scanError(message)'));
-console.log('15 feedback checks passed: sound, vibration, gesture unlock, scan success and error wiring.');
+assert.ok(q.includes('requestScanVibration("success")'));assert.ok(q.includes('Проверить вибрацию'));
+console.log('20 feedback checks passed: sound, vibration, gesture unlock, scan success and error wiring.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
