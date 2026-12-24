@@ -917,6 +917,7 @@ function App() {
       return (
         <DashboardPage
           showBatchLabels={false}
+          dashboardUserId={session?.user?.id??null}
           onOpenShift={(target)=>{setDashboardFinishTarget(target??null);setCurrentScreen("employee-home");}}
           onOpenFbs={canViewOzon ? () => {
             setOzonFbsRequest(previous => previous + 1);

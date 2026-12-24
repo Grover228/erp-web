@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import DashboardFbsTasks from "./DashboardFbsTasks";
+import DashboardReorder from "./DashboardReorder";
 import DashboardActiveOperation from "./DashboardActiveOperation";
 import type {ActiveOperationTarget} from "./activeOperationTarget";
 import DashboardBatchLabels from "./DashboardBatchLabels";
@@ -23,6 +24,7 @@ type DashboardPageProps = {
   view?: "production" | "payroll";
   onOpenFbs?: () => void;
   onOpenShift?: (target?:ActiveOperationTarget)=>void;
+  dashboardUserId?:string|null;
   showBatchLabels?: boolean;
   alerts?: string[];
   alertsOpen?: boolean;
@@ -336,6 +338,7 @@ export default function DashboardPage({
   view = "production",
   onOpenFbs,
   onOpenShift,
+  dashboardUserId,
   showBatchLabels = false,
   alerts = [],
   alertsOpen: externalAlertsOpen,
@@ -1027,10 +1030,11 @@ export default function DashboardPage({
 
 
       {!isPayroll && <div className="production-dashboard">
-        {onOpenFbs && <DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}
-        {onOpenShift && <DashboardActiveOperation openShift={onOpenShift} />}
-        {showBatchLabels && <DashboardBatchLabels />}
-        <Panel title="Дашборд производства" action={
+        <DashboardReorder userId={dashboardUserId??null} blocks={[
+          ...(onOpenFbs?[{id:"fbs",label:"Ozon ФБС",content:<DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}]:[]),
+          ...(onOpenShift?[{id:"active",label:"Моя операция",content:<DashboardActiveOperation openShift={onOpenShift} />}]:[]),
+          ...(showBatchLabels?[{id:"labels",label:"Пачки",content:<DashboardBatchLabels />}]:[]),
+          {id:"overview",label:"Производство",content:<Panel title="Дашборд производства" action={
           <button type="button" onClick={() => void loadDashboardData()} disabled={loading} style={secondaryButtonStyle}>
             {loading ? "Обновляю…" : "Обновить"}
           </button>
@@ -1044,9 +1048,8 @@ export default function DashboardPage({
             <StatCard label="Пачки в работе" value={lastUpdated ? String(inProgressBatches.length) : "—"} />
             <StatCard label="Пачки на паузе" value={lastUpdated ? String(partialBatches.length) : "—"} />
           </div>
-        </Panel>
-
-        <div className="production-dashboard-columns">
+        </Panel>},
+          {id:"staff",label:"Операции и смены",content:<div className="production-dashboard-columns">
           <Panel title="Очередь по операциям">
             {operationQueue.length === 0 && (
               <EmptyText text={lastUpdated ? "Очередь по операциям пока пустая" : "Данные очереди ещё не загружены"} />
@@ -1110,9 +1113,8 @@ export default function DashboardPage({
               </div>
             )}
           </Panel>
-        </div>
-
-        <details className="production-dashboard-details">
+        </div>},
+          {id:"recent",label:"Последние действия",content:<details className="production-dashboard-details">
           <summary>Последние действия <small>· {recentActions.length}</small></summary>
           <div className="production-dashboard-details-body">
             {recentActions.length === 0
@@ -1124,7 +1126,8 @@ export default function DashboardPage({
                 </div>
               ))}
           </div>
-        </details>
+        </details>}
+        ]}/>
       </div>}
 
       {isPayroll && (
