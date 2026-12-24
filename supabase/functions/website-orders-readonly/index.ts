@@ -20,17 +20,21 @@ Deno.serve(async req=>{
   const body=await signFeed(cfg.data.key);
   const r=await fetch(customerUrl+'/rest/v1/rpc/read_website_test_orders',{method:'POST',headers:{apikey:customerPublicKey,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)});
   if(!r.ok)return reply(503,{ok:false,code:'feed_unavailable'});
-  const orders=sanitizeFeed(await r.json());
+  const incoming=sanitizeFeed(await r.json());
+  const ids=incoming.map((o:any)=>o.externalId);
+  const issued=ids.length?await server.from('stock_movements').select('source_document_id').eq('source_document_type','website_test_stock_issue').eq('movement_type','manual_write_off').in('source_document_id',ids):{data:[],error:null};
+  if(issued.error)return reply(503,{ok:false,code:'assembly_unavailable'});
+  const orders=incoming.map((o:any)=>({...o,testStockIssued:issued.data?.some((m:any)=>m.source_document_id===o.externalId)||false}));
   if(env('WEBSITE_ASSEMBLY_ENABLED')!=='true')return action==='list'?reply(200,{ok:true,orders}):reply(403,{ok:false,code:'assembly_disabled'});
   if(action!=='list'){
-   const order=orders.find((o:any)=>o.externalId===externalId);if(!order)return reply(404,{ok:false,code:'order_not_found'});
+   const order=orders.find((o:any)=>o.externalId===externalId);if(!order)return reply(404,{ok:false,code:'order_not_found'});if(order.testStockIssued)return reply(409,{ok:false,code:'test_already_issued'});
    const result=await server.rpc('website_order_assembly_transition',{p_external_id:order.externalId,p_action:action,p_lines:order.items,p_test:order.test,p_actor:data.user.id});
-   if(result.error){const allowed=['assembly_not_authorized','test_shipment_disabled','state_conflict','shared_mode_disabled','unconfirmed_product','insufficient_stock','publication_pending','reservation_changed'];return reply(409,{ok:false,code:allowed.includes(result.error.message)?result.error.message:'assembly_unavailable'})}
+   if(result.error){const allowed=['assembly_not_authorized','test_shipment_disabled','state_conflict','shared_mode_disabled','unconfirmed_product','insufficient_stock','publication_pending','reservation_changed','mapping_changed','test_already_issued'];return reply(409,{ok:false,code:allowed.includes(result.error.message)?result.error.message:'assembly_unavailable'})}
    return reply(200,{ok:true,status:result.data?.status,replayed:result.data?.replayed===true});
   }
-  const ids=orders.map((o:any)=>o.externalId);if(!ids.length)return reply(200,{ok:true,orders});
+  if(!ids.length)return reply(200,{ok:true,orders});
   const [states,authz]=await Promise.all([server.from('website_order_assembly').select('external_id,status').in('external_id',ids),server.from('website_assembly_authorizations').select('external_id,enabled,allow_test_reservation').in('external_id',ids)]);
   if(states.error||authz.error)return reply(503,{ok:false,code:'assembly_unavailable'});
-  return reply(200,{ok:true,orders:orders.map((o:any)=>({...o,assemblyStatus:states.data?.find((s:any)=>s.external_id===o.externalId)?.status||null,canAssemble:authz.data?.some((a:any)=>a.external_id===o.externalId&&a.enabled===true&&(!o.test||a.allow_test_reservation===true))||false}))});
+  return reply(200,{ok:true,orders:orders.map((o:any)=>({...o,assemblyStatus:states.data?.find((s:any)=>s.external_id===o.externalId)?.status||null,canAssemble:!o.testStockIssued&&authz.data?.some((a:any)=>a.external_id===o.externalId&&a.enabled===true&&(!o.test||a.allow_test_reservation===true))||false}))});
  }catch{return reply(503,{ok:false,code:'feed_unavailable'})}
 });

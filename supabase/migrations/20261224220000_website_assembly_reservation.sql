@@ -26,6 +26,7 @@ begin
  -- Same serialization as current Ozon stock publisher and Ozon order writer. Table locks also protect manual/other ledger writers.
  perform pg_advisory_xact_lock(hashtext('ozon_fbs_publish'),hashtext(v_seller));
  lock table public.stock_movements,public.stock_reservations in share row exclusive mode;
+ if exists(select 1 from public.stock_movements where source_document_type='website_test_stock_issue' and source_document_id=p_external_id) then raise exception 'test_already_issued';end if;
  select * into prior from public.website_order_assembly where external_id=p_external_id for update;
  if found then
   if prior.test<>p_test then raise exception 'identity_conflict';end if;
