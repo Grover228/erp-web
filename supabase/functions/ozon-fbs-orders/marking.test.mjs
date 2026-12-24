@@ -113,7 +113,7 @@ test("guarded backend and user workflow preserve legacy print and only exempt co
  const panel=fs.readFileSync("src/pages/OzonFbsMarkingPanel.tsx","utf8");
  const orders=fs.readFileSync("src/pages/OzonFbsOrders.tsx","utf8");
  assert.match(edge,/OZON_FBS_MARKING_WRITE_ENABLED/);
- assert.match(edge,/if \(!writeEnabled\)return json/);
+ assert.match(edge,/if\s*\(!writeEnabled\)\s*return json/);
  assert.match(edge,/employee\?\.is_active === false/);
  assert.ok(!edge.includes("/v1/posting/fbs/settings/update"));assert.ok(!edge.includes("/v1/posting/fbs/split"));assert.ok(!edge.includes("/v4/posting/fbs/ship"));
  assert.match(panel,/Html5QrcodeSupportedFormats.DATA_MATRIX/);
