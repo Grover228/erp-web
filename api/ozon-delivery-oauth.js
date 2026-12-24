@@ -28,7 +28,7 @@ async function forward(request){
     if(body&&body.length>4096)return fail('Запрос слишком большой.',413);
     const upstream=await fetch(target,{method:request.method,headers,body,redirect:'manual',signal:AbortSignal.timeout(20000)});
     // Supabase's default function hostname downgrades HTML responses. Render only this known static form, never upstream HTML.
-    if(request.method==='GET'&&!target.search&&upstream.status===200)return new Response(OWNER_FORM,{status:200,headers:{...baseHeaders,'Content-Type':'text/html; charset=utf-8'}});
+    if(request.method==='GET'&&!target.search&&upstream.status===200)return new Response(OWNER_FORM,{status:200,headers:{...baseHeaders,'Referrer-Policy':'strict-origin-when-cross-origin','Content-Type':'text/html; charset=utf-8'}});
     const outHeaders=new Headers(baseHeaders);
     const location=upstream.headers.get('location');
     if(location){
