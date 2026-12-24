@@ -1,3 +1,4 @@
+import {sameTarget,type ActiveOperationTarget} from "../activeOperationTarget";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import QRCode from "qrcode";
@@ -142,6 +143,8 @@ export default function CuttingQuickStart({
   onActiveChange,
   onRefreshShift,
   onOpenScanner,
+  dashboardFinishTarget,
+  onDashboardFinishConsumed,
 }: {
   userId: string | null;
   shiftId: string;
@@ -149,6 +152,8 @@ export default function CuttingQuickStart({
   onActiveChange: (operation: ActiveCutting | null) => void;
   onRefreshShift: () => Promise<unknown>;
   onOpenScanner: () => void;
+  dashboardFinishTarget?:ActiveOperationTarget|null;
+  onDashboardFinishConsumed?:()=>void;
 }) {
   const [orders, setOrders] = useState<QuickOrder[]>([]);
   const [operations, setOperations] = useState<QuickOperation[]>([]);
@@ -297,6 +302,13 @@ export default function CuttingQuickStart({
     job.operation.status === "in_progress" &&
     job.operation.assigned_user_id === userId
   );
+  useEffect(()=>{
+    if(!dashboardFinishTarget||loading)return;
+    if(!hasActiveBatch&&running&&sameTarget(dashboardFinishTarget,{kind:"cutting",id:running.operation.id,startedAt:running.operation.started_at})){
+      setFilter("Все");setExpandedId(running.operation.id);setFinishId(running.operation.id);setFinishQuantity(initialCutQuantity(running));
+    }else setError("Операция уже изменилась, проверь текущее задание.");
+    onDashboardFinishConsumed?.();
+  },[dashboardFinishTarget,loading,running?.operation.id,hasActiveBatch]);
   const someOperationRunning = operations.some((operation) =>
     operation.status === "in_progress" && operation.assigned_user_id === userId
   );

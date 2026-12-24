@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import DashboardFbsTasks from "./DashboardFbsTasks";
+import DashboardActiveOperation from "./DashboardActiveOperation";
+import type {ActiveOperationTarget} from "./activeOperationTarget";
 import DashboardBatchLabels from "./DashboardBatchLabels";
 
 type Employee = {
@@ -20,6 +22,7 @@ type Employee = {
 type DashboardPageProps = {
   view?: "production" | "payroll";
   onOpenFbs?: () => void;
+  onOpenShift?: (target?:ActiveOperationTarget)=>void;
   showBatchLabels?: boolean;
   alerts?: string[];
   alertsOpen?: boolean;
@@ -332,6 +335,7 @@ function getHoursFromNow(value: string | null) {
 export default function DashboardPage({
   view = "production",
   onOpenFbs,
+  onOpenShift,
   showBatchLabels = false,
   alerts = [],
   alertsOpen: externalAlertsOpen,
@@ -1023,8 +1027,9 @@ export default function DashboardPage({
 
 
       {!isPayroll && <div className="production-dashboard">
-        {showBatchLabels && <DashboardBatchLabels />}
         {onOpenFbs && <DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}
+        {onOpenShift && <DashboardActiveOperation openShift={onOpenShift} />}
+        {showBatchLabels && <DashboardBatchLabels />}
         <Panel title="Дашборд производства" action={
           <button type="button" onClick={() => void loadDashboardData()} disabled={loading} style={secondaryButtonStyle}>
             {loading ? "Обновляю…" : "Обновить"}

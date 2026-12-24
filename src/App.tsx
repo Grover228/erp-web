@@ -7,6 +7,7 @@ import DashboardPage from "./pages/DashboardPage";
 import DirectoriesPage from "./pages/DirectoriesPage";
 import ProcurementStatusesPage from "./pages/ProcurementStatusesPage";
 import WarehouseStatusesPage from "./pages/WarehouseStatusesPage";
+import type {ActiveOperationTarget} from "./pages/activeOperationTarget";
 import EmployeeMobilePage from "./pages/EmployeeMobilePage";
 import PushNotificationsPanel from "./components/PushNotificationsPanel";
 import FinancePage from "./pages/FinancePage";
@@ -124,6 +125,7 @@ function isScreen(value: string | null): value is Screen {
 
 function App() {
   useEffect(() => installScanFeedbackUnlock(), []);
+  const [dashboardFinishTarget,setDashboardFinishTarget]=useState<ActiveOperationTarget|null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [chzPrintOpen,setChzPrintOpen]=useState(false);
   const [chzTestOpen,setChzTestOpen]=useState(false);
@@ -895,6 +897,8 @@ function App() {
       return (
         <EmployeeMobilePage
           onOpenScanner={() => setCurrentScreen("scanner")}
+          dashboardFinishTarget={dashboardFinishTarget}
+          onDashboardFinishConsumed={()=>setDashboardFinishTarget(null)}
         />
       );
     }
@@ -913,6 +917,7 @@ function App() {
       return (
         <DashboardPage
           showBatchLabels={false}
+          onOpenShift={(target)=>{setDashboardFinishTarget(target??null);setCurrentScreen("employee-home");}}
           onOpenFbs={canViewOzon ? () => {
             setOzonFbsRequest(previous => previous + 1);
             setCurrentScreen("ozon");

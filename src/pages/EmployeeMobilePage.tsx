@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { supabase } from "../supabase";
+import {sameTarget,type ActiveOperationTarget} from "./activeOperationTarget";
 import CuttingQuickStart, { type ActiveCutting } from "./production/CuttingQuickStart";
 
 const EMPLOYEE_MOBILE_VERSION = "v0.9.3";
@@ -50,8 +51,12 @@ type ProductionOrder = {
 
 export default function EmployeeMobilePage({
   onOpenScanner,
+  dashboardFinishTarget,
+  onDashboardFinishConsumed,
 }: {
   onOpenScanner: () => void;
+  dashboardFinishTarget?: ActiveOperationTarget|null;
+  onDashboardFinishConsumed?:()=>void;
 }) {
   const [userId, setUserId] = useState<string | null>(null);
   const [employeeName, setEmployeeName] = useState("Сотрудник");
@@ -95,6 +100,7 @@ export default function EmployeeMobilePage({
   const [defectMode, setDefectMode] = useState<"all" | "part" | null>(null);
   const [defectQty, setDefectQty] = useState("");
   const [defectReason, setDefectReason] = useState("");
+  const finishLock=useRef(false);
   const [closingLoading, setClosingLoading] = useState(false);
   const [closingError, setClosingError] = useState("");
   const [batchesExpanded, setBatchesExpanded] = useState(true);
@@ -516,6 +522,8 @@ export default function EmployeeMobilePage({
     goodQtyOverride?: number,
     defectQtyOverride = 0
   ) {
+    if(finishLock.current)return;
+    finishLock.current=true;
     try {
       setClosingLoading(true);
       setClosingError("");
@@ -534,6 +542,9 @@ export default function EmployeeMobilePage({
       if (userError) throw userError;
       if (!user) throw new Error("Пользователь не найден");
 
+      const current=await supabase.from("production_batches").select("id,status,assigned_user_id,current_operation_order,started_at,completed_quantity").eq("id",batch.id).maybeSingle();
+      if(current.error)throw current.error;
+      if(!current.data||current.data.status!=="in_progress"||current.data.assigned_user_id!==user.id||current.data.current_operation_order!==batch.current_operation_order||current.data.started_at!==batch.started_at||Number(current.data.completed_quantity||0)!==Number(batch.completed_quantity||0))throw Error("Операция уже изменилась. Обнови смену.");
       const [orderResult, operationsResult] = await Promise.all([
         supabase
           .from("production_orders")
@@ -840,6 +851,7 @@ export default function EmployeeMobilePage({
         error instanceof Error ? error.message : "Не удалось закрыть пачку"
       );
     } finally {
+      finishLock.current=false;
       setClosingLoading(false);
     }
   }
@@ -897,6 +909,16 @@ export default function EmployeeMobilePage({
     : activeCutting
       ? "Раскрой: " + activeCutting.name
       : "Нет операции в работе";
+
+  useEffect(()=>{
+    if(!dashboardFinishTarget||shiftLoading||loading)return;
+    if(!shift||shift.is_paused||shiftError||error){onDashboardFinishConsumed?.();return;}
+    if(dashboardFinishTarget.kind==="batch"){
+      if(activeBatch&&sameTarget(dashboardFinishTarget,{kind:"batch",id:activeBatch.id,startedAt:activeBatch.started_at,operationOrder:activeBatch.current_operation_order}))openCloseModal(activeBatch);
+      else setError("Операция уже изменилась, проверь текущее задание.");
+      onDashboardFinishConsumed?.();
+    }
+  },[dashboardFinishTarget,shiftLoading,loading,shift?.id,shift?.is_paused,activeBatch?.id]);
 
   const shiftDuration = getShiftDuration(shift?.opened_at || null);
 
@@ -1129,6 +1151,8 @@ export default function EmployeeMobilePage({
         onActiveChange={setActiveCutting}
         onRefreshShift={async () => { if (userId) await loadCurrentShift(userId); }}
         onOpenScanner={handleOpenScanner}
+        dashboardFinishTarget={dashboardFinishTarget?.kind==="cutting"?dashboardFinishTarget:null}
+        onDashboardFinishConsumed={onDashboardFinishConsumed}
       />
 
       <div style={sectionCardStyle}>

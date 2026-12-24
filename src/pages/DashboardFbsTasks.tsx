@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import {useTaskDisclosure} from "./useTaskDisclosure";
 import { supabase } from "../supabase";
 import DashboardFbsPicking from "./DashboardFbsPicking";
 import { openFbsLabelPreview } from "./ozonFbsLabelPreview";
@@ -39,6 +40,9 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [refreshed]);
 
+  const known=!!state.data?.fresh&&!state.loading&&!state.failed;
+  const count=known?state.data!.total:null;
+  const {open,toggle}=useTaskDisclosure((state.data?.total??0)>0||state.failed||!!state.data&&!state.data.fresh);
   const rows: Posting[] = (state.data?.rows || []).map(row => ({
     postingNumber: row.posting_number, status: row.status, substatus: row.substatus, shipmentDate: row.shipment_at,
     products: (row.products || []).map(p => ({ name: p.name ?? "", offerId: p.offer_id ?? "", quantity: Number(p.quantity || 0) })),
@@ -61,7 +65,9 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
     } finally { setPrinting(false); }
   }
 
-  return <section className="production-fbs-tasks" aria-label="Текущие дела Ozon ФБС">
+  return <section className="production-fbs-tasks" aria-label="Текущие дела Ozon ФБС" style={{padding:open?undefined:0}}>
+    <button type="button" aria-expanded={open} onClick={toggle} style={{display:"flex",justifyContent:"space-between",gap:8,width:"100%",alignItems:"center",textAlign:"left",padding:"8px 12px",borderRadius:9,border:"1px solid #cbd5e1",background:"#fff",fontWeight:700}}><span>Ozon ФБС: {count??"—"}</span><span>{open?"⌃":"⌄"}</span></button>
+    {open&&<>
     <header className="production-dashboard-panel-header">
       <h2>К сборке и отгрузке · Ozon ФБС</h2>
       <button type="button" className="production-fbs-open" onClick={openOrders}>Открыть заказы</button>
@@ -103,5 +109,6 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
       </li>)}
     </ul>}
     {state.data && state.data.total > rows.length && <p className="production-fbs-meta">Показано {rows.length} из {state.data.total}.</p>}
+    </>}
   </section>;
 }
