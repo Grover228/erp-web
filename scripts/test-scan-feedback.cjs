@@ -12,7 +12,9 @@ class AudioContextMock{
  createOscillator(){const o={type:'',frequency:{setValueAtTime:(hz,t)=>{o.hz=hz;o.at=t}},connect(){},disconnect(){},start(){},stop(){}};oscillators.push(o);return o;}
  createGain(){return {gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){},disconnect(){}};}
 }
-const e={};vm.runInNewContext(js,{exports:e,window:{AudioContext:AudioContextMock,addEventListener:(n)=>events.push(n),removeEventListener:(n)=>events.push('-'+n)},navigator:{vibrate:(p)=>{vibrations.push(p);return true;}},fetch:async url=>({ok:true,arrayBuffer:async()=>url})});
+const navigatorMock={vibrate:(p)=>{vibrations.push(p);return true;},userActivation:{hasBeenActive:true}};
+const documentMock={visibilityState:"visible"};
+const e={};vm.runInNewContext(js,{exports:e,window:{AudioContext:AudioContextMock,addEventListener:(n)=>events.push(n),removeEventListener:(n)=>events.push('-'+n)},navigator:navigatorMock,document:documentMock,fetch:async url=>({ok:true,arrayBuffer:async()=>url})});
 (async()=>{
 assert.equal(e.playScanFeedback('success'),false);assert.equal(vibrations[0],1000);
 assert.equal(await e.unlockScanFeedback(),true);
@@ -21,7 +23,19 @@ assert.equal(e.playScanFeedback('error'),true);assert.equal(oscillators.length,0
 e.installScanFeedbackUnlock()();assert.deepEqual(events,['pointerup','keydown','-pointerup','-keydown']);
 const f=fs.readFileSync('src/pages/OzonFboPackingTest.tsx','utf8'),q=fs.readFileSync('src/QRScanner.tsx','utf8');
 assert.equal((f.match(/feedback\("success"\)/g)||[]).length,2);assert.ok(f.includes('feedback("error")'));assert.ok(q.includes('changeBasketStep("ready")'));assert.ok(q.includes('feedback("success")'));assert.ok(q.includes('scanError(message)'));
-assert.ok(q.includes('requestScanVibration("success")'));assert.ok(q.includes('Проверить вибрацию'));
+assert.ok(q.includes('requestScanVibrationDetailed("success")'));assert.ok(q.includes('Проверить вибрацию'));
 assert.ok(q.includes('navigator.userActivation?.hasBeenActive===false'));assert.ok(q.includes('if (!needsCameraActivation) startScanner()'));assert.ok(q.includes('void unlockScanFeedback();void startScanner()'));
-console.log('23 feedback checks passed: sound, vibration, gesture unlock, scan success and error wiring.');
+assert.ok(q.includes('scannerRef.current.pause(false)'));
+assert.ok(q.includes('if (processingScanRef.current || lastScannedRef.current === decodedText) return;'));
+assert.ok(q.includes('finally {processingScanRef.current=false;}'));
+assert.ok(q.includes('setScanVibrationResult(describeScanVibration(result))'));
+assert.ok(f.includes('setScanVibrationResult(describeScanVibration(result))'));
+assert.ok(f.includes('requestScanVibrationDetailed("success")'));
+const calls=[];assert.equal(e.playScanFeedback('success',r=>calls.push(r)),true);assert.equal(calls[0].reason,'accepted');assert.equal(calls[0].requested,true);assert.equal(calls[0].active,true);assert.equal(calls[0].visible,true);assert.match(e.describeScanVibration(calls[0]),/моторчика браузер не подтверждает/);
+navigatorMock.vibrate=()=>false;assert.equal(e.requestScanVibrationDetailed('error').reason,'denied');assert.equal(e.playScanFeedback('success',r=>calls.push(r)),true);assert.equal(calls.at(-1).requested,false); // sound survives haptic rejection
+navigatorMock.userActivation.hasBeenActive=false;assert.equal(e.requestScanVibrationDetailed('success').reason,'inactive');
+documentMock.visibilityState='hidden';assert.equal(e.requestScanVibrationDetailed('success').reason,'hidden');
+navigatorMock.vibrate=()=>{throw Error('unavailable');};assert.equal(e.requestScanVibrationDetailed('success').reason,'exception');
+delete navigatorMock.vibrate;assert.equal(e.requestScanVibrationDetailed('success').reason,'unsupported');
+console.log('Feedback checks passed: sound, vibration, gesture unlock, QR flow, callback lock, browser rejection diagnostics, and audio independence.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -57,13 +57,48 @@ export function installScanFeedbackUnlock(){
 }
 
 // A successful API response confirms the request, not actual motor output.
-export function requestScanVibration(kind:ScanFeedback):boolean{
-  try{return navigator.vibrate?.(SCAN_FEEDBACK_PATTERNS[kind].vibration)===true;}catch{return false;}
+export type ScanVibrationResult={
+  kind:ScanFeedback;
+  requested:boolean;
+  supported:boolean;
+  active:boolean|null;
+  visible:boolean|null;
+  reason:"accepted"|"unsupported"|"inactive"|"hidden"|"denied"|"exception";
+};
+
+export function requestScanVibrationDetailed(kind:ScanFeedback):ScanVibrationResult{
+  const supported=typeof navigator!=="undefined" && typeof navigator.vibrate==="function";
+  const active=typeof navigator==="undefined"?null:navigator.userActivation?.hasBeenActive??null;
+  const visible=typeof document==="undefined"?null:document.visibilityState==="visible";
+  const state={kind,supported,active,visible};
+  if(!supported)return {...state,requested:false,reason:"unsupported"};
+  try{
+    const requested=navigator.vibrate(SCAN_FEEDBACK_PATTERNS[kind].vibration)===true;
+    return {...state,requested,reason:requested?"accepted":visible===false?"hidden":active===false?"inactive":"denied"};
+  }catch{return {...state,requested:false,reason:"exception"};}
 }
 
-export function playScanFeedback(kind:ScanFeedback):boolean{
+export function requestScanVibration(kind:ScanFeedback):boolean{
+  return requestScanVibrationDetailed(kind).requested;
+}
+
+export function describeScanVibration(result:ScanVibrationResult):string{
+  const reason={
+    accepted:"Запрос принят браузером (работу моторчика браузер не подтверждает)",
+    unsupported:"В этом браузере нет API вибрации",
+    inactive:"Браузер отклонил запрос: сначала коснитесь экрана",
+    hidden:"Браузер отклонил запрос: экран приложения не виден",
+    denied:"Браузер отклонил запрос",
+    exception:"Ошибка вызова вибрации"
+  }[result.reason];
+  const label=result.kind==="success"?"успех, 1 сек":"ошибка, 3 импульса";
+  return `${label}: ${reason}. Активация: ${result.active===null?"неизвестно":result.active?"да":"нет"}; экран: ${result.visible===null?"неизвестно":result.visible?"виден":"скрыт"}.`;
+}
+
+export function playScanFeedback(kind:ScanFeedback,onVibration?:(result:ScanVibrationResult)=>void):boolean{
   const pattern=SCAN_FEEDBACK_PATTERNS[kind];
-  requestScanVibration(kind);
+  const vibration=requestScanVibrationDetailed(kind);
+  try{onVibration?.(vibration);}catch{/* diagnostics never block audio */}
   try{
     const ctx=context;
     if(!ctx||ctx.state!=="running")return false;
