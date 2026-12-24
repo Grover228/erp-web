@@ -1,5 +1,6 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
 import {authorizationUrl,hash,equal,hex,tokenExchange} from './logic.mjs';
+import {readOnly,searchRequest,mapIds,parsePoints} from './read-only.mjs';
 const headers={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow','Content-Type':'text/plain; charset=utf-8','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
 const reply=(s:string,status=200,extra:Record<string,string>={})=>new Response(s,{status,headers:{...headers,...extra}});
 const cookie='__Host-ss-ozon=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0';
@@ -30,6 +31,11 @@ Deno.serve(async req=>{
   if(await rpc('ozon_delivery_has_token',{}))return reply('Доступ уже подключён.',409,{'Set-Cookie':cookie});
   const grant=await tokenExchange({clientId,clientSecret:secret,code,expectedSellerId:'2755428'});
   const saved=await rpc('ozon_delivery_store_initial',{p_payload:grant.payload,p_expiry:grant.expiry});
+  if(saved){
+   // One-time owner-authorized smoke test; no raw token, buyer, address, code, or point identifiers are logged.
+   const probe=(async()=>{try{const map=await readOnly('map',searchRequest(54.183,45.175),grant.payload.access_token);const ids=mapIds(map);const points=ids.length?parsePoints(await readOnly('info',{map_point_ids:ids},grant.payload.access_token),54.183,45.175):[];console.info(JSON.stringify({event:'ozon-delivery-owner-probe',status:'ok',pointCount:points.length}));}catch{console.info(JSON.stringify({event:'ozon-delivery-owner-probe',status:'failed'}));}})();
+   const runtime=(globalThis as any).EdgeRuntime;if(runtime?.waitUntil)runtime.waitUntil(probe);else await probe;
+  }
   return saved?reply('',303,{'Set-Cookie':cookie,'Location':'https://streetstream.ru/api/ozon-delivery-oauth?result=connected'}):reply('Доступ уже подключён. Новая авторизация не заменяла действующий токен.',409,{'Set-Cookie':cookie});
  }catch{return reply('Не удалось завершить подключение. Начните настройку заново.',502,{'Set-Cookie':cookie});}
 });
