@@ -72,6 +72,7 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
       {stale ? "Данные могут быть устаревшими. Проверьте заказы перед отгрузкой." : "По последней синхронизации Ozon"}
     </p>}
     <DashboardFbsPicking refreshed={refreshed} />
+    {eligible.length>0&&<small>Для маркированного товара: «Открыть заказы» → КИЗ. Не меняйте обычный комплект печати без подтверждения Ozon.</small>}
     {!state.loading && !state.failed && state.data?.fresh && !rows.length && <p>Нет заказов к сборке и передаче.</p>}
     {eligible.length > 0 && <div className="production-fbs-print">
       <button type="button" className="production-fbs-open" disabled={!canPrint}
