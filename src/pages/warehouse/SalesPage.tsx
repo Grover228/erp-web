@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { supabase } from "../../supabase";
-import WebsiteOrdersReadOnly from "./WebsiteOrdersReadOnly";
 import CustomerOrderModal, {
   type Counterparty,
   type CustomerOrder,
@@ -730,7 +729,6 @@ export default function SalesPage() {
 
       {activeTab === "orders" && (
         <>
-          <WebsiteOrdersReadOnly />
           {ordersLoading ? (
             <div style={emptyStyle}>Загружаю заказы покупателей...</div>
           ) : orders.length === 0 ? (

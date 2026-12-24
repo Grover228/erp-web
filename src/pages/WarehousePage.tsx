@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { supabase } from "../supabase";
+import WebsiteOrdersReadOnly from "./warehouse/WebsiteOrdersReadOnly";
 import PurchasesPage from "./PurchasesPage";
 import ReceiptsPage from "./warehouse/ReceiptsPage";
 import StockPage from "./warehouse/StockPage";
 import OzonShipmentJournal from "./warehouse/OzonShipmentJournal";
 import TransfersPage from "./warehouse/TransfersPage";
 
-type WarehouseTab = "purchases" | "receipts" | "stock" | "transfers" | "shipments";
+type WarehouseTab = "purchases" | "receipts" | "stock" | "transfers" | "shipments" | "website-orders";
 
 const tabs: {
   key: WarehouseTab;
@@ -43,15 +45,18 @@ const tabs: {
     subtitle: "Заказы Ozon, передача, списание и возвраты",
     icon: "🚚",
   },
+  {key: "website-orders",title: "Заказы с сайта",subtitle: "Тестовые заказы интернет-магазина",icon: "🛍️"},
 ];
 
 export default function WarehousePage() {
   const [activeTab, setActiveTab] = useState<WarehouseTab>("purchases");
+  const [websiteAdmin,setWebsiteAdmin]=useState(false);
+  useEffect(()=>{let active=true;void(async()=>{try{const {data}=await supabase.auth.getUser();if(!data.user)return;const {data:employee,error}=await supabase.from("employees").select("app_role,role").eq("auth_user_id",data.user.id).maybeSingle();const verified=await supabase.rpc("erp_is_admin");if(active)setWebsiteAdmin(!error&&(employee?.app_role||employee?.role)==="admin"&&!verified.error&&verified.data===true);}catch{if(active)setWebsiteAdmin(false);}})();return()=>{active=false}},[]);
 
   return (
     <div style={pageStyle}>
       <div style={tabsGridStyle}>
-        {tabs.map((tab) => (
+        {tabs.filter(tab=>tab.key!=="website-orders"||websiteAdmin).map((tab) => (
           <button
             key={tab.key}
             type="button"
@@ -78,6 +83,7 @@ export default function WarehousePage() {
         {activeTab === "transfers" && <TransfersPage />}
 
         {activeTab === "shipments" && <OzonShipmentJournal />}
+        {activeTab === "website-orders" && websiteAdmin && <WebsiteOrdersReadOnly />}
       </div>
     </div>
   );
