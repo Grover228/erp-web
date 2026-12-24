@@ -12,7 +12,12 @@ async function forward(request){
   try{
     const headers={'x-delivery-proxy-secret':key};
     if (request.method==='POST'){
-      if(request.headers.get('origin')!=='https://streetstream.ru') return fail('Запрос отклонён.',403);
+      const origin=request.headers.get('origin');
+      // no-referrer can cause browsers to send a null Origin for a form navigation.
+      // Accept that only for a browser-attested same-origin document navigation. A
+      // client still needs the 256-bit owner-only setup code checked by the Edge.
+      const sameOriginNavigation=(origin===null||origin==='null')&&request.headers.get('sec-fetch-site')==='same-origin'&&request.headers.get('sec-fetch-mode')==='navigate'&&request.headers.get('sec-fetch-dest')==='document';
+      if(origin!=='https://streetstream.ru'&&!sameOriginNavigation) return fail('Запрос отклонён.',403);
       if(Number(request.headers.get('content-length')??0)>4096)return fail('Запрос слишком большой.',413);
       headers['content-type']='application/x-www-form-urlencoded';
     }
