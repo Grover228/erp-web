@@ -1,4 +1,5 @@
 import {installScanFeedbackUnlock} from "./integrations/scanFeedback";
+import {dismissStartupSplash,startupReady,withDeadline} from "./pwaStartup";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Production, { type ProductionTab } from "./Production";
 import QRScanner from "./QRScanner";
@@ -164,6 +165,11 @@ function App() {
 
   const [session, setSession] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [authStartupError,setAuthStartupError]=useState("");
+  const [startupAttempt,setStartupAttempt]=useState(0);
+  const [profileLoadedId,setProfileLoadedId]=useState<string|null>(null);
+  const [profileStartupError,setProfileStartupError]=useState("");
+  const profileEpoch=useRef(0);
 
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState("");
@@ -403,34 +409,29 @@ function App() {
     };
   }, [userMenuOpen]);
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setAuthLoading(false);
+  useEffect(()=>{
+    let alive=true,authEventSeen=false;
+    setAuthLoading(true);setAuthStartupError("");setProfileStartupError("");
+    const settle=(value:any)=>{if(!alive)return;setSession(value);setAuthStartupError("");setAuthLoading(false);};
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,newSession)=>{
+      // Initial session is confirmed by the bounded getSession call below.
+      if(event==="INITIAL_SESSION")return;
+      authEventSeen=true;settle(newSession);
     });
+    void withDeadline(supabase.auth.getSession()).then(({data,error})=>{
+      if(error)throw error;if(!authEventSeen)settle(data.session);
+    }).catch(()=>{if(alive&&!authEventSeen){setAuthStartupError("Не удалось подключиться к ERP.");setAuthLoading(false);}});
+    return()=>{alive=false;subscription.unsubscribe();};
+  },[startupAttempt]);
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      setSession(newSession);
-      setAuthLoading(false);
-    });
-
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (session) {
-      loadEmployees();
-      loadCurrentEmployee();
-      return;
-    }
-
-    setEmployees([]);
-    setCurrentEmployee(null);
-  }, [session]);
+  const startupUserId=session?.user?.id??null;
+  useEffect(()=>{
+    const epoch=++profileEpoch.current;
+    setProfileStartupError("");setProfileLoadedId(null);
+    if(startupUserId&&!authLoading&&!authStartupError){void loadEmployees();void loadCurrentEmployee(startupUserId,epoch);return;}
+    setEmployees([]);setCurrentEmployee(null);setCurrentEmployeeLoading(false);
+  },[startupUserId,authLoading,authStartupError,startupAttempt]);
+  useEffect(()=>{if(startupReady(authLoading,authStartupError,startupUserId,profileLoadedId,profileStartupError))dismissStartupSplash();},[authLoading,authStartupError,startupUserId,profileLoadedId,profileStartupError]);
 
   useEffect(() => {
     if (!session || currentEmployeeLoading) return;
@@ -518,27 +519,24 @@ function App() {
     canManageDirectories,
   ]);
 
-  async function loadCurrentEmployee() {
+  async function loadCurrentEmployee(userId:string,epoch:number) {
     try {
       setCurrentEmployeeLoading(true);
-
-      const userId = session?.user?.id;
 
       if (!userId) {
         setCurrentEmployee(null);
         return;
       }
 
-      const { data, error } = await supabase
+      const { data, error } = await withDeadline(supabase
         .from("employees")
         .select("*")
         .eq("auth_user_id", userId)
-        .maybeSingle();
+        .maybeSingle());
+      if(epoch!==profileEpoch.current)return;
 
       if (error) {
-        console.error("Ошибка получения текущего сотрудника", error);
-        setCurrentEmployee(null);
-        return;
+        throw error;
       }
 
       const employee = (data as Employee | null) || null;
@@ -548,11 +546,12 @@ function App() {
         return;
       }
 
-      const { data: profileData, error: profileError } = await supabase
+      const { data: profileData, error: profileError } = await withDeadline(supabase
         .from("user_profiles")
         .select("role_code, role")
         .eq("id", userId)
-        .maybeSingle();
+        .maybeSingle());
+      if(epoch!==profileEpoch.current)return;
 
       if (profileError) {
         console.error("Ошибка получения роли пользователя", profileError);
@@ -571,10 +570,9 @@ function App() {
         app_role: profileRole || employee.app_role || employee.role || "employee",
       });
     } catch (error) {
-      console.error("Ошибка получения текущего сотрудника", error);
-      setCurrentEmployee(null);
+      if(epoch===profileEpoch.current){setProfileStartupError("Не удалось загрузить профиль сотрудника.");setCurrentEmployee(null);}
     } finally {
-      setCurrentEmployeeLoading(false);
+      if(epoch===profileEpoch.current){setProfileLoadedId(userId);setCurrentEmployeeLoading(false);}
     }
   }
 
@@ -1097,7 +1095,8 @@ function App() {
     return null;
   }
 
-  if (authLoading) return <StartupScreen label="Загружаю Стритстрим" />;
+  if(authStartupError||profileStartupError)return <div style={{minHeight:"100dvh",background:"#090b0c",color:"#fff",display:"grid",placeContent:"center",padding:16,textAlign:"center",gap:12}} role="alert"><strong>{authStartupError||profileStartupError}</strong><button type="button" onClick={()=>setStartupAttempt(x=>x+1)}>Повторить</button></div>;
+  if(authLoading||(startupUserId&&profileLoadedId!==startupUserId))return <StartupScreen label="Загружаю Стритстрим" />;
 
   if (!session) {
     return (

@@ -1,7 +1,8 @@
 {
   "name": "Стритстрим ERP",
   "short_name": "Стритстрим",
-  "start_url": "/",
+  "id": "/",
+  "start_url": "/erp/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#111827",
