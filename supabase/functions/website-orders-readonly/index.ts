@@ -14,6 +14,7 @@ Deno.serve(async req=>{
   const client=createClient(env('SUPABASE_URL'),env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:token}},auth:{persistSession:false,autoRefreshToken:false}});
   const {data,error}=await client.auth.getUser();if(error||!data.user)return reply(401,{ok:false,code:'auth_required'});
   const {data:employee,error:roleError}=await client.from('employees').select('app_role,role').eq('auth_user_id',data.user.id).maybeSingle();if(roleError||(employee?.app_role||employee?.role)!=='admin')return reply(403,{ok:false,code:'admin_required'});
+  const activeAdmin=await client.rpc('erp_is_admin');if(activeAdmin.error||activeAdmin.data!==true)return reply(403,{ok:false,code:'admin_required'});
   const server=createClient(env('SUPABASE_URL'),env('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false,autoRefreshToken:false}});
   const cfg=await server.rpc('website_test_order_feed_config');if(cfg.error||cfg.data?.enabled!==true)return reply(503,{ok:false,code:'feed_pending'});
   const body=await signFeed(cfg.data.key);
