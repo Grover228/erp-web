@@ -29,3 +29,6 @@ await cp('storefront/shop/index.html',resolve(root,'shop/index.html'));
 await cp('storefront/shop/shop.css',resolve(root,'shop/shop.css'));
 await build({entryPoints:['storefront/shop/shop.mjs'],bundle:true,platform:'browser',format:'esm',outfile:resolve(root,'shop/shop.js'),minify:true});
 console.log('Verified isolated customer shop preview');
+
+await cp('storefront/support-chat.css',resolve(root,'support-chat.css'));
+await build({entryPoints:['storefront/support-chat.mjs'],bundle:true,platform:'browser',format:'esm',outfile:resolve(root,'support-chat.js'),minify:true});
