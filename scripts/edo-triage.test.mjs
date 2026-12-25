@@ -11,3 +11,23 @@ test('only exact server-enabled current pending Ozon profiles may enter batch; o
 test('batch requires explicit consent before preparation and never auto-signs on mount',async()=>{const fs=await import('node:fs');const s=fs.readFileSync('src/pages/EdoBatchSigning.tsx','utf8');assert.ok(s.indexOf('if(!window.confirm(batchConsent')<s.indexOf("const p=await invoke(c,'prepare'"));assert.match(s,/useEffect\(\(\)=>\{dialog.current\?\.showModal\(\)\},\[\]\)/);assert.match(s,/Повторная отправка запрещена/);});
 
 test('all selected buyer titles are prepared before any native signature starts',async()=>{const fs=await import('node:fs');const s=fs.readFileSync('src/pages/EdoBatchSigning.tsx','utf8');assert.ok(s.indexOf('titles.push({item:items[i],b})')<s.indexOf('signDocumentBytesWithCryptoPro(b.xmlBase64'));assert.match(s,/for\(const \{item,b\} of titles\)/);});
+
+test('Shop & Joy profiles use exact four allowlisted amounts/dates and endpoints',async()=>{
+ const {SIGNING_PROFILES,signableCandidates,batchConsent}=await import('../src/pages/edoSigningProfiles.mjs');
+ const all=Object.entries(SIGNING_PROFILES).map(([signingProfile,p],i)=>({doc:{direction:'incoming',needsOurSignature:true,status:3,type:524,date:p.date,totalPriceSource:String(p.amountMinor),documentKey:(i+1).toString().repeat(64)},signingProfile}));
+ const triage={readOnly:true,complete:true,documents:all.map(x=>({documentKey:x.doc.documentKey,group:'reconciled_candidate',legalReady:false,reason:'verified',signatureFlow:x.signingProfile.startsWith('shop_')?'ozon_shop_joy':'ozon_fine_fit',signingProfile:x.signingProfile}))};
+ const groups=classifyPending(all.map(x=>x.doc),triage);
+ const r=signableCandidates(groups);assert.equal(r.length,4);assert.equal(r.find(x=>x.profile==='shop_november').endpoint,'edo-verified-shop-november');assert.equal(r.find(x=>x.profile==='shop_october').endpoint,'edo-verified-shop-october');assert.equal(r.reduce((s,x)=>s+x.amountMinor,0),28457862);
+ assert.match(batchConsent(r,'2026-12-25'),/149406170/);assert.match(batchConsent(r,'2026-12-25'),/126840101/);
+ assert.equal(signableCandidates({reconciled:[{...all[2],doc:{...all[2].doc,totalPriceSource:'6795285'}},{...all[3],doc:{...all[3].doc,needsOurSignature:false}}]}).length,0);
+});
+test('batch snapshots original rows, separates verify and sign, retains outcomes and blocks uncertain retries',async()=>{
+ const fs=await import('node:fs');const s=fs.readFileSync('src/pages/EdoBatchSigning.tsx','utf8');
+ assert.match(s,/\[rows\]=useState\(\(\)=>candidates\.map/);
+ assert.match(s,/rows\.map\(c=>/);assert.match(s,/rememberDone\(c\.documentKey\)/);assert.match(s,/Подписан и подтверждён оператором ЭДО/);
+ assert.match(s,/Проверить выбранные/);assert.match(s,/Подписать и отправить \{prepared.length\}/);
+ const verify=s.slice(s.indexOf('async function verify()'),s.indexOf('const selectedRows'));
+ assert.doesNotMatch(verify,/await finish\(/);assert.match(verify,/setPrepared\(items\)/);
+ assert.match(s,/if\(sending\)setSendStopped\(true\)/);assert.match(s,/finished\|\|sendStopped\?<button[^>]*[^<]*Закрыть<\/button>/);
+ const archive=fs.readFileSync('src/pages/EdoArchivePanel.tsx','utf8');assert.match(archive,/flow="shop_november"/);assert.match(archive,/flow="shop_october"/);
+});

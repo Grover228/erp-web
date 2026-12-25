@@ -2,7 +2,9 @@
 // Backend still checks exact opaque key and frozen original hash before preparation.
 export const SIGNING_PROFILES=Object.freeze({
  fine_fit_november:Object.freeze({number:'149488821',amountMinor:13500,date:'2026-11-30',name:'Хранение · Fine Fit · ноябрь',endpoint:'edo-verified-ozon-incoming'}),
- fine_fit_october:Object.freeze({number:'127081057',amountMinor:15750,date:'2026-10-31',name:'Хранение · Fine Fit · октябрь',endpoint:'edo-verified-ozon-october'})
+ fine_fit_october:Object.freeze({number:'127081057',amountMinor:15750,date:'2026-10-31',name:'Хранение · Fine Fit · октябрь',endpoint:'edo-verified-ozon-october'}),
+ shop_november:Object.freeze({number:'149406170',amountMinor:6795284,date:'2026-11-30',name:'Услуги · Shop & Joy · ноябрь',endpoint:'edo-verified-shop-november'}),
+ shop_october:Object.freeze({number:'126840101',amountMinor:21633328,date:'2026-10-31',name:'Услуги · Shop & Joy · октябрь',endpoint:'edo-verified-shop-october'})
 });
 export function signableCandidates(groups){
  const result=[];const seen=new Set();
