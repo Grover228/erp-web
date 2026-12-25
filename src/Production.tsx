@@ -13,6 +13,7 @@ import ProductionJobsList from "./pages/production/ProductionJobsList";
 import ProductionActiveBatches from "./pages/production/ProductionActiveBatches";
 import ProductionFinishOperationModal from "./pages/production/ProductionFinishOperationModal";
 import ProductionPlanningPage from "./pages/ProductionPlanningPage";
+import GarmentConstructor from "./pages/constructor/GarmentConstructor";
 import type {
   ActiveBatchItem,
   GeneratedQr,
@@ -117,8 +118,10 @@ async function loadWarehouseAvailableMap() {
 
 export default function Production({
   initialTab = "jobs",
+  canViewConstructor = false,
 }: {
   initialTab?: ProductionTab;
+  canViewConstructor?: boolean;
 }) {
   const [tab, setTab] = useState<ProductionTab>(initialTab);
 
@@ -2405,6 +2408,7 @@ export default function Production({
         >
           Общий план
         </button>
+        {canViewConstructor && <button onClick={() => setTab("constructor")} style={tabButtonStyle(tab === "constructor")}>Конструктор</button>}
 
       </div>
 
@@ -2424,7 +2428,7 @@ export default function Production({
         </div>
       )}
 
-      {tab === "plan" ? (
+      {tab === "constructor" ? (canViewConstructor ? <GarmentConstructor /> : <p>Доступ только активному администратору.</p>) : tab === "plan" ? (
         <ProductionPlanningPage />
       ) : (
         <>

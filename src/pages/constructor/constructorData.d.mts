@@ -1,0 +1,11 @@
+export const MAX_BUNDLE_BYTES: number;
+export const HEIGHTS: readonly string[];
+export function hasConstructorAccess(employee: unknown): boolean;
+export type Point=[number,number];
+export type Part={seam:Point[];cut:Point[]};
+export type Pattern={front:Part;back:Part;sleeve:Part;chest:number;length:number};
+export type Mesh={v:number[];n:number[];f:number[];color:number[]};
+export type Bundle={schema:string;version:string;patterns:Record<string,Pattern>;model:{meshes:Mesh[]};layouts:{drafts:string;wide122:string}};
+export function validateBundle(bundle:unknown):Bundle;
+export const VERIFIED_BUNDLE_SHA256:string;
+export function verifyBundleBytes(bytes:ArrayBuffer):Promise<Bundle>;

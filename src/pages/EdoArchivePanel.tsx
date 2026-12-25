@@ -3,6 +3,8 @@ import {supabase} from "../supabase";
 import {edoInvokeErrorMessage} from "./edoInvokeError.mjs";
 import {archiveCompleteness,nextArchiveOffsets,validArchiveReport} from "./edoArchiveView.mjs";
 import "./edo-archive.css";
+import EdoNightSourceReview from "./EdoNightSourceReview";
+import {nightMatch,validNightFeed} from "./edoNightReview.mjs";
 import EdoPdfReview from "./EdoPdfReview";
 import EdoExactSourceReview from "./EdoExactSourceReview";
 import EdoFineFitSourceReview from "./EdoFineFitSourceReview";
@@ -32,6 +34,7 @@ export default function EdoArchivePanel({autoLoad=false}:{autoLoad?:boolean}={})
  const [signatureBusy,setSignatureBusy]=useState(false);
  const [batchOpen,setBatchOpen]=useState(false),[batchKeys,setBatchKeys]=useState<string[]>([]);
  const [triage,setTriage]=useState<unknown>(null);
+ const [nightFeed,setNightFeed]=useState<unknown>(null),[nightIssue,setNightIssue]=useState("");
  const [confirmedTitle,setConfirmedTitle]=useState<string|null>(null);
  const [reviews,setReviews]=useState<Record<string,Detail>>({}),[selected,setSelected]=useState<string[]>([]),[opened,setOpened]=useState<string|null>(null),[stop,setStop]=useState(false),[progress,setProgress]=useState("");
  useEffect(()=>()=>{generation.current++;},[]);
@@ -42,7 +45,8 @@ export default function EdoArchivePanel({autoLoad=false}:{autoLoad?:boolean}={})
    const {data,error}=await supabase.functions.invoke("edo-lite-archive",{body:{action:"metadata",...(offsets?{offsets}:{})}});
    if(error)throw Error(await edoInvokeErrorMessage(error));
    if(!validArchiveReport(data))throw Error("Ответ архива не подтверждён");
-   if(n===generation.current){setReport(data);setReviews({});setSelected([]);setOpened(null);setStop(false);setTriage(null);setConfirmedTitle(null);}
+   if(n===generation.current){setReport(data);setReviews({});setSelected([]);setOpened(null);setStop(false);setTriage(null);setNightFeed(null);setNightIssue("");setConfirmedTitle(null);}
+   if(data.wholeHistory){try{const response=await supabase.functions.invoke("edo-audit-review-feed",{body:{action:"audit_feed"}});if(n===generation.current){if(!response.error&&validNightFeed(response.data))setNightFeed(response.data);else setNightIssue("Аудиторская сверка пока недоступна.");}}catch{if(n===generation.current)setNightIssue("Аудиторская сверка пока недоступна.");}}
    if(data.wholeHistory){const result=await supabase.functions.invoke("edo-crpt-november-review",{body:{action:"triage"}});if(n===generation.current&&!result.error)setTriage(result.data);}
    if(data.wholeHistory){const signed=data.documents.filter((d:Doc)=>d.direction==="incoming"&&d.type===524&&d.date==="2026-11-30"&&/ОПЕРАТОР-ЦРПТ/i.test(d.businessName||"")&&[4,61].includes(d.status??-1)&&typeof d.documentKey==="string");
     if(signed.length===1){const r=await supabase.functions.invoke("edo-crpt-november-pilot",{body:{action:"status",documentKey:signed[0].documentKey}});if(n===generation.current&&!r.error&&["provider_confirmed","provider_confirmed_archive","provider_signed_archive"].includes(r.data?.status))setConfirmedTitle(r.data.status==="provider_signed_archive"?"УПД Б2793354 подписан в ЭДО · титул дополнительно сверяется":"УПД Б2793354 подписан в ЭДО · подтверждено");}
@@ -64,7 +68,7 @@ export default function EdoArchivePanel({autoLoad=false}:{autoLoad?:boolean}={})
  const sortHead=(key:string,title:string)=><button type="button" className="edo-archive__sort" onClick={()=>sortBy(key)}>{title}{sort.key===key?(sort.asc?" ↑":" ↓"):""}</button>;
  const selectedReady=signable.filter(c=>selected.includes(c.documentKey));
  function openBatch(keys:string[]){setBatchKeys(keys);setBatchOpen(true)}
- function statusText(d:Doc){return signableKeys.has(d.documentKey||"")?"Готов к ручной подписи":groups.reconciled.some(x=>x.doc.documentKey===d.documentKey)?"Начисления сверены":d.needsOurSignature?"Нужна проверка":d.statusLabel}
+ function statusText(d:Doc){const audit=report?.wholeHistory?nightMatch(d,report.documents,nightFeed):null;return signableKeys.has(d.documentKey||"")?"Готов к ручной подписи":audit?.group==="history"?"Исторический источник сверён":audit?.group==="matched"?"Оборот сверён · отдельный маршрут":audit?.group==="receipt"?"Нужна сверка приёмки":audit?"Нужно уточнение":groups.reconciled.some(x=>x.doc.documentKey===d.documentKey)?"Начисления сверены":d.needsOurSignature?"Нужна проверка":d.statusLabel}
 
  const closeDocument=()=>{if(!signatureBusy)setOpened(null)};
  useEffect(()=>{const d=dialogRef.current;if(opened&&d&&!d.open)d.showModal();else if(!opened&&d?.open)d.close();},[opened]);
@@ -99,6 +103,8 @@ export default function EdoArchivePanel({autoLoad=false}:{autoLoad?:boolean}={})
  const verdict=opened?[...groups.reconciled,...groups.hold].find(x=>x.doc.documentKey===opened):null;
  const isReconciled=!!opened&&groups.reconciled.some(x=>x.doc.documentKey===opened);
  const next=nextArchiveOffsets(report);
+ const night=report?.wholeHistory&&selectedMeta?nightMatch(selectedMeta,report.documents,nightFeed,current?.content?.number):null;
+ const nightMatches=report?.wholeHistory?pending.map(d=>nightMatch(d,report.documents,nightFeed)).filter(Boolean):[];
  return <section className="edo-archive" aria-label="Архив ЭДО Лайт">
   <div className="edo-archive__head"><div><h2>Архив ЭДО Лайт</h2><p>Входящие и исходящие документы. Подпись доступна после сверки оригинала.</p></div>
    <button type="button" disabled={busy} onClick={()=>void load()}>{busy?"Загрузка…":report?"Обновить историю":"Загрузить историю"}</button></div>
@@ -106,6 +112,8 @@ export default function EdoArchivePanel({autoLoad=false}:{autoLoad?:boolean}={})
   {!report&&<p role="status">{busy?"Получаем историю из ЭДО Лайт…":"Нажмите «Загрузить историю», чтобы получить список."}</p>}
   {report&&<>
    <p role="status" className={report.wholeHistory?"":"edo-archive__warn"}>{archiveCompleteness(report)}. {report.wholeHistory?"Всего":"В этой части"}: {report.total}, Ozon: {report.ozon}. Входящие со статусом «требуется подпись»: {report.needsOurSignature}. Это не проверка готовности к подписи.</p>
+   {nightIssue&&<small>{nightIssue}</small>}
+   {nightMatches.length>0&&<div className="edo-archive__detail"><b>Сверка оставшихся документов</b><p>Исторические: {nightMatches.filter(x=>x?.group==="history").length} · Акты совпали по обороту: {nightMatches.filter(x=>x?.group==="matched").length} · Требуют уточнения: {nightMatches.filter(x=>x?.group==="hold").length} · Возвраты: {nightMatches.filter(x=>x?.group==="receipt").length}. Никакой дополнительной подписи не включено.</p></div>}
    {confirmedTitle&&<p role="status" className="edo-archive__signed-confirmation">✓ {confirmedTitle}</p>}
    {Object.entries(report.results).map(([d,p])=><small key={d}>{dir(d)}: {p.chains} цепочек · {p.complete?"конец списка":p.issue||"есть ещё страницы"}</small>)}
    <div className="edo-archive__filters"><label>Контрагент<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="Ozon">Ozon</option><option value="all">Все контрагенты</option><option value="Другой контрагент">Другие</option><option value="Не определён">Не определён</option></select></label>
@@ -120,6 +128,7 @@ export default function EdoArchivePanel({autoLoad=false}:{autoLoad?:boolean}={})
    {current.metadata.documentKey&&current.content?.number==="149406170"&&signable.some(x=>x.documentKey===current.metadata.documentKey&&x.profile==="shop_november")&&<EdoExactSourceReview flow="shop_november" key={"source-shop-nov-"+current.metadata.documentKey} documentKey={current.metadata.documentKey} disabled={busy||stop} onBusyChange={setSignatureBusy}/>}
    {current.metadata.documentKey&&current.content?.number==="126840101"&&signable.some(x=>x.documentKey===current.metadata.documentKey&&x.profile==="shop_october")&&<EdoExactSourceReview flow="shop_october" key={"source-shop-oct-"+current.metadata.documentKey} documentKey={current.metadata.documentKey} disabled={busy||stop} onBusyChange={setSignatureBusy}/>}
    {current.metadata.documentKey&&current.content?.number&&["149406170","126840101"].includes(current.content.number)&&groups.reconciled.some(x=>x.doc.documentKey===current.metadata.documentKey&&x.signatureFlow==="ozon_shop_joy")&&<EdoFineFitSourceReview key={"shop-joy-"+current.metadata.documentKey} number={current.content.number} documentKey={current.metadata.documentKey} disabled={busy||stop}/>}
+   {night&&current.metadata.documentKey&&<EdoNightSourceReview key={"night-"+current.metadata.documentKey} row={night} documentKey={current.metadata.documentKey} disabled={busy||stop}/>}
    <small>Разбор не означает согласие с поставкой и не подтверждает юридическую готовность к подписи.</small>{current.metadata.documentKey&&<EdoPdfReview key={"pdf-"+current.metadata.documentKey} documentKey={current.metadata.documentKey} disabled={busy||stop} begin={()=>{if(lock.current||stop)return false;lock.current=true;setBusy(true);return true}} end={()=>{lock.current=false;setBusy(false)}} onIntegrityStop={message=>{setStop(true);setErr(message)}}/>}</section>}</div><footer className="edo-archive__modal-footer"><small>{signatureBusy?"Действие с электронной подписью выполняется…":"Подпись — только после подтверждения владельцем."}</small><button type="button" disabled={signatureBusy} onClick={closeDocument}>Закрыть</button></footer></div></dialog>}
    <div className="edo-archive__list-head"><b>Документы ({visible.length} из {report.total})</b><small>Нажмите заголовок столбца для сортировки.</small></div>
    {!visible.length?<p>По выбранным фильтрам документов нет.</p>:<><div className="edo-archive__table-scroll"><table className="edo-archive__table"><thead><tr><th><input type="checkbox" aria-label="Выбрать все видимые готовые к подписи" checked={visible.some(d=>signableKeys.has(d.documentKey||""))&&visible.filter(d=>signableKeys.has(d.documentKey||"")).every(d=>selected.includes(d.documentKey!))} onChange={e=>{const ks=visible.filter(d=>signableKeys.has(d.documentKey||"")).map(d=>d.documentKey!);setSelected(p=>e.target.checked?[...new Set([...p,...ks])]:p.filter(k=>!ks.includes(k)))}}/></th><th>{sortHead("direction","Направление")}</th><th>{sortHead("date","Дата")}</th><th>{sortHead("number","Номер")}</th><th>{sortHead("type","Тип")}</th><th>{sortHead("party","Контрагент")}</th><th>{sortHead("amount","Сумма по ЭДО")}</th><th>{sortHead("status","Статус")}</th><th>Действие</th></tr></thead><tbody>{visible.map((d,i)=><tr key={d.documentKey||i}><td>{selection(d)}</td><td>{dir(d.direction)}</td><td>{d.date||d.createdDate||"—"}</td><td>{numberOf(d)||"—"}</td><td>{d.typeLabel}</td><td>{d.businessName||d.party}</td><td>{[520,524].includes(d.type??-1)&&/^\d+$/.test(d.totalPriceSource||"")?(Number(d.totalPriceSource)/100).toLocaleString("ru-RU",{minimumFractionDigits:2})+" ₽":"—"}</td><td><span className={"edo-archive__status "+(signableKeys.has(d.documentKey||"")?"edo-archive__status--ready":d.needsOurSignature?"edo-archive__status--hold":"")}>{statusText(d)}</span></td><td>{actions(d)}</td></tr>)}</tbody></table></div><div className="edo-archive__docs">{visible.map((d,i)=><article key={d.documentKey||i}><div className="edo-archive__mobile-row">{selection(d)}<b>{d.typeLabel} {numberOf(d)?"№ "+numberOf(d):""}</b>{actions(d)}</div><span>{d.date||d.createdDate||"Дата неизвестна"} · {d.businessName||d.party}</span><small>{dir(d.direction)} · {statusText(d)}</small></article>)}</div></>}

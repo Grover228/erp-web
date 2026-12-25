@@ -2,6 +2,9 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.8";
 import * as webpush from "jsr:@negrel/webpush@0.5.0";
 import {runSignatureNotifications} from "./signatureNotifications.mjs";
 import {runReturnPickupNotifications} from "./returnPickupNotifications.mjs";
+import {runIncomingEdoNotifications} from "./incomingEdoNotifications.mjs";
+import {readArchive as readIncomingEdoArchive} from "./incomingEdoArchive.mjs";
+const INCOMING_EDO_PUSH_RELEASE_ENABLED = false;
 // Separate opt-in for returns. Do not change the live signature release gate.
 const RETURN_PICKUP_RELEASE_ENABLED = false;
 
@@ -183,7 +186,10 @@ Deno.serve(async (req: Request) => {
       if(!SIGNATURE_PUSH_RELEASE_ENABLED)return reply({skipped:"Signature notifications disabled"},200,origin);
       const daily=action==="run-signature-daily";
       if(daily&&moscowDateTime().hour!==17)return reply({skipped:"Outside Moscow reminder window"},200,origin);
-      return reply(await runSignatureNotifications(db,pushTo,daily),200,origin);
+      const existing=await runSignatureNotifications(db,pushTo,daily);
+      let incomingEdo:Record<string,unknown>={skipped:"Incoming EDO notifications disabled"};
+      if(INCOMING_EDO_PUSH_RELEASE_ENABLED){try{incomingEdo=await runIncomingEdoNotifications(db,pushTo,readIncomingEdoArchive,daily);}catch{incomingEdo={skipped:"Incoming EDO snapshot unavailable"};}}
+      return reply({...existing,incomingEdo},200,origin);
     }
 
     if (action === "run-shift-check") {

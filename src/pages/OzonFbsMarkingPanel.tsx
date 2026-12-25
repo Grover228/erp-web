@@ -2,15 +2,14 @@ import {useEffect,useId,useRef,useState} from "react";
 import {Html5Qrcode,Html5QrcodeSupportedFormats} from "html5-qrcode";
 import {supabase} from "../supabase";
 import type {FbsMarkingTask} from "./useFbsMarkingTasks";
-import {invokeChzIntroQueue} from "./DashboardChzSignatureQueue";
 
 type ChzCheck={status:string;documentPrepared:boolean;documentType?:string;documentText?:string;reason:string};
-type Result={eligible:boolean;noLabelConfirmed?:boolean;postingNumber?:string;sku?:string;reason:string;writeEnabled?:boolean;status?:string;taskRequiredConfirmed?:boolean;journalConfirmed?:boolean|null;errorCodes?:string[];chz?:ChzCheck};
+type Result={eligible:boolean;noLabelConfirmed?:boolean;postingNumber?:string;sku?:string;reason:string;writeEnabled?:boolean;queueWriteEnabled?:boolean;admission?:{inserted:number;existing:number;alreadyIntroduced:number};status?:string;taskRequiredConfirmed?:boolean;journalConfirmed?:boolean|null;errorCodes?:string[];chz?:ChzCheck};
 const button={background:"#fff",border:"1px solid #cbd5e1",color:"#0f172a",padding:"8px 12px",borderRadius:9,fontWeight:700};
 const primary={...button,background:"#005bff",borderColor:"#005bff",color:"#fff"};
 
 async function invoke(action:string,postingNumber:string,code?:string,confirmed?:boolean):Promise<Result>{
-  const {data,error}=await supabase.functions.invoke("ozon-fbs-marking-readonly",{body:{action,postingNumber,...(code!==undefined?{code}:{}),...(confirmed?{confirmed:true}:{})}});
+  const {data,error}=await supabase.functions.invoke("ozon-fbs-marking-readonly",{body:{action,postingNumber,...(code!==undefined?{code}:{}),...(confirmed?(action==="marking_enqueue_confirmed"?{physicalConfirmed:true}:{confirmed:true}):{})}});
   if(error){
     const response=(error as {context?:Response}).context;
     const body=response&&typeof response.json==="function"?await response.json().catch(()=>null):null;
@@ -41,13 +40,14 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
   const [result,setResult]=useState<Result|null>(null);
   const [eligible,setEligible]=useState(false);
   const [writeEnabled,setWriteEnabled]=useState(false);
+  const [queueWriteEnabled,setQueueWriteEnabled]=useState(false);
   const [chz,setChz]=useState<ChzCheck|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [camera,setCamera]=useState(false);
   const [queueNotice,setQueueNotice]=useState("");
   const [physical,setPhysical]=useState(false);
-  const lock=useRef(false),mounted=useRef(true);
+  const lock=useRef(false),mounted=useRef(true),currentPosting=useRef(postingNumber);currentPosting.current=postingNumber;
   async function work(fn:()=>Promise<void>){
     if(lock.current)return;
     lock.current=true;setBusy(true);setError("");
@@ -57,12 +57,12 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
   async function precheck(){
     await work(async()=>{
       const next=await invoke("marking_check",postingNumber);
-      if(!mounted.current)return;
-      setResult(next);setEligible(next.eligible);setWriteEnabled(next.writeEnabled===true);
+      if(!mounted.current||currentPosting.current!==postingNumber)return;
+      setResult(next);setEligible(next.eligible);setWriteEnabled(next.writeEnabled===true);setQueueWriteEnabled(next.queueWriteEnabled===true);
       if(!next.eligible)onConfirmed(false);
     });
   }
-  useEffect(()=>{mounted.current=true;void precheck();return ()=>{mounted.current=false;};},[postingNumber]);
+  useEffect(()=>{mounted.current=true;setCode("");setChz(null);setResult(null);setEligible(false);setQueueWriteEnabled(false);setWriteEnabled(false);setPhysical(false);setQueueNotice("");setCamera(false);void precheck();return ()=>{mounted.current=false;};},[postingNumber]);
   function edit(value:string){
     setCode(value);setChz(null);setResult(null);setPhysical(false);setQueueNotice("");
     // Never keep an old shipping exemption after changing the scanned code.
@@ -73,16 +73,18 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
     setChz(null);setResult(null);
     await work(async()=>{
       const next=await invoke("marking_chz_check",postingNumber,value);
-      if(!mounted.current)return;
-      setResult(next);setEligible(next.eligible);setWriteEnabled(next.writeEnabled===true);setChz(next.chz??null);
+      if(!mounted.current||currentPosting.current!==postingNumber)return;
+      setResult(next);setEligible(next.eligible);setWriteEnabled(next.writeEnabled===true);setQueueWriteEnabled(next.queueWriteEnabled===true);setChz(next.chz??null);
       if(!next.eligible)onConfirmed(false);
     });
   }
-  async function enqueue(){
-    if(chz?.status!=="APPLIED"||!code||!physical||lock.current)return;
+  async function enqueue(value=code){
+    if(chz?.status!=="APPLIED"||!value||!queueWriteEnabled||lock.current)return;
     await work(async()=>{
-      const r=await invokeChzIntroQueue("enqueue_single",{code,source:"fbs_scan",physicalConfirmed:true});
-      if(mounted.current){setQueueNotice("На подпись: добавлено "+(r.inserted??0)+", уже в очереди "+(r.existing??0)+", уже в обороте "+(r.alreadyIntroduced??0)+".");setPhysical(false);}
+      const next=await invoke("marking_enqueue_confirmed",postingNumber,value,true);const r=next.admission;
+      if(!r)throw Error("ERP не подтвердила очередь.");
+      window.dispatchEvent(new Event("erp:signature-updated"));
+      if(mounted.current&&currentPosting.current===postingNumber){setQueueNotice("На подпись: добавлено "+r.inserted+", уже в очереди "+r.existing+", уже в обороте "+r.alreadyIntroduced+".");setPhysical(true);}
     });
   }
   async function bind(){
@@ -90,7 +92,7 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
     onConfirmed(false);
     await work(async()=>{
       const next=await invoke("marking_scan",postingNumber,code,true);
-      if(!mounted.current)return;
+      if(!mounted.current||currentPosting.current!==postingNumber)return;
       setResult(next);setEligible(next.eligible);
       onConfirmed(next.noLabelConfirmed===true);
       if(next.noLabelConfirmed===true)onTaskResult?.({postingNumber,state:"ready",requiresMark:true,verifiedAt:new Date().toISOString()});
@@ -113,7 +115,7 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
     {error&&<div role="alert" style={{background:"#fff7ed",color:"#9a3412",borderRadius:8,padding:9}}>{error} Без подтверждения не сдавайте товар без этикетки.</div>}
     {!eligible&&!busy&&<button style={button} onClick={()=>void precheck()}>Повторить проверку отправления</button>}
     {eligible&&<>
-      {!writeEnabled&&<small style={{color:"#9a3412"}}>Проверка доступна. Привязка кодов и добавление в очередь пока не включены.</small>}
+      {!writeEnabled&&<small style={{color:"#9a3412"}}>Привязка КИЗ в Ozon пока не включена.</small>}
       <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
         <button type="button" style={button} disabled={busy||confirmed} onClick={()=>setCamera(x=>!x)}>{camera?"Остановить камеру":"Сканировать Data Matrix"}</button>
       </div>
@@ -125,8 +127,8 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
       {chz&&<div role="status" style={{background:chz.status==="INTRODUCED"?"#dcfce7":"#fff7ed",padding:9,borderRadius:8}}>
         {chz.status==="APPLIED"?"КИЗ нанесён, но ввод в оборот не подтверждён. Ввод должен быть до предложения товара покупателю. Для исправления добавьте КИЗ в «На подпись», после подтверждения повторите проверку.":chz.reason}
         {chz.status==="APPLIED"&&<div style={{display:"grid",gap:6,marginTop:8}}>
-          <label><input type="checkbox" disabled={busy} checked={physical} onChange={e=>setPhysical(e.target.checked)}/> Изделие в наличии, КИЗ нанесён физически.</label>
-          <button style={button} disabled={busy||!writeEnabled||!physical||!code} onClick={()=>void enqueue()}>Добавить тот же КИЗ в «На подпись»</button>
+          <button style={primary} disabled={busy||!queueWriteEnabled||!code||physical} onClick={()=>void enqueue()}>Подтверждаю: КИЗ нанесён. Добавить на подпись</button>
+          {!queueWriteEnabled&&<small>Добавление в очередь пока не включено.</small>}
           {queueNotice&&<small role="status">{queueNotice}</small>}
         </div>}
       </div>}

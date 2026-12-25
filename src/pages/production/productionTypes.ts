@@ -1,4 +1,4 @@
-export type ProductionTab = "jobs" | "active" | "history" | "techcards" | "plan";
+export type ProductionTab = "jobs" | "active" | "history" | "techcards" | "plan" | "constructor";
 
 export type ProductionOrder = {
   id: string;

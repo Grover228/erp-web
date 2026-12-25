@@ -4,6 +4,7 @@ import {resolveSellerCredentials} from "../_shared/ozonSellerCredentials.ts";
 import {readMarkedContext,validPostingNumber} from "../ozon-fbs-orders/marking.mjs";
 import {readMarkedTask,readObservation} from "../ozon-fbs-orders/marking-task.mjs";
 import {checkFbsChz} from "../ozon-fbs-orders/marking-chz.mjs";
+import {queueCapability,inspectFbsIntro,enqueueFbsIntro} from "../ozon-fbs-orders/fbs-intro-enqueue.mjs";
 const origins=new Set(["https://streetstream.ru","https://www.streetstream.ru"]);
 function json(req:Request,data:unknown,status=200){const origin=req.headers.get("origin")||"";return new Response(JSON.stringify(data),{status,headers:{...(origins.has(origin)?{"Access-Control-Allow-Origin":origin}:{}),"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Content-Type":"application/json","Cache-Control":"no-store",Vary:"Origin"}});}
 Deno.serve(async(req:Request)=>{
@@ -17,7 +18,7 @@ Deno.serve(async(req:Request)=>{
  const emp=await server.from("employees").select("app_role,role,is_active").eq("auth_user_id",data.user.id).limit(2);
  if(emp.error||emp.data?.length!==1||(emp.data[0].app_role||emp.data[0].role)!=="admin"||emp.data[0].is_active===false)return json(req,{error:"Доступ только администратору."},403);
  const body=await req.json().catch(()=>({}));
- if(!["marking_tasks","marking_check","marking_chz_check"].includes(body?.action))return json(req,{error:"Функция доступна только для проверки."},409);
+ if(!["marking_tasks","marking_check","marking_chz_check","marking_enqueue_confirmed"].includes(body?.action))return json(req,{error:"Функция доступна только для проверки."},409);
  try{
   const creds=await resolveSellerCredentials(),seller=creds.clientId;
   if(!seller||!creds.apiKey)throw Error("Нет подключения Ozon.");
@@ -33,8 +34,20 @@ Deno.serve(async(req:Request)=>{
   }
   if(!validPostingNumber(body.postingNumber))return json(req,{error:"Укажите отправление."},400);
   const context=await readMarkedContext(ozon,body.postingNumber);
-  if(body.action==="marking_check"||!context.eligible)return json(req,{...context,readOnly:true,writeEnabled:false});
-  const chz=await checkFbsChz(server,context,body.code);const {documentText:_,...safe}=chz as any;
-  return json(req,{...context,readOnly:true,writeEnabled:false,chz:safe});
+  const enabled=Deno.env.get("CHZ_FBS_PHYSICAL_QUEUE_ENABLED")==="true";
+  const queueWriteEnabled=await queueCapability(server,enabled);
+  if(body.action==="marking_check"||!context.eligible)return json(req,{...context,readOnly:true,writeEnabled:false,queueWriteEnabled});
+  if(body.action==="marking_enqueue_confirmed"){
+   if(emp.data[0].app_role!=="admin"||emp.data[0].is_active!==true)return json(req,{error:"Нужен действующий администратор ERP."},403);
+   if(body.physicalConfirmed!==true||Object.keys(body).some(k=>!["action","postingNumber","code","physicalConfirmed"].includes(k)))return json(req,{error:"Подтвердите физическое нанесение КИЗ."},400);
+   if(!queueWriteEnabled)return json(req,{error:"Добавление в очередь пока не включено."},409);
+   const admission=await enqueueFbsIntro({server,actor:data.user.id,seller,context,raw:body.code,physicalConfirmed:true,enabled});
+   return json(req,{...context,writeEnabled:false,queueWriteEnabled,admission,noLabelConfirmed:false});
+  }
+  if(!queueWriteEnabled){const chz=await checkFbsChz(server,context,body.code);const {documentText:_,...safe}=chz as any;return json(req,{...context,readOnly:true,writeEnabled:false,queueWriteEnabled,chz:safe});}
+  const result=await inspectFbsIntro(server,context,body.code);
+  const status=result.status;
+  const chz={status,documentPrepared:false,reason:status==="INTRODUCED"?"Честный ЗНАК подтвердил: КИЗ в обороте.":status==="FBO_CLAIM"?"КИЗ уже участвует в документе FBO.":"КИЗ нанесён, но ввод в оборот не подтверждён."};
+  return json(req,{...context,readOnly:true,writeEnabled:false,queueWriteEnabled,chz});
  }catch{return json(req,{error:"Статус маркировки не подтверждён."},503);}
 });

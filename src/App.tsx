@@ -95,6 +95,7 @@ type Employee = {
   telegram: string | null;
   payment_type: string | null;
   is_active: boolean | null;
+  constructor_admin?: boolean;
   notes: string | null;
   created_at: string | null;
   app_role?: string | null;
@@ -106,7 +107,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.25-279";
+const APP_BUILD = "2026.12.26-280";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -631,6 +632,7 @@ function App() {
       setCurrentEmployee({
         ...employee,
         business_app_role: employee.app_role || employee.role || "employee",
+        constructor_admin: employee.app_role === "admin" && employee.is_active === true,
         app_role: profileRole || employee.app_role || employee.role || "employee",
       });
     } catch (error) {
@@ -1031,7 +1033,7 @@ function App() {
     if (currentScreen === "production") {
       if (!canManageProduction) return renderAccessDenied();
 
-      return <Production initialTab={productionInitialTab} />;
+      return <Production initialTab={productionInitialTab} canViewConstructor={currentEmployee?.constructor_admin === true} />;
     }
 
     if (currentScreen === "production-planning") {
