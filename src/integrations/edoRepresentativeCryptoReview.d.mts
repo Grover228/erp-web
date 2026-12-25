@@ -1,0 +1,5 @@
+export function personalInn(subject:unknown):string|null;
+export function personalInnHash(subject:unknown):Promise<string|null>;
+export function hashBytes(bytes:Uint8Array<ArrayBuffer>):Promise<string>;
+export function decodeBytes(s:string,max:number):Uint8Array<ArrayBuffer>;
+export function verifyExactPersonalSignature(a:{plugin:unknown;contentBase64:string;signatureBase64:string;expectedXmlHash:string;expectedSignatureHash?:string;expectedInnHash:string;expectedThumbprint:string}):Promise<{localOwnerReview:true;cryptographicBytesMatch:true;chainValidatedLocally:true;personalInnMatch:true;xmlHash:string;signatureHash:string;certThumbprint:string;serverTrustConfirmed:false}>;
