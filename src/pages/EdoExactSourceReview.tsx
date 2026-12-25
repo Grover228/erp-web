@@ -15,20 +15,21 @@ const msk=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'nu
 const statusLabels:Record<string,string>={not_started:'Готов к проверке',review:'Проверка продавца',pinned_for_manual_review:'Подготовлен к вашей подписи',sending:'Передача начата',uncertain:'Документ отправлен на сверку. Повторная подпись недоступна.',needs_review:'Требует сверки в ЭДО',provider_confirmed:'Подписан и подтверждён оператором',provider_confirmed_archive:'Подписан в ЭДО · точный титул совпал',provider_signed_archive:'Подписан в ЭДО · титул требует дополнительной сверки'};
 const terminal=(s:string)=>['sending','uncertain','needs_review','provider_confirmed','provider_confirmed_archive','provider_signed_archive'].includes(s);
 const successful=(s:string)=>['provider_confirmed','provider_confirmed_archive'].includes(s);
-export default function EdoExactSourceReview({documentKey,disabled}:{documentKey:string;disabled:boolean}){
+export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,flow="crpt_november"}:{documentKey:string;disabled:boolean;onBusyChange?:(busy:boolean)=>void;flow?:"crpt_november"|"ozon_november"}){
+ const isOzon=flow==='ozon_november';
  const [source,setSource]=useState<Source|null>(null),[urls,setUrls]=useState<string[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[stage,setStage]=useState('');
  const [proof,setProof]=useState<Proof|null>(null),[buyer,setBuyer]=useState<Buyer|null>(null),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState(''),[status,setStatus]=useState('not_started');
  const [attempted,setAttempted]=useState(false),[notice,setNotice]=useState('');
  const lifecycle=useRef(0),objectUrls=useRef<string[]>([]),attempt=useRef(false),lock=useRef(false);
  function release(){for(const u of objectUrls.current)URL.revokeObjectURL(u);objectUrls.current=[];}
  useEffect(()=>()=>{lifecycle.current++;release()},[]);
- async function invoke(action:string,extra:Record<string,unknown>={}){const {data,error:e}=await supabase.functions.invoke('edo-crpt-november-pilot',{body:{action,documentKey,...extra}});if(e)throw Error(await edoInvokeErrorMessage(e));if(!data||data.error)throw Error(data?.error||'Ответ ЭДО не подтверждён');return data}
+ async function invoke(action:string,extra:Record<string,unknown>={}){const {data,error:e}=await supabase.functions.invoke(isOzon?'edo-verified-ozon-incoming':'edo-crpt-november-pilot',{body:{action,documentKey,...extra}});if(e)throw Error(await edoInvokeErrorMessage(e));if(!data||data.error)throw Error(data?.error||'Ответ ЭДО не подтверждён');return data}
  function applyStatus(r:any){if(!statusLabels[r.status])throw Error('Неизвестный статус ЭДО');setStatus(r.status);if(successful(r.status)||r.status==='provider_signed_archive')window.dispatchEvent(new Event('erp:signature-updated'));if(terminal(r.status)){attempt.current=true;setAttempted(true);setBuyer(null);setCerts([]);setThumb('')}return r.status as string}
- async function work(fn:()=>Promise<void>){if(disabled||lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');setStage('Проверяем статус ЭДО…');try{await fn()}catch(e){setError(e instanceof Error?e.message:cryptoErrorMessage(e,window.cadesplugin))}finally{lock.current=false;setBusy(false);setStage('')}}
+ async function work(fn:()=>Promise<void>){if(disabled||lock.current)return;lock.current=true;setBusy(true);onBusyChange?.(true);setError('');setNotice('');setStage('Проверяем статус ЭДО…');try{await fn()}catch(e){setError(e instanceof Error?e.message:cryptoErrorMessage(e,window.cadesplugin))}finally{lock.current=false;setBusy(false);onBusyChange?.(false);setStage('')}}
  function validate(s:Source){if(s?.documentKey!==documentKey||s.localOnly!==true||s.serverSellerSignatureVerified!==false||!hex(s.expectedXmlHash)||!hex(s.expectedSignatureHash)||!/^ON_NSCHFDOPPR_[A-Za-z0-9_.-]+\.xml$/i.test(s.sellerFilename))throw Error('Оригинал не подтверждён');}
  async function loadOriginal():Promise<Source>{
   setStage('Получаем оригинал ЭДО…');const n=++lifecycle.current;release();setSource(null);setUrls([]);setProof(null);
-  const {data,error:e}=await supabase.functions.invoke('edo-crpt-november-review',{body:{action:'review_november',documentKey}});if(e)throw Error(await edoInvokeErrorMessage(e));const s=data as Source;validate(s);
+  let s:Source;if(isOzon){s=await invoke('source') as Source;}else{const {data,error:e}=await supabase.functions.invoke('edo-crpt-november-review',{body:{action:'review_november',documentKey}});if(e)throw Error(await edoInvokeErrorMessage(e));s=data as Source;}validate(s);if(s.number!==(isOzon?'149488821':'Б2793354'))throw Error('Номер исходного документа не совпал');
   const xml=decodeBytes(s.contentBase64,2*1024*1024),cms=decodeBytes(s.signatureBase64,256*1024);if(await hashBytes(xml)!==s.expectedXmlHash||await hashBytes(cms)!==s.expectedSignatureHash)throw Error('Хэш оригинала не совпадает');
   if(n!==lifecycle.current)throw Error('Карточка закрыта');objectUrls.current=[URL.createObjectURL(new Blob([xml],{type:'application/xml'})),URL.createObjectURL(new Blob([cms],{type:'application/pkcs7-signature'}))];setSource(s);setUrls(objectUrls.current);return s;
  }
@@ -36,7 +37,7 @@ export default function EdoExactSourceReview({documentKey,disabled}:{documentKey
   setStage('Сверяем оригинал…');const c=await invoke('begin_review') as Challenge;validate(c);
   if(!uuid(c.nonce)||!Number.isFinite(c.expiresAt)||c.expiresAt<=Date.now()||c.expectedXmlHash!==s.expectedXmlHash||c.expectedSignatureHash!==s.expectedSignatureHash||c.operatorPdfHash!==s.operatorPdfHash||c.expectedRepresentativeInnHash!==s.expectedRepresentativeInnHash||c.expectedCertificateThumbprint!==s.expectedCertificateThumbprint||c.operatorAttestedValidAtSignature!==true||c.independentRegistryVerified!==false||!hex(c.operatorPdfHash)||!hex(c.expectedRepresentativeInnHash))throw Error('Повторная сверка или полномочия представителя не подтверждены');
   setStage('Подключаем КриптоПро…');const {api:plugin}=await runCryptoStep('загрузка расширения',getCryptoProVerificationApi,25000);
-  const r=await verifyExactPersonalSignature({plugin,onStage:setStage,contentBase64:c.contentBase64,signatureBase64:c.signatureBase64,expectedXmlHash:c.expectedXmlHash,expectedSignatureHash:c.expectedSignatureHash,sourceFormat:'pkcs7-seller',expectedInnHash:c.expectedRepresentativeInnHash,expectedThumbprint:c.expectedCertificateThumbprint});setProof(r);setStatus('review');return {c,r};
+  const r=await verifyExactPersonalSignature({plugin,onStage:setStage,contentBase64:c.contentBase64,signatureBase64:c.signatureBase64,expectedXmlHash:c.expectedXmlHash,expectedSignatureHash:c.expectedSignatureHash,sourceFormat:isOzon?'cades-bes':'pkcs7-seller',expectedInnHash:c.expectedRepresentativeInnHash,expectedThumbprint:c.expectedCertificateThumbprint});setProof(r);setStatus('review');return {c,r};
  }
  async function getBuyer(s:Source){
   setStage('Получаем титул покупателя…');const b=await invoke('buyer_payload',{confirmed:true}) as Buyer;
@@ -62,17 +63,18 @@ export default function EdoExactSourceReview({documentKey,disabled}:{documentKey
    const s=await loadOriginal();let verified:{c:Challenge;r:Proof}|null=null;const date=msk();
    if(existing.status!=='pinned_for_manual_review')verified=await verifyOriginal(s);
    // The user gets a single explicit, transaction-specific consent; never sign on opening a card or without confirmation.
-   const message='Подписать и отправить УПД № '+s.number+' за 903 кода маркировки, 550,83 ₽?\n\nПодтверждаю фактическое принятие услуг без расхождений '+date+'. Принимаю подтверждение доверенности от оператора ЭДО (независимая проверка реестра ФНС не выполнена). Дата идентификатора исходного файла отличается от даты информации продавца; оригинал сохранён без изменений.';
+   const description=isOzon?'за размещение на складе Ozon, Fine Fit, ноябрь 2026, 135,00 ₽ (30 ежедневных начислений по 4,50 ₽)':'за 903 кода маркировки, 550,83 ₽';
+   const message='Подписать и отправить УПД № '+s.number+' '+description+'?\n\nПодтверждаю фактическое принятие услуг без расхождений '+date+'. Принимаю подтверждение доверенности от оператора ЭДО (независимая проверка реестра ФНС не выполнена).'+(isOzon?'':' Дата идентификатора исходного файла отличается от даты информации продавца; оригинал сохранён без изменений.');
    if(!window.confirm(message)){setNotice('Подпись отменена пользователем. Ничего не отправлено.');return}
    if(verified){const {c,r}=verified;if(c.expiresAt<=Date.now()||date!==msk())throw Error('Время проверки истекло. Начните проверку заново.');
-    setStage('Готовим титул покупателя…');const review={nonce:c.nonce,explicitOwnerAttestation:true,localCryptoProExactBytesValid:true,localCryptoProChainValid:true,localCryptoProRepresentativeInnMatch:true,operatorPdfHash:s.operatorPdfHash,operatorAuthorityAttestationAccepted:true,sourceDateMismatchAcknowledged:true,sellerHash:r.xmlHash,sellerSignatureHash:r.signatureHash,certThumbprint:r.certThumbprint,authorityConfirmed:true,acceptanceBasis:'actual_services_without_discrepancy',acceptanceDate:date};
+    setStage('Готовим титул покупателя…');const review={nonce:c.nonce,explicitOwnerAttestation:true,localCryptoProExactBytesValid:true,localCryptoProChainValid:true,localCryptoProRepresentativeInnMatch:true,operatorPdfHash:s.operatorPdfHash,operatorAuthorityAttestationAccepted:true,sourceDateMismatchAcknowledged:!isOzon,sellerHash:r.xmlHash,sellerSignatureHash:r.signatureHash,certThumbprint:r.certThumbprint,authorityConfirmed:true,acceptanceBasis:'actual_services_without_discrepancy',acceptanceDate:date};
     const prepared=await invoke('prepare',{review});if(prepared.status!=='pinned_for_manual_review'||!hex(prepared.buyerHash))throw Error('Титул не подготовлен');
    }
    const {b,eligible}=await getBuyer(s);if(eligible.length===1)await signAndDispatch(s,b,eligible[0]);else setNotice('Выберите свой сертификат УКЭП и подтвердите подпись.');
   })
  }
  useEffect(()=>{void work(async()=>{await refreshStatus()})},[documentKey]);
- return <div className="edo-archive__detail edo-archive__signature"><div className="edo-archive__head"><b>Электронная подпись УПД</b><small role="status">{statusLabels[status]}</small></div>
+ return <div className="edo-archive__detail edo-archive__signature"><div className="edo-archive__head"><b>{isOzon?"Ручная подпись · ОЗОН 135 ₽":"Электронная подпись УПД"}</b><small role="status">{statusLabels[status]}</small></div>
   {busy&&<small role="status">{stage||'Проверяем…'}</small>}{error&&<small role="alert" className="edo-archive__warn">{error}</small>}{notice&&<small role="status">{notice}</small>}
   {successful(status)&&<p role="status" style={{color:'#16803c',fontWeight:700}}>✓ Документ подписан; повторная отправка не нужна.</p>}
   {!attempted&&!buyer&&<button className="edo-archive__primary" type="button" disabled={disabled||busy||!PILOT_SEND_ENABLED} onClick={()=>void oneClick()}>Подписать и отправить Рутокеном</button>}
