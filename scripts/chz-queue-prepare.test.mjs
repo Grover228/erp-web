@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {prepareCheckedQueue,PREPARE_LIMIT} from '../supabase/functions/chz-intro-queue/prepare.mjs';
+const uid=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const gtin='04600000000001',cis=n=>'01'+gtin+'21'+String(n).padStart(13,'A'),inn='123456789012',now=Date.parse('2026-12-25T10:00Z'),actor=uid(1);
+function fixture({states=['APPLIED','INTRODUCED'],guard=true,ready=true,badSku=false,badCis=false,badOwner=false,badBatch=false,invalidStatus=false,unknown=false,partial=false}={}){
+ const q=[11,12].map(n=>({code_id:uid(n),cis:badCis&&n===12?cis(13):cis(n),batch_id:uid(4),article:'hat',gtin,source:'fbs_scan',physically_confirmed_at:'2026-12-24T01:00Z',status:'queued',document_id:null}));
+ const rows={
+ chz_intro_queue:q,chz_marking_codes:[11,12].map(n=>({id:uid(n),code:cis(n)+'\x1d91AB\x1d92synthetic-crypto',production_batch_id:uid(4),status:'printed',printed_at:'2026-12-24'})),
+ production_batches:[{id:uid(4),production_order_id:uid(3),status:badBatch?'running':'done',current_operation_order:1,completed_quantity:2,chz_gtin:gtin}],
+ production_orders:[{id:uid(3),product_id:uid(2),product:{article:'hat'}}],
+ production_order_operations:[{production_order_id:uid(3),sort_order:1}],
+ chz_intro_fbs_admissions:q.map((r,i)=>({code_id:r.code_id,seller_client_id:'99',posting_number:'1-2-'+i,sku:'123',warehouse_id:1})),
+ chz_product_mappings:[{product_id:uid(2),gtin,tnved:'6505009000',good_mark_flag:true,good_turn_flag:true,raw_data:{producer_inn:inn,good_attrs:[{attr_name:'декларация о соответствии',attr_value:'D TEST:::2026-01-01'}]}}],
+ ozon_sku_mappings:[{sku:'123',article:badSku?'different':'hat'}],
+ chz_integration_state:[{gis_token:'mock-token',gis_expires_at:'2026-12-26T00:00Z'}]};
+ const calls=[];
+ const server={from(name){let data=rows[name]||[];const obj={select(){return obj},eq(k,v){if(name==='chz_intro_queue')data=data.filter(r=>r[k]===v);return obj},in(k,v){data=data.filter(r=>v.includes(r[k]));return obj},order(){return obj},limit(n){return Promise.resolve({data:data.slice(0,n),error:null})},then(resolve){return Promise.resolve({data,error:null}).then(resolve)}};return obj;},async rpc(name,args){calls.push({name,args});if(name==='chz_intro_queue_guard_ready')return{data:guard};if(name==='chz_intro_queue_prepare_checked_ready')return{data:ready};assert.equal(name,'chz_intro_queue_prepare_checked');return unknown?{error:{}}:{data:{prepared:args.p_needs.length,alreadyIntroduced:args.p_already.length,documentId:args.p_needs.length?uid(9):null}}}};
+ const fetcher=async(url,init)=>{assert.equal(url,'https://markirovka.crpt.ru/api/v3/true-api/cises/info?pg=lp');assert.deepEqual(JSON.parse(init.body),[cis(11),cis(12)]);return Response.json([11,12].slice(0,partial?1:2).map((n,i)=>({cisInfo:{requestedCis:cis(n),cis:cis(n),gtin,ownerInn:badOwner?'other':inn,producerInn:inn,emissionType:'LOCAL',packageType:'UNIT',productGroup:'lp',status:invalidStatus?'RETIRED':states[i]}})))};
+ return {server,calls,props:{server,actor,count:2,enabled:true,fetcher,now}};
+}
+test('fresh mixed status only APPLIED in prepared payload; no external mutation or raw output',async()=>{const f=fixture();const r=await prepareCheckedQueue(f.props);assert.deepEqual(r,{documentId:uid(9),prepared:1,alreadyIntroduced:1});const p=f.calls.find(c=>c.name==='chz_intro_queue_prepare_checked').args;assert.deepEqual(p.p_needs,[uid(11)]);assert.deepEqual(p.p_already,[uid(12)]);assert.equal(JSON.parse(p.p_payload).production_type,'OWN_PRODUCTION');assert.deepEqual(JSON.parse(p.p_payload).products.map(v=>v.uit_code),[cis(11)]);assert(!JSON.stringify(r).includes(cis(11)));});
+test('all already introduced updates only status, no document',async()=>{const f=fixture({states:['INTRODUCED','INTRODUCED']});assert.deepEqual(await prepareCheckedQueue(f.props),{documentId:null,prepared:0,alreadyIntroduced:2});assert.equal(f.calls.at(-1).args.p_payload,null);});
+test('gates, count change, invalid SKU/CIS/batch/ownership/status/partial GIS fail closed before write',async()=>{for(const [opt,patch] of [[{guard:false},{}],[{ready:false},{}],[{},{enabled:false}],[{},{count:3}],[{},{count:PREPARE_LIMIT+1}],[{badSku:true},{}],[{badCis:true},{}],[{badBatch:true},{}],[{badOwner:true},{}],[{invalidStatus:true},{}],[{partial:true},{}]]){const f=fixture(opt);await assert.rejects(prepareCheckedQueue({...f.props,...patch}));assert(!f.calls.some(c=>c.name==='chz_intro_queue_prepare_checked'));}});
+test('uncertain reply fail closed, caller must refresh',async()=>{const f=fixture({unknown:true});await assert.rejects(prepareCheckedQueue(f.props),/Обновите очередь перед повтором/);});
+test('preparation-only live candidate: no sign/submit endpoint, explicit local certificate with no auto select',()=>{const edge=fs.readFileSync('supabase/functions/chz-intro-queue/index.ts','utf8'),ui=fs.readFileSync('src/pages/DashboardChzSignatureQueue.tsx','utf8');assert.match(edge,/CHZ_INTRO_QUEUE_PREPARE_ENABLED/);assert.match(edge,/signEnabled:false,submitEnabled:false/);assert(!edge.includes('documents/create'));assert(!edge.includes('"submit"'));assert(!edge.includes('"signing_payload"'));assert(!ui.includes('signChallengeWithCryptoPro'));assert(!ui.includes('invokeChzIntroQueue("submit"'));assert.match(ui,/setThumb\(""\)/);assert.match(ui,/Выберите УКЭП/);assert.match(ui,/data.prepareEnabled===true/);});

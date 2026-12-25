@@ -5,7 +5,7 @@ import {useIncomingSignature} from './useIncomingSignature';
 import {includeIncomingSignature} from './incomingSignature.mjs';
 import {summarizeSignaturePriority} from "./signaturePriority.mjs";
 export type ChzSignatureDocument={id:string;status:string;code_count:number;external_id?:string;upstream_status?:string;detail?:string;created_at:string};
-export type ChzSignatureQueue={queued:number;awaitingSignature:number;documents:ChzSignatureDocument[];writeEnabled:boolean;submitEnabled:boolean};
+export type ChzSignatureQueue={queued:number;awaitingSignature:number;documents:ChzSignatureDocument[];writeEnabled:boolean;prepareEnabled?:boolean;presaleEnabled?:boolean;prepareLimit?:number;signEnabled?:boolean;submitEnabled:boolean};
 export function useSignaturePriority(enabled:boolean){
  const edo=useUpdList(enabled);
  const incoming=useIncomingSignature(enabled);
