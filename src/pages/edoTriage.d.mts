@@ -1,1 +1,1 @@
-export function classifyPending<T extends {direction:string;needsOurSignature:boolean;documentKey?:string}>(documents:T[],triage:unknown):{reconciled:Array<{doc:T;reason:string}>;hold:Array<{doc:T;reason:string}>};
+export function classifyPending<T extends {direction:string;needsOurSignature:boolean;documentKey?:string}>(documents:T[],triage:unknown):{reconciled:Array<{doc:T;reason:string;signatureFlow:'crpt_november'|'ozon_fine_fit'|null}>;hold:Array<{doc:T;reason:string;signatureFlow:'crpt_november'|'ozon_fine_fit'|null}>};
