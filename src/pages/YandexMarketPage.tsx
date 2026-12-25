@@ -1,4 +1,4 @@
-import {useMemo,useState} from 'react';
+import {useEffect,useMemo,useState} from 'react';
 import {supabase} from '../supabase';
 import './yandex-market.css';
 
@@ -16,21 +16,35 @@ const badgeBlockers:Record<string,string>={erp_ambiguous_or_invalid:'Остат�
 const amount=(n:number|null|undefined)=>typeof n==='number'?String(n):'—';
 function marketAmount(row:Row,scope:Report['stockScope']){if(!scope.verified||scope.warehouseIds.length!==1)return '—';const verified=row.stocks.filter(s=>s.scope==='verified_partner'||s.scope==='verified_campaign');return verified.length===1?amount(verified[0].available):'—';}
 function errorText(code:string){return code==='key_not_configured'?'Ключ Маркета ещё не подключён.':code==='admin_required'||code==='auth_required'?'Нужен вход администратора.':code==='audit_in_progress'?'Сверка уже выполняется. Повторите чуть позже.':'Сверка недоступна. Проверьте подключение и повторите.';}
+type ControlState={enabled:boolean;publishEnabled:boolean;effectiveSync:boolean;effectivePublish:boolean;canEnableSync:boolean;canEnablePublish:boolean;canDisableSync:boolean;exposure:number;unresolved:boolean;reasons:string[]};
+type ControlAction='status'|'enable_sync'|'disable_sync'|'enable_publish'|'disable_publish';
+const controlLabels:Record<string,string>={tax_not_confirmed:'Не подтверждён режим договора для перепродажи.',execution_gate_off:'Рабочий обмен пока не активирован.',publication_gate_off:'Передача остатков пока не активирована.',write_key_missing:'Нет ключа записи.',orders_review_required:'Нужна свежая сверка заказов.',allocation_required:'Не выделен остаток для Яндекса.'};
 export default function YandexMarketPage(){
  const [report,setReport]=useState<Report|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState<Group[]>(GROUPS.map(([id])=>id)),[query,setQuery]=useState('');
  const [badgeReport,setBadgeReport]=useState<BadgeReport|null>(null),[badgeOrders,setBadgeOrders]=useState<BadgeOrder[]|null>(null),[badgeBusy,setBadgeBusy]=useState(false),[badgeError,setBadgeError]=useState('');
+ const [control,setControl]=useState<ControlState|null>(null),[controlBusy,setControlBusy]=useState(false),[controlError,setControlError]=useState('');
+ async function runControl(action:ControlAction){setControlBusy(true);setControlError('');try{const {data,error:failure}=await supabase.functions.invoke('yandex-badge-control',{body:{action}});let result=data;if(failure){try{result=await failure.context?.json()}catch{}}
+ if(result?.state)setControl(result.state as ControlState);if(result?.ok!==true)throw Error(result?.code==='conditions_not_met'?'Условия включения ещё не выполнены. Причины указаны ниже.':'Не удалось выполнить действие. Проверьте состояние.');}catch(e){setControlError(e instanceof Error?e.message:'Не удалось проверить обмен.')}finally{setControlBusy(false)}}
+ useEffect(()=>{void runControl('status')},[]);
  const rows=useMemo(()=>{const needle=query.trim().toLocaleLowerCase('ru');return (report?.offers??[]).filter(r=>selected.includes(r.group)&&(!needle||[r.offerId,r.name,r.erp?.name].some(x=>x?.toLocaleLowerCase('ru').includes(needle))))},[report,selected,query]);
  const toggle=(g:Group)=>setSelected(current=>current.includes(g)?current.filter(x=>x!==g):[...current,g]);
  async function run(){if(busy)return;setBusy(true);setError('');try{const {data,error:failure}=await supabase.functions.invoke('yandex-market-readonly',{body:{action:'audit'}});if(failure){let code='';try{code=(await failure.context?.json())?.code||''}catch{}throw Error(errorText(code));}if(data?.ok!==true||!Array.isArray(data.offers))throw Error(errorText(data?.code));setReport(data as Report)}catch(e){setError(e instanceof Error?e.message:errorText(''))}finally{setBusy(false)}}
  async function runBadges(action:'badge_preview'|'badge_orders_preview'){if(badgeBusy)return;setBadgeBusy(true);setBadgeError('');try{const {data,error}=await supabase.functions.invoke('yandex-market-readonly',{body:{action}});if(error||data?.ok!==true)throw Error('Сверка LED-шильдиков недоступна.');if(action==='badge_preview'){if(!Array.isArray(data.rows))throw Error('Неполная сверка остатков.');setBadgeReport(data)}else{if(!Array.isArray(data.orders))throw Error('Неполная сверка заказов.');setBadgeOrders(data.orders)}}catch(e){setBadgeError(e instanceof Error?e.message:'Сверка недоступна.')}finally{setBadgeBusy(false)}}
  return <main className="ym-audit">
   <section className="ym-card">
-   <div className="ym-title"><div><h2>Каталог и остатки</h2><p>Shop and Joy · FBS · только чтение</p></div><button className="ym-primary" disabled={busy} onClick={run}>{busy?'Сверяем…':'Обновить сверку'}</button></div>
-   <p className="ym-note">Выбор групп меняет только экран сверки. Отправка остатков выключена. Для шильдиков отдельно проверяем точные карточки, совместный склад и лимит канала.</p>
+   <div className="ym-title"><div><h2>Каталог и остатки</h2><p>Shop and Joy · FBS</p></div><button className="ym-primary" disabled={busy} onClick={run}>{busy?'Сверяем…':'Обновить сверку'}</button></div>
+   <p className="ym-note">Выбор групп меняет только экран сверки. Передача остатков управляется отдельно. Для шильдиков проверяем точные карточки, Основной склад и лимит канала.</p>
    {error&&<p role="alert" className="ym-error">{error}{report?' Показаны предыдущие данные.':''}</p>}
    {report&&<><div className="ym-stats"><div><strong>{amount(report.summary.catalogUnique)}</strong><span>Каталог</span></div><div><strong>{amount(report.summary.campaignUnique)}</strong><span>В магазине</span></div><div><strong>{amount(report.summary.publishedStatus)}</strong><span>Опубликовано</span></div><div><strong>{amount(report.summary.explicitCampaignErrors)}</strong><span>С ошибками</span></div></div><small>Сверено: {new Date(report.checkedAt).toLocaleString('ru-RU')}</small>{(!report.catalogComplete||!report.campaignOffersComplete||!report.stockComplete)&&<p className="ym-error" role="status">Сверка неполная. Неизвестные количества не считаются нулём; разница показывается только для подтверждённого склада.</p>}</>}
   </section>
-  <section className="ym-card"><h3>LED-шильдики · FBS</h3><p className="ym-note">Только сверка. Положительный остаток не отправляется: требуется переход налогового режима и подтверждённое выделение остатка без пересечения с Озоном.</p>
+  <section className="ym-card"><h3>Управление обменом Яндекса</h3><p className="ym-note">Основной склад ERP — источник остатков. Состояние отображается с сервера.</p>
+   <button className="ym-primary" disabled={controlBusy} onClick={()=>void runControl('status')}>{controlBusy?'Проверяем…':'Проверить состояние'}</button>
+   {control&&<><div className="ym-row"><div className="ym-row-head"><strong>Обмен заказами</strong><span>{control.effectiveSync?'Включён':'Выключен'}</span></div><button className="ym-primary" role="switch" aria-checked={control.enabled} disabled={controlBusy||control.enabled&&!control.canDisableSync} onClick={()=>void runControl(control.enabled?'disable_sync':'enable_sync')}>{control.enabled?'Выключить':'Включить'}</button></div>
+   <div className="ym-row"><div className="ym-row-head"><strong>Передача остатков</strong><span>{control.effectivePublish?'Включена':'Выключена'}</span></div><button className="ym-primary" role="switch" aria-checked={control.publishEnabled} disabled={controlBusy} onClick={()=>void runControl(control.publishEnabled?'disable_publish':'enable_publish')}>{control.publishEnabled?'Выключить':'Включить'}</button>{control.exposure>0&&<p className="ym-note">Витрина: {control.exposure} шт. При остановке передачи текущий остаток сохраняется до отдельной сверки.</p>}</div>
+   {!!control.reasons.length&&<details open><summary>Условия подключения</summary><ul>{control.reasons.map(r=><li key={r}>{controlLabels[r]||r}</li>)}</ul></details>}</>}
+   {controlError&&<p className="ym-error" role="alert">{controlError}</p>}
+  </section>
+  <section className="ym-card"><h3>LED-шильдики · FBS</h3><p className="ym-note">Сверка по Основному складу ERP; отправка управляется переключателями выше.</p>
    <div className="ym-groups"><button type="button" className="ym-primary" disabled={badgeBusy} onClick={()=>void runBadges('badge_preview')}>{badgeBusy?'Сверяем…':'Сверить LED-остатки'}</button><button type="button" className="ym-primary" disabled={badgeBusy} onClick={()=>void runBadges('badge_orders_preview')}>Заказы LED</button></div>
    {badgeError&&<p className="ym-error" role="alert">{badgeError}</p>}
    {badgeReport&&<><div className="ym-stats"><div><strong>{badgeReport.count}</strong><span>Активных</span></div><div><strong>{badgeReport.matched}</strong><span>Точных связей</span></div><div><strong>{badgeReport.primaryFree}</strong><span>PRIMARY свободно</span></div><div><strong>{badgeReport.primaryReserved}</strong><span>В резерве</span></div></div>
