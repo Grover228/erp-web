@@ -21,3 +21,9 @@
 .edo-archive__pending{display:block;margin-top:4px}
 .edo-archive__docs{display:none}
 @media(max-width:720px){.edo-archive__table{display:none}.edo-archive__docs{display:grid}}
+.edo-archive__batch,.edo-archive__detail{display:grid;gap:8px;padding:12px;border:1px solid var(--border,#cbd5e1);border-radius:11px}
+.edo-archive__review-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.edo-archive__review-actions label{font-size:12px;display:flex;align-items:center;gap:4px}
+.edo-archive__review-actions button{padding:6px 8px;font-size:12px}
+.edo-archive__goods{display:grid;gap:5px;max-height:360px;overflow:auto}
+.edo-archive__goods>div{display:grid;gap:3px;padding:8px;border-bottom:1px solid var(--border,#cbd5e1)}
