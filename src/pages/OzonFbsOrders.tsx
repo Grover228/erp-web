@@ -206,7 +206,7 @@ export default function OzonFbsOrders() {
           <button type="button" disabled={printing||!selected.length} style={fieldStyle} onClick={()=>setSelected([])}>Снять выбор</button>
           <button type="button" disabled={loading||printing||!selected.length} style={fieldStyle} onClick={()=>void previewLabels()}>{printing?"Готовлю PDF…":"Печать комплекта 58×40 · "+selected.length}</button>
         </div>
-        <small>Пилот: сначала все товарные EAN-13, затем оригинальные этикетки Ozon в том же порядке. Только товары на перепродажу; при несовпадении кода печать блокируется.</small>
+        <small>Пилот: сначала все товарные EAN-13, затем оригинальные этикетки Ozon в том же порядке. Для шильдиков — товарные и транспортные этикетки, для SAL-001/SAL-005 — только транспортные. При несовпадении кода печать блокируется.</small>
         {printMessage && <div role="status">{printMessage}</div>}
         {error && <div role="alert" style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 10, padding: 12, color: "#9a3412" }}>{error}</div>}
       </section>

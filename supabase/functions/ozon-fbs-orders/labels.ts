@@ -1,3 +1,4 @@
+import { buildLabelPlan } from "./label-plan.mjs";
 import fontkit from "npm:@pdf-lib/fontkit@1.1.1";
 import { articleFontBytes } from "./article-font.ts";
 import { PDFDocument, StandardFonts, rgb } from "npm:pdf-lib@1.17.1";
@@ -143,27 +144,7 @@ export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown) {
       fail(number+": отправление не ожидает отгрузки или состав не получен.");
     return p;
   });
-  const offers=[...new Set<string>(postings.flatMap(p=>p.products.map((i:any)=>str(i.offer_id))))];
-  if(offers.some(a=>!a)||offers.length>100) fail("Некорректные артикулы заказа.");
-  const {data,error}=await client.from("items").select("article,barcode,item_type,is_active").in("article",offers);
-  if(error) fail("Не удалось прочитать товарные штрихкоды ERP.");
-  const raw=await ozon("/v3/product/info/list",{offer_id:offers});
-  const remote=raw?.items??raw?.result?.items;
-  if(!Array.isArray(remote)) fail("Ozon не вернул карточки товаров для сверки.");
-  let total=0;
-  const orders:Order[]=postings.map(p=>({number:p.posting_number,labelCode:pickingLabelCode(p.barcodes,p.scanit),items:p.products.map((i:any)=>{
-    const article=str(i.offer_id),qty=Number(i.quantity);
-    if(!Number.isSafeInteger(qty)||qty<=0||(total+=qty)>100) fail("Неверное количество или больше 100 товарных этикеток.");
-    const matches=(data??[]).filter((x:any)=>x.article===article);
-    if(matches.length!==1||matches[0].is_active!==true||matches[0].item_type!=="resale_product")
-      fail(article+": пилот поддерживает только однозначно сопоставленный активный товар на перепродажу.");
-    const barcode=str(matches[0].barcode);
-    ean13Bits(barcode);
-    const found=remote.filter((x:any)=>x.offer_id===article);
-    const codes=found.length===1?[str(found[0].barcode),...(Array.isArray(found[0].barcodes)?found[0].barcodes.map(str):[])]:[];
-    if(!codes.includes(barcode)) fail(article+": штрихкод ERP не подтверждён карточкой Ozon.");
-    return {article,barcode,quantity:qty};
-  })}));
+  const {orders,productCount,shippingOnlyCount}=await buildLabelPlan(client,ozon,postings,ean13Bits,pickingLabelCode);
   const pdf=await buildProductPages(orders);
   // One task per shipment preserves the requested order even if Ozon reorders batches.
   const shipping=await processBatches(n=>getShippingPage(ozon,n));
@@ -171,5 +152,5 @@ export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown) {
     const [page]=await pdf.copyPages(source,[0]);
     pdf.addPage(page);
   }
-  return {pdfBase64:await pdf.saveAsBase64(),productCount:total,shipmentCount:numbers.length,missingLabelCodes:orders.filter(order=>!order.labelCode).length};
+  return {pdfBase64:await pdf.saveAsBase64(),productCount,shippingOnlyCount,shipmentCount:numbers.length,missingLabelCodes:orders.filter(order=>!order.labelCode).length};
 }
