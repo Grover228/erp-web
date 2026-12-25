@@ -107,7 +107,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.26-280";
+const APP_BUILD = "2026.12.26-281";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -163,6 +163,7 @@ function App() {
         return "employee-home";
       }
       const launchParams = new URL(window.location.href).searchParams;
+      if(launchParams.get("erp_screen")==="website")return "website";
       if(launchParams.get("erp_screen")==="connections")return "connections";
       const marketplaceLaunch = marketplaceLaunchScreen(launchParams.get("erp_screen"),launchParams.get("marketplace"));
       if (marketplaceLaunch) return marketplaceLaunch;
@@ -191,6 +192,7 @@ function App() {
   const directoryRecordId = (key: string) => directoryRecord?.key === key ? directoryRecord.id : undefined;
   const [productionInitialTab, setProductionInitialTab] =
     useState<ProductionTab>("jobs");
+  const [websiteRequest,setWebsiteRequest]=useState(()=>({tab: typeof window!=="undefined"&&new URL(window.location.href).searchParams.get("website_tab")==="messages"?"messages" as const:"orders" as const,event:typeof window!=="undefined"&&/^[1-9][0-9]{0,18}$/.test(new URL(window.location.href).searchParams.get("support_event")||"")?new URL(window.location.href).searchParams.get("support_event"):null,seq:0}));
   const [ozonVisited, setOzonVisited] = useState(false);
   const [ozonFbsRequest, setOzonFbsRequest] = useState(0);
   const [ozonReturnsRequest,setOzonReturnsRequest]=useState(0);
@@ -418,6 +420,7 @@ function App() {
       const launchUrl = new URL(window.location.href);
       if (launchUrl.searchParams.has("erp_screen")) {
         if(launchUrl.searchParams.get("erp_screen")==="marketplaces")launchUrl.searchParams.delete("marketplace");
+        if(launchUrl.searchParams.get("erp_screen")==="website"){launchUrl.searchParams.delete("website_tab");launchUrl.searchParams.delete("support_event")}
         launchUrl.searchParams.delete("erp_screen");
         window.history.replaceState(null, "", launchUrl.toString());
       }
@@ -1042,7 +1045,7 @@ function App() {
       return <Production initialTab="plan" />;
     }
 
-    if (currentScreen === "website") return isAdmin ? <WebsitePage /> : renderAccessDenied();
+    if (currentScreen === "website") return isAdmin ? <WebsitePage request={websiteRequest} userId={session?.user?.id??null} /> : renderAccessDenied();
     if (currentScreen === "yandex-market") return isAdmin ? <section id="marketplace-panel-yandex-market" role="tabpanel" aria-labelledby="marketplace-tab-yandex-market"><YandexMarketPage /></section> : renderAccessDenied();
 
     if (currentScreen === "warehouse") {
@@ -1610,7 +1613,7 @@ function App() {
                 </div>
               </div>
 
-              {isAdmin&&<WebsiteNotificationBell pickup={fbsPickupFeed.summary} onOpenReturns={canViewPickupReturns?()=>{setUserMenuOpen(false);setOzonReturnsRequest(x=>x+1);setCurrentScreen("ozon");}:undefined} userId={session?.user?.id??null} onOpenFbs={()=>{setUserMenuOpen(false);setOzonFbsRequest(x=>x+1);setCurrentScreen("ozon");}} onOpenShift={()=>{setUserMenuOpen(false);setCurrentScreen("employee-home");}} signature={signaturePriority.summary} onOpenSignature={()=>{setUserMenuOpen(false);setSignatureOpenRequest(x=>x+1);setCurrentScreen("dashboard");}} onOpenOrders={()=>{setUserMenuOpen(false);setCurrentScreen("website")}} onOpenSettings={()=>{setUserMenuOpen(false);setCurrentScreen("notifications")}}/>}
+              {isAdmin&&<WebsiteNotificationBell pickup={fbsPickupFeed.summary} onOpenReturns={canViewPickupReturns?()=>{setUserMenuOpen(false);setOzonReturnsRequest(x=>x+1);setCurrentScreen("ozon");}:undefined} userId={session?.user?.id??null} onOpenFbs={()=>{setUserMenuOpen(false);setOzonFbsRequest(x=>x+1);setCurrentScreen("ozon");}} onOpenShift={()=>{setUserMenuOpen(false);setCurrentScreen("employee-home");}} signature={signaturePriority.summary} onOpenSignature={()=>{setUserMenuOpen(false);setSignatureOpenRequest(x=>x+1);setCurrentScreen("dashboard");}} onOpenOrders={()=>{setWebsiteRequest(x=>({tab:"orders",event:null,seq:x.seq+1}));setUserMenuOpen(false);setCurrentScreen("website")}} onOpenMessages={()=>{setWebsiteRequest(x=>({tab:"messages",event:null,seq:x.seq+1}));setUserMenuOpen(false);setCurrentScreen("website")}} onOpenSettings={()=>{setUserMenuOpen(false);setCurrentScreen("notifications")}}/>}
               <div
                 ref={userMenuRef} className="erp-topbar-user"
                 style={{

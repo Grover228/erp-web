@@ -3,6 +3,8 @@ import * as webpush from "jsr:@negrel/webpush@0.5.0";
 import {runSignatureNotifications} from "./signatureNotifications.mjs";
 import {runReturnPickupNotifications} from "./returnPickupNotifications.mjs";
 import {runIncomingEdoNotifications} from "./incomingEdoNotifications.mjs";
+import {runWebsiteSupportNotifications} from "./websiteSupportNotifications.mjs";
+const WEBSITE_SUPPORT_RELEASE_ENABLED = false;
 import {readArchive as readIncomingEdoArchive} from "./incomingEdoArchive.mjs";
 const INCOMING_EDO_PUSH_RELEASE_ENABLED = false;
 // Separate opt-in for returns. Do not change the live signature release gate.
@@ -172,6 +174,23 @@ Deno.serve(async (req: Request) => {
       });
       return reply({ cryptoReady: true, configured: true }, 200, origin);
     }
+
+    if(action==="run-website-support"){
+      const key=req.headers.get("x-erp-cron");
+      if(origin||!key||key!==secret.cron_secret)return reply({error:"Forbidden"},403,origin);
+      if(!WEBSITE_SUPPORT_RELEASE_ENABLED)return reply({skipped:"Website support notifications disabled"},200,origin);
+      // Existing customer project publishable routing key; NOT a signing credential.
+      // Only the metadata-specific signed request authorizes TatNet source data.
+      const target="https://b90c67a9264dea448e7e4d1d937a657f.supa.tatnet.cloud/rest/v1/rpc/read_website_support_events";
+      const publishable="sb_publishable_E3Qxs6boqz8bCkfmPBcEwcwykudG";
+      return reply(await runWebsiteSupportNotifications(db,pushTo,{fetchSnapshot:async()=>{
+       const signed=await db.rpc("erp_support_signed_request");
+       if(signed.error||!signed.data)throw new Error("Support feed unavailable");
+       const result=await fetch(target,{method:"POST",headers:{apikey:publishable,"Content-Type":"application/json"},body:JSON.stringify(signed.data),redirect:"error",signal:AbortSignal.timeout(8000)});
+       if(!result.ok)throw new Error("Support feed unavailable");return await result.json();
+      }}),200,origin);
+    }
+
 
     if(action==="run-return-pickups"){
       const cronKey=req.headers.get("x-erp-cron");
