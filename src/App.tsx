@@ -106,7 +106,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.25-273";
+const APP_BUILD = "2026.12.25-274";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -252,7 +252,8 @@ function App() {
   const fbsPickupFeed=useFbsPickupReturns(canViewPickupReturns&&Boolean(session?.user?.id)&&!currentEmployeeLoading);
   const signaturePriority=useSignaturePriority(isAdmin&&Boolean(session?.user?.id)&&!currentEmployeeLoading);
   const [signatureOpenRequest,setSignatureOpenRequest]=useState(0);
-  useEffect(()=>{if(currentScreen!=="dashboard")setSignatureOpenRequest(0);},[currentScreen]);
+  const [incomingEdoRequest,setIncomingEdoRequest]=useState(0);
+  useEffect(()=>{if(currentScreen!=="dashboard")setSignatureOpenRequest(0);if(currentScreen!=="chestny-znak")setIncomingEdoRequest(0);},[currentScreen]);
 
   const menuItems = [
     canViewDashboard && { key: "dashboard" as Screen, label: "Дашборд 📊" },
@@ -1002,6 +1003,7 @@ function App() {
           showSignatureQueue={isAdmin}
           signaturePriority={signaturePriority}
           signatureOpenRequest={signatureOpenRequest}
+          onOpenIncomingEdo={isAdmin?()=>{setIncomingEdoRequest(v=>v+1);setCurrentScreen("chestny-znak")}:undefined}
           dashboardUserId={session?.user?.id??null}
           onOpenDashboardScanner={canUseScanner?()=>setCurrentScreen("scanner"):undefined}
           onStartDashboardCutting={()=>{setDashboardStartCutting(true);setCurrentScreen("employee-home");}}
@@ -1072,7 +1074,7 @@ function App() {
     if (currentScreen === "chestny-znak") {
       if (!canViewChestnyZnak) return renderAccessDenied();
 
-      return <ChestnyZnakTabs><ChestnyZnakPage /><details onToggle={e=>setChzPrintOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Ручная печать этикеток (резерв)</summary>{chzPrintOpen&&<DashboardBatchLabels />}</details><details onToggle={e=>setChzTestOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Диагностика подключения Честного знака</summary>{chzTestOpen&&<ChestnyZnakAuthTestPage />}</details></ChestnyZnakTabs>;
+      return <ChestnyZnakTabs edoRequest={incomingEdoRequest}><ChestnyZnakPage /><details onToggle={e=>setChzPrintOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Ручная печать этикеток (резерв)</summary>{chzPrintOpen&&<DashboardBatchLabels />}</details><details onToggle={e=>setChzTestOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Диагностика подключения Честного знака</summary>{chzTestOpen&&<ChestnyZnakAuthTestPage />}</details></ChestnyZnakTabs>;
     }
 
     if (currentScreen === "directories") {

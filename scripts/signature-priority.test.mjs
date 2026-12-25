@@ -17,3 +17,9 @@ test("limited feed cannot certify zero or full count",()=>{
  assert.equal(signatureUpdText(summarizeSignaturePriority({awaitingSignature:0},[...rows,upd])),"≥1");
  assert.equal(signatureUpdText(summarizeSignaturePriority({awaitingSignature:0},[...rows,{...upd,status:"sent"}])),"—");
 });
+
+test('incoming EDO queue is separated from outgoing and keeps unverified or partial counts honest',async()=>{
+ const {incomingSignatureSummary,includeIncomingSignature}=await import('../src/pages/incomingSignature.mjs');const docs=[{direction:'incoming',documentKey:'a'.repeat(64),needsOurSignature:true,status:3,typeLabel:'УПД'},{direction:'incoming',documentKey:'b'.repeat(64),needsOurSignature:false,status:4,typeLabel:'УПД'}];
+ const report={readOnly:true,complete:true,total:2,needsOurSignature:1,documents:docs,results:{incoming:{complete:true,startOffset:0}}};
+ const base=summarizeSignaturePriority({awaitingSignature:0},[]);const incoming=incomingSignatureSummary(report,{readOnly:true,complete:true,documents:[]});assert.equal(incoming.count,1);assert.equal(incoming.review,1);assert.equal(incoming.reconciled,0);const merged=includeIncomingSignature(base,incoming);assert.equal(merged.important,true);assert.equal(merged.updCount,0);assert.equal(merged.incomingCount,1);assert.equal(incomingSignatureSummary({...report,complete:false},null),null);assert.equal(incomingSignatureSummary({...report,documents:[docs[0],docs[0]]},null),null);
+});

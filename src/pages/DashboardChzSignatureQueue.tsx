@@ -35,7 +35,7 @@ function QueueCamera({mode,onCode,onError}:{mode:"single"|"batch";onCode:(text:s
  },[id,mode]);
  return <div id={id} style={{width:"100%",maxWidth:350,margin:"0 auto",borderRadius:10,overflow:"hidden",background:"#0f172a"}}/>;
 }
-export default function DashboardChzSignatureQueue({priority,openRequest}:{priority:SignaturePriorityFeed;openRequest:number}){
+export default function DashboardChzSignatureQueue({priority,openRequest,onOpenIncomingEdo}:{priority:SignaturePriorityFeed;openRequest:number;onOpenIncomingEdo?:()=>void}){
  const data=priority.chz.data,[busy,setBusy]=useState(false),[operationFailed,setFailed]=useState(""),[notice,setNotice]=useState("");
  const failed=priority.chz.error||operationFailed;
  const {open,toggle}=useTaskDisclosure(priority.summary.important,typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("erp_sign_queue")==="1");
@@ -88,9 +88,10 @@ export default function DashboardChzSignatureQueue({priority,openRequest}:{prior
  }
  return <section id="erp-signature-queue" className="production-fbs-tasks" aria-label="На подпись" style={{display:"grid",gap:open?9:0,padding:open?undefined:0}}>
   <button type="button" className="signature-priority-header" data-important={priority.summary.important} aria-expanded={open} onClick={()=>{toggle();if(!open&&!lock.current)void work(list);}} style={{...btn,display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",textAlign:"left",flexWrap:"wrap",gap:8,background:"#fff",borderColor:"#cbd5e1",color:"#0f172a"}}>
-   <span className="signature-priority-count"><b>На подпись: {priority.summary.codes===null?"—":priority.summary.codes+" кодов"}</b><small>УПД: {signatureUpdText(priority.summary)} док.</small>{priority.summary.important&&<span className="signature-priority-marker">Важно</span>}</span><span>{open?"⌃":"Открыть документы ›"}</span>{priority.summary.unknown&&<small>Часть статусов не подтверждена</small>}
+   <span className="signature-priority-count"><b>На подпись: {priority.summary.codes===null?"—":priority.summary.codes+" кодов"}</b><small>Исходящие УПД: {signatureUpdText(priority.summary)} док.</small><small>Входящие ЭДО: {priority.summary.incomingCount??"—"}</small>{priority.summary.important&&<span className="signature-priority-marker">Важно</span>}</span><span>{open?"⌃":"Открыть документы ›"}</span>{priority.summary.unknown&&<small>Часть статусов не подтверждена</small>}
   </button>
   <DashboardEdoUpdQueue feed={priority.edo}/>
+  {onOpenIncomingEdo&&(priority.summary.incomingCount!==0||open)&&<div className="dashboard-edo-upd" aria-label="Входящие ЭДО"><div className="dashboard-edo-upd-outcome"><b>Входящие ЭДО: {priority.summary.incomingCount??"—"} требуют внимания</b><button type="button" onClick={onOpenIncomingEdo}>Открыть ЭДО →</button></div>{priority.summary.incomingCount!==null&&<small>Сверено с учётом: {priority.summary.incomingReconciled??0} · Нужно разобрать: {priority.summary.incomingReview??0}</small>}{priority.summary.incomingUnknown&&<small>Часть статусов или сверка не подтверждены; это не разрешение на подпись.</small>}</div>}
   {open&&<div style={{display:"grid",gap:9,background:"#fff",padding:12,border:"1px solid #e2e8f0",borderRadius:10}}>
    {busy&&<small role="status">Проверяю…</small>}{failed&&<small role="alert" style={{color:"#9a3412"}}>Не подтверждено: {failed}</small>}{notice&&<small role="status">{notice}</small>}
    <button type="button" style={btn} disabled={busy} onClick={()=>void work(list)}>Обновить</button>

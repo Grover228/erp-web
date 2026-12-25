@@ -1,11 +1,14 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {supabase} from "../supabase";
 import {useUpdList} from "./OzonFboUpdPanel";
+import {useIncomingSignature} from './useIncomingSignature';
+import {includeIncomingSignature} from './incomingSignature.mjs';
 import {summarizeSignaturePriority} from "./signaturePriority.mjs";
 export type ChzSignatureDocument={id:string;status:string;code_count:number;external_id?:string;upstream_status?:string;detail?:string;created_at:string};
 export type ChzSignatureQueue={queued:number;awaitingSignature:number;documents:ChzSignatureDocument[];writeEnabled:boolean;submitEnabled:boolean};
 export function useSignaturePriority(enabled:boolean){
  const edo=useUpdList(enabled);
+ const incoming=useIncomingSignature(enabled);
  const [data,setData]=useState<ChzSignatureQueue|null>(null),[error,setError]=useState("");
  const request=useRef(0);
  const reload=useCallback(async()=>{
@@ -23,7 +26,7 @@ export function useSignaturePriority(enabled:boolean){
   window.addEventListener("focus",refresh);document.addEventListener("visibilitychange",refresh);window.addEventListener("erp:signature-updated",refresh);
   const timer=window.setInterval(refresh,60000);return()=>{++request.current;window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);window.removeEventListener("erp:signature-updated",refresh);window.clearInterval(timer);};
  },[enabled,reload]);
- const summary=summarizeSignaturePriority(enabled&&!error?data:null,enabled&&!edo.error?edo.result?.documents:null);
- return {summary,edo,chz:{data:enabled&&!error?data:null,error,reload}};
+ const summary=includeIncomingSignature(summarizeSignaturePriority(enabled&&!error?data:null,enabled&&!edo.error?edo.result?.documents:null),incoming.data);
+ return {summary,edo,incoming,chz:{data:enabled&&!error?data:null,error,reload}};
 }
 export type SignaturePriorityFeed=ReturnType<typeof useSignaturePriority>;

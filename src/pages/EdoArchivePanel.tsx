@@ -22,10 +22,11 @@ function Marking({value,fallback}:{value?:Marker;fallback:number}){return value?
 const fileTypeLabels:Record<string,string>={sellerTitle:"Титул продавца",buyerTitle:"Титул покупателя",correction:"Корректировочный XML",receipt:"Квитанции",otherXml:"Другой XML",pdf:"PDF",signature:"Файлы подписей",other:"Другие файлы"};
 const available=(d:Doc)=>d.direction==="incoming"&&d.needsOurSignature&&typeof d.documentKey==="string"&&/^[0-9a-f]{64}$/.test(d.documentKey);
 const dir=(d:string)=>d==="incoming"?"Входящие":d==="outgoing"?"Исходящие":"Неизвестное направление";
-export default function EdoArchivePanel(){
+export default function EdoArchivePanel({autoLoad=false}:{autoLoad?:boolean}={}){
  const [report,setReport]=useState<Report|null>(null),[busy,setBusy]=useState(false),[err,setErr]=useState(""),[filter,setFilter]=useState("all"),[direction,setDirection]=useState("all");
  const lock=useRef(false),generation=useRef(0);
  const [triage,setTriage]=useState<unknown>(null);
+ const [confirmedTitle,setConfirmedTitle]=useState<string|null>(null);
  const [reviews,setReviews]=useState<Record<string,Detail>>({}),[selected,setSelected]=useState<string[]>([]),[opened,setOpened]=useState<string|null>(null),[stop,setStop]=useState(false),[progress,setProgress]=useState("");
  useEffect(()=>()=>{generation.current++;},[]);
  async function load(offsets?:Record<string,number>){
@@ -35,11 +36,15 @@ export default function EdoArchivePanel(){
    const {data,error}=await supabase.functions.invoke("edo-lite-archive",{body:{action:"metadata",...(offsets?{offsets}:{})}});
    if(error)throw Error(await edoInvokeErrorMessage(error));
    if(!validArchiveReport(data))throw Error("Ответ архива не подтверждён");
-   if(n===generation.current){setReport(data);setReviews({});setSelected([]);setOpened(null);setStop(false);setTriage(null);}
+   if(n===generation.current){setReport(data);setReviews({});setSelected([]);setOpened(null);setStop(false);setTriage(null);setConfirmedTitle(null);}
    if(data.wholeHistory){const result=await supabase.functions.invoke("edo-crpt-november-review",{body:{action:"triage"}});if(n===generation.current&&!result.error)setTriage(result.data);}
+   if(data.wholeHistory){const signed=data.documents.filter((d:Doc)=>d.direction==="incoming"&&d.type===524&&d.date==="2026-11-30"&&/ОПЕРАТОР-ЦРПТ/i.test(d.businessName||"")&&[4,61].includes(d.status??-1)&&typeof d.documentKey==="string");
+    if(signed.length===1){const r=await supabase.functions.invoke("edo-crpt-november-pilot",{body:{action:"status",documentKey:signed[0].documentKey}});if(n===generation.current&&!r.error&&["provider_confirmed","provider_confirmed_archive","provider_signed_archive"].includes(r.data?.status))setConfirmedTitle(r.data.status==="provider_signed_archive"?"УПД Б2793354 подписан в ЭДО · титул дополнительно сверяется":"УПД Б2793354 подписан в ЭДО · подтверждено");}
+   }
   }catch(e){if(n===generation.current)setErr(e instanceof Error?e.message:"Архив недоступен");}
   finally{lock.current=false;if(n===generation.current)setBusy(false)}
  }
+ useEffect(()=>{if(!autoLoad)return;const timer=window.setTimeout(()=>void load(),0);return()=>window.clearTimeout(timer)},[autoLoad]);
  const show=(x:Doc)=>(filter==="all"||x.party===filter)&&(direction==="all"||x.direction===direction);
  const pending=(report?.documents||[]).filter(available).sort((a,b)=>Number(b.party==="Ozon")-Number(a.party==="Ozon"));
  const groups=classifyPending(report?.documents||[],triage);
@@ -78,6 +83,7 @@ export default function EdoArchivePanel(){
   {!report&&<p role="status">{busy?"Получаем историю из ЭДО Лайт…":"Нажмите «Загрузить историю», чтобы получить список."}</p>}
   {report&&<>
    <p role="status" className={report.wholeHistory?"":"edo-archive__warn"}>{archiveCompleteness(report)}. {report.wholeHistory?"Всего":"В этой части"}: {report.total}, Ozon: {report.ozon}. Входящие со статусом «требуется подпись»: {report.needsOurSignature}. Это не проверка готовности к подписи.</p>
+   {confirmedTitle&&<p role="status" className="edo-archive__signed-confirmation">✓ {confirmedTitle}</p>}
    {Object.entries(report.results).map(([d,p])=><small key={d}>{dir(d)}: {p.chains} цепочек · {p.complete?"конец списка":p.issue||"есть ещё страницы"}</small>)}
    <div className="edo-archive__filters"><label>Контрагент<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="Ozon">Ozon</option><option value="all">Все контрагенты</option><option value="Другой контрагент">Другие</option><option value="Не определён">Не определён</option></select></label>
     <label>Направление<select value={direction} onChange={e=>setDirection(e.target.value)}><option value="all">Все</option><option value="incoming">Входящие</option><option value="outgoing">Исходящие</option></select></label></div>

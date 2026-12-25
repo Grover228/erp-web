@@ -47,3 +47,6 @@
 .edo-archive__signature>label{display:flex;align-items:center;gap:6px;font-size:12px;flex-wrap:wrap}
 .edo-archive__signature>small[role=alert]{overflow-wrap:anywhere}
 @media(max-width:480px){.edo-archive button{min-height:36px;white-space:normal}.edo-archive__detail,.edo-archive__batch{padding:7px}.edo-archive__head{align-items:flex-start}.edo-archive__groups{grid-template-columns:1fr}}
+
+.edo-archive__signed-confirmation{color:#15803d;font-weight:750;padding:6px 9px;border:1px solid #16a34a;border-radius:7px;justify-self:start}
+html[data-erp-theme="dark"] .edo-archive__signed-confirmation{color:#86efac}

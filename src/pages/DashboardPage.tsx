@@ -35,6 +35,7 @@ type DashboardPageProps = {
   showSignatureQueue?:boolean;
   signaturePriority?:SignaturePriorityFeed;
   signatureOpenRequest?:number;
+  onOpenIncomingEdo?:()=>void;
   onOpenDashboardScanner?:()=>void;
   onStartDashboardCutting?:()=>void;
   showBatchLabels?: boolean;
@@ -354,7 +355,7 @@ export default function DashboardPage({
   onOpenShift,
   dashboardUserId,
   showSignatureQueue=false,
-  signaturePriority,signatureOpenRequest=0,
+  signaturePriority,signatureOpenRequest=0,onOpenIncomingEdo,
   onOpenDashboardScanner,
   onStartDashboardCutting,
   showBatchLabels = false,
@@ -1050,7 +1051,7 @@ export default function DashboardPage({
 
       {!isPayroll && <div className="production-dashboard">
         <DashboardReorder userId={dashboardUserId??null} blocks={[
-          ...(showSignatureQueue&&signaturePriority?[{id:"signature",label:"На подпись",content:<DashboardChzSignatureQueue priority={signaturePriority} openRequest={signatureOpenRequest}/>}]:[]),
+          ...(showSignatureQueue&&signaturePriority?[{id:"signature",label:"На подпись",content:<DashboardChzSignatureQueue priority={signaturePriority} openRequest={signatureOpenRequest} onOpenIncomingEdo={onOpenIncomingEdo}/>}]:[]),
           ...(onOpenFbs?[{id:"fbs",label:"Ozon ФБС",content:<DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}]:[]),
           ...(onOpenReturns&&fbsPickupFeed?[{id:"fbs-returns",label:"Возвраты ФБС",content:<DashboardFbsPickupReturns feed={fbsPickupFeed} onOpen={onOpenReturns}/>}]:[]),
           ...(showWebsiteOrders?[{id:"website-orders",label:"Заказы с сайта",content:<WebsiteOrdersReadOnly compact />}]:[]),
