@@ -78,6 +78,15 @@ export async function signChallengeWithCryptoPro(
   thumbprint: string,
   detached = false,
 ): Promise<string> {
+  return signBinaryBase64WithCryptoPro(utf8ToBase64(challenge),thumbprint,detached);
+}
+
+export async function signDocumentBytesWithCryptoPro(base64:string, thumbprint:string):Promise<string>{
+  if(!base64||base64.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(base64))throw new Error("Некорректные байты документа");
+  return signBinaryBase64WithCryptoPro(base64,thumbprint,true);
+}
+
+async function signBinaryBase64WithCryptoPro(base64:string,thumbprint:string,detached:boolean):Promise<string>{
   const {api:plugin} = await getPlugin();
   const normalizedThumbprint = thumbprint.replace(/\s+/g, "").toUpperCase();
   const store = await openMyStore(plugin);
@@ -102,7 +111,7 @@ export async function signChallengeWithCryptoPro(
 
     const signedData = await plugin.CreateObjectAsync("CAdESCOM.CadesSignedData");
     await signedData.propset_ContentEncoding(plugin.CADESCOM_BASE64_TO_BINARY);
-    await signedData.propset_Content(utf8ToBase64(challenge));
+    await signedData.propset_Content(base64);
 
     const signature = await signedData.SignCades(
       signer,
@@ -128,4 +137,5 @@ export async function signChallengeWithCryptoPro(
     }
   }
 }
+
 

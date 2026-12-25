@@ -1,3 +1,4 @@
+import OzonFboUpdPanel from "./OzonFboUpdPanel";
 import OzonFboChzPilot,{invokeChzFbo,printFboLabels,downloadFboLabels,type QrSelection} from "./OzonFboChzPilot";
 import {quantityByArticle,qrAllocations} from "./ozonFboQrBridge.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -624,6 +625,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
   const [fboQrLoadKey, setFboQrLoadKey] = useState(0);
   const [fboView, setFboView] = useState<"board" | "picker" | "wizard" | "details">("board");
   const [fboDetailId,setFboDetailId]=useState("");
+  useEffect(()=>{const url=new URL(window.location.href);const id=url.searchParams.get("erp_fbo_upd");if(id&&fboExternalDocs.some(d=>d.id===id)){setActiveTab("fbo");setFboDetailId(id);setFboView("details");url.searchParams.delete("erp_fbo_upd");window.history.replaceState(null,"",url.toString());}},[fboExternalDocs]);
   const [fboStatusSyncing, setFboStatusSyncing] = useState(false);
   const [fboStatusCheckedAt,setFboStatusCheckedAt]=useState<string|null>(null);
   const fboStatusSyncLock=useRef(false);
@@ -3064,7 +3066,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
           {ready&&<div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button onClick={()=>act(()=>printFboLabels(d))} style={{border:0,background:"#005bff",color:"#fff",borderRadius:9,padding:"12px 16px",fontWeight:800}}>Печать А4</button><button onClick={()=>act(()=>downloadFboLabels(d))} style={{...inputStyle,fontWeight:750}}>Скачать А4</button></div>}
           <div><b>Честный знак</b> · {confirmed?"В обороте":"Ожидает подтверждения"}{d.external_id&&<div style={{fontSize:12,overflowWrap:"anywhere",color:"#64748b"}}>Документ {d.external_id}</div>}</div>
           {!confirmed&&<button style={inputStyle} onClick={()=>{if(legacy)openFboCard(legacy);else{setFboBoardQrId(d.id);setFboView("board")}}}>Оформить маркировку</button>}
-          <div style={{borderTop:"1px solid #e2e8f0",paddingTop:8}}><b>УПД</b> · документ ещё не получен<div style={{fontSize:12,color:"#64748b"}}>Подключение ЭДО Лайт планируется отдельно.</div></div>
+          <OzonFboUpdPanel selectionId={d.id} completed={stage==="COMPLETED"&&confirmed}/>
         </div>
         <div style={{...panelStyle,padding:16,display:"grid",gap:8}}><b>Хронология</b><div>Создано: {new Date(d.created_at).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})}</div><div>Отгрузка: {shipment?.handoffAt?new Date(shipment.handoffAt).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"}):shipment?.handoffObservedAt?"Приём подтверждён "+new Date(shipment.handoffObservedAt).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"}):"Ещё не подтверждена"}</div></div>
       </section>;
