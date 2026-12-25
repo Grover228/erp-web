@@ -7,5 +7,6 @@ for(const mod of [{kind:'resale_product'},{id:'unknown'},{article:'sal-002'},{ca
 assert.equal(stockEligibility(row,{verified:false,warehouseIds:[1]}).ready,false);
 assert.equal(classifyErp({kind:'product',id:'a8f03434-a82b-467f-a281-999d3cae4c54'}),'shorts');
 assert.equal(classifyErp({kind:'resale_product',article:'led-audi',name:'Шильдик Audi',id:'unknown'}),'other');
-assert.equal(classifyErp({"id":"ab3d7954-14b8-4010-9750-fbb3b849cb7f","article":"led-amg","kind":"resale_product"}),'badges');
+assert.equal(classifyErp({"id":"ab3d7954-14b8-4010-9750-fbb3b849cb7f","article":"led-amg","kind":"resale_product","active":true}),'badges');
+assert.equal(classifyErp({kind:'resale_product',article:'led-future',active:true,id:'new-id'}),'badges');
 console.log('Yandex group and positive-stock policy tests passed');
