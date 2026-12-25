@@ -9,7 +9,7 @@ if (Get-NetTCPConnection -LocalPort 3001 -State Listen -ErrorAction SilentlyCont
     throw 'Stop the existing print server (Ctrl+C in its console) before updating.'
 }
 $base = "https://raw.githubusercontent.com/Grover228/erp-web/$Commit/print-server"
-$files = @('server.js', 'label-renderer.js', 'product-labels.cjs', 'package.json', 'package-lock.json')
+$files = @('server.js', 'label-renderer.js', 'product-labels.cjs', 'test-package-raster.cjs', 'package.json', 'package-lock.json')
 $stage = Join-Path $env:TEMP ('erp-print-update-' + [Guid]::NewGuid().ToString('N'))
 $backup = Join-Path (Get-Location).Path ('backup-print-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Path $stage, $backup | Out-Null
@@ -26,7 +26,7 @@ try {
     foreach ($module in @('bwip-js','puppeteer-core','pngjs','express','iconv-lite')) {
         if (!(Test-Path -LiteralPath ".\node_modules\$module\package.json")) { $reinstall = $true }
     }
-    foreach ($file in @('server.js','label-renderer.js','product-labels.cjs')) {
+    foreach ($file in @('server.js','label-renderer.js','product-labels.cjs','test-package-raster.cjs')) {
         & node.exe --check (Join-Path $stage $file)
         if ($LASTEXITCODE -ne 0) { throw "Invalid JavaScript in $file" }
     }
@@ -41,6 +41,8 @@ try {
     } else { Write-Host 'Dependencies unchanged; npm install skipped.' }
     & node.exe -e "require('./label-renderer').browserPath(); require('pngjs'); require('./product-labels.cjs').ean13('2042288000653'); console.log('Renderer ready')"
     if ($LASTEXITCODE -ne 0) { throw 'Microsoft Edge or Chrome is unavailable' }
+    & node.exe .\test-package-raster.cjs
+    if ($LASTEXITCODE -ne 0) { throw 'Package label raster smoke failed; no jobs sent' }
     Write-Host 'UPDATE OK: 2026-12-25-native-raster-product-v3' -ForegroundColor Green
     Write-Host "Backup: $backup"
 } catch {
