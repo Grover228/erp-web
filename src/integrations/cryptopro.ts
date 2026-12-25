@@ -255,3 +255,6 @@ export async function verifyAttachedSignatureWithCryptoPro(
     message: "КриптоПро подтвердил действительность присоединённой подписи. Соответствие вложенного текста запросу и права в ЧЗ отдельно не проверены.",
   };
 }
+
+/** Browser-only verification of already-signed incoming documents. */
+export async function getCryptoProVerificationPlugin(){return getPlugin();}

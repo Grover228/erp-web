@@ -1,0 +1,1 @@
+export function classifyPending<T extends {direction:string;needsOurSignature:boolean;documentKey?:string}>(documents:T[],triage:unknown):{reconciled:Array<{doc:T;reason:string}>;hold:Array<{doc:T;reason:string}>};

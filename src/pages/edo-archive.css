@@ -27,3 +27,7 @@
 .edo-archive__review-actions button{padding:6px 8px;font-size:12px}
 .edo-archive__goods{display:grid;gap:5px;max-height:360px;overflow:auto}
 .edo-archive__goods>div{display:grid;gap:3px;padding:8px;border-bottom:1px solid var(--border,#cbd5e1)}
+.edo-archive__triage{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+.edo-archive__triage-card{display:grid;gap:6px;padding:11px;border:1px solid var(--border,#cbd5e1);border-radius:11px;min-width:0}
+.edo-archive__triage-card--ok{border-left:4px solid #16a34a}.edo-archive__triage-card--hold{border-left:4px solid #d97706}
+.edo-archive__triage-card>div{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--border,#cbd5e1);font-size:12px}.edo-archive__triage-card>div button{justify-self:start;font-size:12px;padding:5px 7px}
