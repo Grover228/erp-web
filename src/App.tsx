@@ -23,11 +23,14 @@ import FinancePage from "./pages/FinancePage";
 import OzonPage from "./pages/OzonPage";
 import YandexMarketPage from "./pages/YandexMarketPage";
 import MarketplaceTabs from "./pages/MarketplaceTabs";
+import ConnectionsCenter from "./pages/ConnectionsCenter";
+import {canOpenConnections,previousConnectionScreen,integrationChildScreen,edoAuthorizationGate,type ConnectionSection} from "./pages/connectionsNavigation.mjs";
 import {isMarketplaceScreen,isMarketplaceMenuActive,marketplaceMenuTarget,marketplaceLaunchScreen,type MarketplaceScreen} from "./pages/marketplaceNavigation.mjs";
 import FboMobilePage from "./pages/FboMobilePage";
 import BusinessManagementPage from "./pages/BusinessManagementPage";
 import DashboardBatchLabels from "./pages/DashboardBatchLabels";
 import ChestnyZnakPage from "./pages/ChestnyZnakPage";
+import ChestnyZnakTabs from "./pages/ChestnyZnakTabs";
 import ChestnyZnakAuthTestPage from "./pages/ChestnyZnakAuthTestPage";
 import WarehousePage from "./pages/WarehousePage";
 import WebsitePage from "./pages/WebsitePage";
@@ -63,6 +66,7 @@ type Screen =
   | "valera"
   | "employee-home"
   | "notifications"
+  | "connections"
   | "directories"
   | "directory-employees"
   | "directory-suppliers"
@@ -101,7 +105,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.25-261";
+const APP_BUILD = "2026.12.25-262";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -121,7 +125,7 @@ function isScreen(value: string | null): value is Screen {
     value === "scanner" ||
     value === "valera" ||
     value === "employee-home" ||
-    value === "notifications" ||
+    value === "notifications" || value === "connections" ||
     value === "directories" ||
     value === "directory-employees" ||
     value === "directory-suppliers" ||
@@ -157,6 +161,7 @@ function App() {
         return "employee-home";
       }
       const launchParams = new URL(window.location.href).searchParams;
+      if(launchParams.get("erp_screen")==="connections")return "connections";
       const marketplaceLaunch = marketplaceLaunchScreen(launchParams.get("erp_screen"),launchParams.get("marketplace"));
       if (marketplaceLaunch) return marketplaceLaunch;
       if (new URL(window.location.href).searchParams.get("erp_screen") === "dashboard") return "dashboard";
@@ -177,6 +182,8 @@ function App() {
 
     return "dashboard";
   });
+  const connectionsPrevious=useRef<Screen>("dashboard");
+  const connectionsChild=useRef<Screen|null>(null);
   const lastMarketplace = useRef<MarketplaceScreen>(isMarketplaceScreen(currentScreen)?currentScreen:"ozon");
   const [directoryRecord, setDirectoryRecord] = useState<{ key: string; id: string } | null>(null);
   const directoryRecordId = (key: string) => directoryRecord?.key === key ? directoryRecord.id : undefined;
@@ -238,6 +245,7 @@ function App() {
   const canViewFinance = isAdmin;
   const canViewOzon = isAdmin;
   const canViewChestnyZnak = isAdmin;
+  const canViewConnections=canOpenConnections(currentRoleCode,currentEmployee?.is_active);
   const signaturePriority=useSignaturePriority(isAdmin&&Boolean(session?.user?.id)&&!currentEmployeeLoading);
   const [signatureOpenRequest,setSignatureOpenRequest]=useState(0);
   useEffect(()=>{if(currentScreen!=="dashboard")setSignatureOpenRequest(0);},[currentScreen]);
@@ -266,6 +274,8 @@ function App() {
       ? "Валера"
       : currentScreen === "employee-home"
       ? "Моя смена"
+      : currentScreen === "connections"
+      ? "Подключения"
       : currentScreen === "notifications"
       ? "Уведомления"
       : currentScreen === "dashboard"
@@ -331,6 +341,8 @@ function App() {
       ? "Голосовой помощник, навыки и маршрутизация команд"
       : currentScreen === "employee-home"
       ? "Рабочий экран сотрудника"
+      : currentScreen === "connections"
+      ? "Интеграции и защищённые подключения"
       : currentScreen === "notifications"
       ? "Подключение телефона и тест push-уведомлений"
       : currentScreen === "dashboard"
@@ -388,8 +400,8 @@ function App() {
       : "Сканирование кодов";
 
   const canGoBack = useMemo(() => {
-    return currentScreen !== getDefaultScreen() && currentScreen !== "scanner";
-  }, [currentScreen, isAdmin, isManager]);
+    return (canViewConnections&&connectionsChild.current===currentScreen)||(currentScreen !== getDefaultScreen() && currentScreen !== "scanner");
+  }, [currentScreen, isAdmin, isManager,canViewConnections]);
 
   const userEmail = session?.user?.email || "";
   const userInitial = userEmail ? userEmail[0].toUpperCase() : "U";
@@ -478,6 +490,7 @@ function App() {
 
     if (currentScreen === "valera") return;
     if (currentScreen === "employee-home") return;
+    if(currentScreen==="connections"&&!canViewConnections){setCurrentScreen("employee-home");return;}
 
     if (currentScreen === "scanner") {
       if (!canUseScanner) setCurrentScreen("employee-home");
@@ -560,6 +573,7 @@ function App() {
     isAdmin,
     canViewFinance,
     canViewOzon,
+    canViewConnections,
     canViewChestnyZnak,
     canManageDirectories,
   ]);
@@ -738,7 +752,21 @@ function App() {
     return "employee-home";
   }
 
+  function openConnections(){
+    if(!canViewConnections)return;
+    connectionsPrevious.current=previousConnectionScreen(currentScreen,connectionsPrevious.current,connectionsChild.current);
+    connectionsChild.current=null;setUserMenuOpen(false);setCurrentScreen("connections");
+  }
+  function openConnectedIntegration(section:ConnectionSection){
+    if(!canViewConnections)return;
+    const target=integrationChildScreen(section);connectionsChild.current=target;
+    if(section==="edo")setSignatureOpenRequest(x=>x+1);
+    setCurrentScreen(target);
+  }
+  useEffect(()=>{if(currentScreen!=="connections"&&currentScreen!==connectionsChild.current)connectionsChild.current=null;},[currentScreen]);
   function handleGoBack() {
+    if(currentScreen==="connections"){setCurrentScreen(connectionsPrevious.current);return;}
+    if(canViewConnections&&connectionsChild.current===currentScreen){connectionsChild.current=null;setCurrentScreen("connections");return;}
     if (directoryRecord) setDirectoryRecord(null);
     if (currentScreen === "production") {
       setProductionInitialTab("jobs");
@@ -950,6 +978,8 @@ function App() {
       );
     }
 
+    if(currentScreen==="connections")return canViewConnections?<ConnectionsCenter authEnabled={signaturePriority.edo.error?null:edoAuthorizationGate(signaturePriority.edo.result)} onRenewed={async()=>{}} onOpenIntegration={openConnectedIntegration}/>:renderAccessDenied();
+
     if (currentScreen === "notifications") {
       return (
         <div style={{ maxWidth: 640, margin: "0 auto", padding: 16 }}>
@@ -1036,7 +1066,7 @@ function App() {
     if (currentScreen === "chestny-znak") {
       if (!canViewChestnyZnak) return renderAccessDenied();
 
-      return <div style={{display:"grid",gap:16}}><ChestnyZnakPage /><details onToggle={e=>setChzPrintOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Ручная печать этикеток (резерв)</summary>{chzPrintOpen&&<DashboardBatchLabels />}</details><details onToggle={e=>setChzTestOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Диагностика подключения Честного знака</summary>{chzTestOpen&&<ChestnyZnakAuthTestPage />}</details></div>;
+      return <ChestnyZnakTabs><ChestnyZnakPage /><details onToggle={e=>setChzPrintOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Ручная печать этикеток (резерв)</summary>{chzPrintOpen&&<DashboardBatchLabels />}</details><details onToggle={e=>setChzTestOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Диагностика подключения Честного знака</summary>{chzTestOpen&&<ChestnyZnakAuthTestPage />}</details></ChestnyZnakTabs>;
     }
 
     if (currentScreen === "directories") {
@@ -1664,6 +1694,7 @@ function App() {
                       )}
                     </div>
 
+                    {canViewConnections&&<button className="erp-profile-connections" type="button" onClick={openConnections}>Подключения</button>}
                     <button
                       onClick={handleLogout}
                       style={{
@@ -1810,6 +1841,7 @@ function App() {
                     <div style={{ fontSize: 12, color: "#64748b", marginBottom: 4 }}>Пользователь</div>
                     <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a", wordBreak: "break-word" }}>{userEmail}</div>
                   </div>
+                  {canViewConnections&&<button className="erp-profile-connections" type="button" onClick={openConnections}>Подключения</button>}
                   <button
                     onClick={handleLogout}
                     style={{

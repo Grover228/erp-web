@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node --test scripts/shop-pricing.test.mjs scripts/fbo-documents-stage.test.mjs scripts/marketplace-navigation.test.mjs scripts/signature-priority.test.mjs scripts/signature-push.test.mjs scripts/bell-action-summary.test.mjs scripts/storefront-route.test.mjs && vite build && node scripts/build-storefront.mjs",
+    "build": "node --test scripts/shop-pricing.test.mjs scripts/fbo-documents-stage.test.mjs scripts/marketplace-navigation.test.mjs scripts/signature-priority.test.mjs scripts/signature-push.test.mjs scripts/bell-action-summary.test.mjs scripts/storefront-route.test.mjs scripts/connections-center.test.mjs scripts/edo-archive-view.test.mjs && vite build && node scripts/build-storefront.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },

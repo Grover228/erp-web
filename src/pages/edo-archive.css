@@ -1,0 +1,23 @@
+.edo-archive{display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+.edo-archive h2{font-size:17px;margin:0 0 4px}
+.edo-archive p{margin:0;font-size:13px;line-height:1.5}
+.edo-archive small{font-size:12px;line-height:1.45}
+.edo-archive__head{display:flex;gap:12px;justify-content:space-between;align-items:start;flex-wrap:wrap}
+.edo-archive button{border:1px solid var(--border,#cbd5e1);border-radius:9px;padding:9px 12px;font-weight:700;cursor:pointer;color:inherit;background:transparent}
+.edo-archive button:disabled{opacity:.5;cursor:wait}
+.edo-archive__filters{display:flex;gap:8px;flex-wrap:wrap}
+.edo-archive__filters label{display:grid;gap:4px;font-size:12px;flex:1;min-width:110px}
+.edo-archive select{color:inherit;background:transparent;border:1px solid var(--border,#cbd5e1);border-radius:8px;padding:7px;min-width:0}
+.edo-archive__groups,.edo-archive__docs{display:grid;gap:6px}
+.edo-archive__groups>div,.edo-archive__docs>article{display:grid;gap:3px;padding:9px;border:1px solid var(--border,#cbd5e1);border-radius:9px;font-size:13px}
+.edo-archive summary{cursor:pointer;font-weight:700;margin-bottom:8px}
+.edo-archive__warn{font-weight:700;color:#b45309}
+.edo-archive-tabs{display:flex;gap:6px;border-bottom:1px solid var(--border,#cbd5e1)}
+.edo-archive-tabs button{padding:10px 15px;color:inherit;background:transparent;border:0;border-bottom:3px solid transparent;font-weight:700;cursor:pointer}
+.edo-archive-tabs button[aria-pressed=true]{border-bottom-color:#005bff;color:#005bff}
+.edo-archive-surface{min-width:0;border:1px solid var(--border,#cbd5e1);border-radius:14px;padding:14px}
+.edo-archive__table{width:100%;border-collapse:collapse;font-size:12px;text-align:left}
+.edo-archive__table th,.edo-archive__table td{padding:8px 5px;border-bottom:1px solid var(--border,#e2e8f0);vertical-align:top}
+.edo-archive__pending{display:block;margin-top:4px}
+.edo-archive__docs{display:none}
+@media(max-width:720px){.edo-archive__table{display:none}.edo-archive__docs{display:grid}}
