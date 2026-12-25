@@ -139,3 +139,6 @@ async function signBinaryBase64WithCryptoPro(base64:string,thumbprint:string,det
 }
 
 
+
+/** Return a boxed SDK; the CryptoPro API is itself thenable. */
+export function getCryptoProVerificationApi(){return getPlugin();}
