@@ -2,7 +2,7 @@ import {classifyErp,stockEligibility} from './groups.mjs';
 // Read-only methods, despite POST transport for data retrieval. No external writes.
 export const SHOP=Object.freeze({businessId:199065450,campaignId:143647382,placementType:'FBS'});
 const ORIGIN='https://api.partner.market.yandex.ru';
-const ENDPOINTS=Object.freeze({campaigns:['GET','/v2/campaigns',100],catalog:['POST',`/v2/businesses/${SHOP.businessId}/offer-mappings`,100],offers:['POST',`/v2/campaigns/${SHOP.campaignId}/offers`,200],campaignStocks:['POST',`/v2/campaigns/${SHOP.campaignId}/offers/stocks`,100],partnerStocks:['POST',`/v3/businesses/${SHOP.businessId}/offers/stocks`,100],groupWarehouses:['POST',`/v2/businesses/${SHOP.businessId}/warehouses`,30],partnerWarehouses:['POST',`/v3/businesses/${SHOP.businessId}/warehouses`,30]});
+const ENDPOINTS=Object.freeze({orders:['POST',`/v1/businesses/${SHOP.businessId}/orders`,50],campaigns:['GET','/v2/campaigns',100],catalog:['POST',`/v2/businesses/${SHOP.businessId}/offer-mappings`,100],offers:['POST',`/v2/campaigns/${SHOP.campaignId}/offers`,200],campaignStocks:['POST',`/v2/campaigns/${SHOP.campaignId}/offers/stocks`,100],partnerStocks:['POST',`/v3/businesses/${SHOP.businessId}/offers/stocks`,100],groupWarehouses:['POST',`/v2/businesses/${SHOP.businessId}/warehouses`,30],partnerWarehouses:['POST',`/v3/businesses/${SHOP.businessId}/warehouses`,30]});
 const STOCK_TYPES=new Set(['FIT','FREEZE','AVAILABLE','QUARANTINE','UTILIZATION','DEFECT','EXPIRED']);
 const MAX_PAGES=30,MAX_ROWS=5000,MAX_BODY=8*1024*1024;
 export class MarketReadError extends Error {constructor(code,endpoint,status=null){super(code);this.code=code;this.endpoint=endpoint;this.status=status;}}
@@ -117,3 +117,22 @@ export async function auditMarket({read,erp,configuredWarehouseIds=[]}){
  return{campaign,checkedAt:new Date().toISOString(),catalogComplete,campaignOffersComplete,phaseErrors,stockScope:scope,stockComplete:catalogComplete&&campaignOffersComplete&&!stockError&&scope.verified&&missing.length===0&&unknownAvailable.length===0,stockError,stockCoverage:{requested:ids.length,returned:ids.length-missing.length,missing,unknownAvailable},...comparison};
 }
 export function parseWarehouseIds(raw){if(!raw)return[];const parts=raw.split(',').map(x=>x.trim());if(!parts.length||parts.length>20||parts.some(x=>!/^\d{1,15}$/.test(x)||!positiveInt(Number(x))))throw fail('invalid_warehouse_config','config');return [...new Set(parts.map(Number))];}
+
+/** Display-only order list. No stock/catalog lookup, tax state, reserve or buyer details. */
+export async function readOrders(read,now=new Date()){
+ const campaign=await verifyCampaign(read);
+ const day=offset=>new Date(now.getTime()+3*3600000-offset*86400000).toISOString().slice(0,10);
+ const period={from:day(29),to:day(0)};
+ const raw=await pages(read,'orders','orders',{body:{campaignIds:[SHOP.campaignId],programTypes:['FBS'],fake:false,dates:{creationDateFrom:period.from,creationDateTo:period.to}},limit:50,root:true});
+ const seen=new Set();
+ const orders=raw.map(o=>{
+  if(!o||o.campaignId!==SHOP.campaignId||o.programType!=='FBS'||o.fake!==false||!positiveInt(o.orderId)||seen.has(o.orderId)||!enumText(o.status)||!iso(o.creationDate)||!iso(o.updateDate)||!Array.isArray(o.items)||!o.items.length)throw fail('order_scope_or_shape_invalid','orders');
+  seen.add(o.orderId);const lineIds=new Set();
+  const lines=o.items.map(i=>{
+   if(!positiveInt(i?.id)||lineIds.has(i.id)||!sku(i.offerId)||!positiveInt(i.count))throw fail('order_line_invalid','orders');
+   lineIds.add(i.id);return {lineId:String(i.id),offerId:i.offerId,quantity:i.count};
+  });
+  return {orderId:String(o.orderId),remoteStatus:o.status,createdAt:iso(o.creationDate),updatedAt:iso(o.updateDate),lines};
+ }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||a.orderId.localeCompare(b.orderId));
+ return {campaign,period,checkedAt:now.toISOString(),orders,readOnly:true,writes:false};
+}
