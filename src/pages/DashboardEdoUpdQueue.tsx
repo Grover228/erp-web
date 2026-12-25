@@ -1,5 +1,6 @@
 import {useState} from "react";
 import OzonFboUpdPanel,{describeUpdStatus,useUpdList} from "./OzonFboUpdPanel";
+import {summarizeSignaturePriority,signatureUpdText} from "./signaturePriority.mjs";
 import {getVerifiedSignatureDocuments} from "./fboDocumentsStage.mjs";
 import "./dashboardEdoUpd.css";
 
@@ -7,8 +8,7 @@ const supplyLink=(id:string)=>"/erp/?erp_screen=ozon&ozon_tab=fbo&erp_fbo_upd="+
 
 // Display only. Signing, verification, refresh and confirmation remain in the
 // same FBO panel and backend used in the supply details.
-export default function DashboardEdoUpdQueue(){
- const feed=useUpdList();
+export default function DashboardEdoUpdQueue({feed}:{feed:ReturnType<typeof useUpdList>}){
  const {result,error}=feed;
  const [expandedId,setExpandedId]=useState<string|null>(null);
  const documents=error?null:result?.documents??null;
@@ -17,7 +17,7 @@ export default function DashboardEdoUpdQueue(){
  const lastRow=selected?.length===1?selected[0]:null;
  const pendingSelected=pending.some(row=>row.id===expandedId);
  return <div className="dashboard-edo-upd" aria-label="УПД на подпись">
-   <small className="dashboard-edo-upd-count"><b>УПД на подпись: {documents===null?"—":pending.length}</b></small>
+   <small className="dashboard-edo-upd-count"><b>УПД на подпись: {signatureUpdText(summarizeSignaturePriority(null,documents))}</b></small>
    {error&&<small role="status">Статус ЭДО не подтверждён</small>}
    {pending.map(row=>{
      const expanded=expandedId===row.id;

@@ -15,6 +15,7 @@ import ProcurementStatusesPage from "./pages/ProcurementStatusesPage";
 import WarehouseStatusesPage from "./pages/WarehouseStatusesPage";
 import WebsiteOrderStatusesPage from "./pages/WebsiteOrderStatusesPage";
 import WebsiteNotificationBell from "./components/WebsiteNotificationBell";
+import {useSignaturePriority} from "./pages/useSignaturePriority";
 import type {ActiveOperationTarget} from "./pages/activeOperationTarget";
 import EmployeeMobilePage from "./pages/EmployeeMobilePage";
 import PushNotificationsPanel from "./components/PushNotificationsPanel";
@@ -100,7 +101,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.25-260";
+const APP_BUILD = "2026.12.25-261";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -237,6 +238,9 @@ function App() {
   const canViewFinance = isAdmin;
   const canViewOzon = isAdmin;
   const canViewChestnyZnak = isAdmin;
+  const signaturePriority=useSignaturePriority(isAdmin&&Boolean(session?.user?.id)&&!currentEmployeeLoading);
+  const [signatureOpenRequest,setSignatureOpenRequest]=useState(0);
+  useEffect(()=>{if(currentScreen!=="dashboard")setSignatureOpenRequest(0);},[currentScreen]);
 
   const menuItems = [
     canViewDashboard && { key: "dashboard" as Screen, label: "Дашборд 📊" },
@@ -962,6 +966,8 @@ function App() {
           showBatchLabels={false}
           showWebsiteOrders={isAdmin}
           showSignatureQueue={isAdmin}
+          signaturePriority={signaturePriority}
+          signatureOpenRequest={signatureOpenRequest}
           dashboardUserId={session?.user?.id??null}
           onOpenDashboardScanner={canUseScanner?()=>setCurrentScreen("scanner"):undefined}
           onStartDashboardCutting={()=>{setDashboardStartCutting(true);setCurrentScreen("employee-home");}}
@@ -1564,7 +1570,7 @@ function App() {
                 </div>
               </div>
 
-              {isAdmin&&<WebsiteNotificationBell onOpenOrders={()=>{setUserMenuOpen(false);setCurrentScreen("website")}} onOpenSettings={()=>{setUserMenuOpen(false);setCurrentScreen("notifications")}}/>}
+              {isAdmin&&<WebsiteNotificationBell userId={session?.user?.id??null} onOpenFbs={()=>{setUserMenuOpen(false);setOzonFbsRequest(x=>x+1);setCurrentScreen("ozon");}} onOpenShift={()=>{setUserMenuOpen(false);setCurrentScreen("employee-home");}} signature={signaturePriority.summary} onOpenSignature={()=>{setUserMenuOpen(false);setSignatureOpenRequest(x=>x+1);setCurrentScreen("dashboard");}} onOpenOrders={()=>{setUserMenuOpen(false);setCurrentScreen("website")}} onOpenSettings={()=>{setUserMenuOpen(false);setCurrentScreen("notifications")}}/>}
               <div
                 ref={userMenuRef} className="erp-topbar-user"
                 style={{

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import DashboardFbsTasks from "./DashboardFbsTasks";
 import DashboardChzSignatureQueue from "./DashboardChzSignatureQueue";
+import type {SignaturePriorityFeed} from "./useSignaturePriority";
 import DashboardReorder from "./DashboardReorder";
 import WebsiteOrdersReadOnly from "./warehouse/WebsiteOrdersReadOnly";
 import DashboardActiveOperation from "./DashboardActiveOperation";
@@ -28,6 +29,8 @@ type DashboardPageProps = {
   onOpenShift?: (target?:ActiveOperationTarget)=>void;
   dashboardUserId?:string|null;
   showSignatureQueue?:boolean;
+  signaturePriority?:SignaturePriorityFeed;
+  signatureOpenRequest?:number;
   onOpenDashboardScanner?:()=>void;
   onStartDashboardCutting?:()=>void;
   showBatchLabels?: boolean;
@@ -346,6 +349,7 @@ export default function DashboardPage({
   onOpenShift,
   dashboardUserId,
   showSignatureQueue=false,
+  signaturePriority,signatureOpenRequest=0,
   onOpenDashboardScanner,
   onStartDashboardCutting,
   showBatchLabels = false,
@@ -1041,7 +1045,7 @@ export default function DashboardPage({
 
       {!isPayroll && <div className="production-dashboard">
         <DashboardReorder userId={dashboardUserId??null} blocks={[
-          ...(showSignatureQueue?[{id:"signature",label:"На подпись",content:<DashboardChzSignatureQueue />}]:[]),
+          ...(showSignatureQueue&&signaturePriority?[{id:"signature",label:"На подпись",content:<DashboardChzSignatureQueue priority={signaturePriority} openRequest={signatureOpenRequest}/>}]:[]),
           ...(onOpenFbs?[{id:"fbs",label:"Ozon ФБС",content:<DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}]:[]),
           ...(showWebsiteOrders?[{id:"website-orders",label:"Заказы с сайта",content:<WebsiteOrdersReadOnly compact />}]:[]),
           ...(onOpenShift?[{id:"active",label:"Моя операция",content:<DashboardActiveOperation openShift={onOpenShift} openScanner={onOpenDashboardScanner??(()=>onOpenShift())} startCutting={onStartDashboardCutting??(()=>onOpenShift())} />}]:[]),

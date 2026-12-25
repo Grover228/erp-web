@@ -1,0 +1,29 @@
+import {useCallback,useEffect,useRef,useState} from "react";
+import {supabase} from "../supabase";
+import {useUpdList} from "./OzonFboUpdPanel";
+import {summarizeSignaturePriority} from "./signaturePriority.mjs";
+export type ChzSignatureDocument={id:string;status:string;code_count:number;external_id?:string;upstream_status?:string;detail?:string;created_at:string};
+export type ChzSignatureQueue={queued:number;awaitingSignature:number;documents:ChzSignatureDocument[];writeEnabled:boolean;submitEnabled:boolean};
+export function useSignaturePriority(enabled:boolean){
+ const edo=useUpdList(enabled);
+ const [data,setData]=useState<ChzSignatureQueue|null>(null),[error,setError]=useState("");
+ const request=useRef(0);
+ const reload=useCallback(async()=>{
+  if(!enabled)return null;
+  const id=++request.current;
+  try{
+   const r=await supabase.functions.invoke("chz-intro-queue",{body:{action:"list"}});
+   const d=r.data;
+   if(r.error||d?.error||!Number.isSafeInteger(d?.queued)||d.queued<0||!Number.isSafeInteger(d.awaitingSignature)||d.awaitingSignature<d.queued||!Array.isArray(d.documents))throw Error("Счётчик очереди ЧЗ не подтверждён.");
+   if(id===request.current){setData(d as ChzSignatureQueue);setError("");}
+   return d as ChzSignatureQueue;
+  }catch(e){if(id===request.current){setData(null);setError(e instanceof Error?e.message:"Очередь ЧЗ недоступна");}return null;}
+ },[enabled]);
+ useEffect(()=>{if(!enabled){++request.current;setData(null);setError("");return;}const refresh=()=>{if(document.visibilityState==="visible")void reload();};void reload();
+  window.addEventListener("focus",refresh);document.addEventListener("visibilitychange",refresh);window.addEventListener("erp:signature-updated",refresh);
+  const timer=window.setInterval(refresh,60000);return()=>{++request.current;window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);window.removeEventListener("erp:signature-updated",refresh);window.clearInterval(timer);};
+ },[enabled,reload]);
+ const summary=summarizeSignaturePriority(enabled&&!error?data:null,enabled&&!edo.error?edo.result?.documents:null);
+ return {summary,edo,chz:{data:enabled&&!error?data:null,error,reload}};
+}
+export type SignaturePriorityFeed=ReturnType<typeof useSignaturePriority>;

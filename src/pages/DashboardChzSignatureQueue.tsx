@@ -1,4 +1,7 @@
 import DashboardEdoUpdQueue from "./DashboardEdoUpdQueue";
+import type {SignaturePriorityFeed} from "./useSignaturePriority";
+import {signatureUpdText} from "./signaturePriority.mjs";
+import "./signature-priority.css";
 import {useEffect,useId,useRef,useState} from "react";
 import {useTaskDisclosure} from "./useTaskDisclosure";
 import {Html5Qrcode,Html5QrcodeSupportedFormats} from "html5-qrcode";
@@ -32,26 +35,21 @@ function QueueCamera({mode,onCode,onError}:{mode:"single"|"batch";onCode:(text:s
  },[id,mode]);
  return <div id={id} style={{width:"100%",maxWidth:350,margin:"0 auto",borderRadius:10,overflow:"hidden",background:"#0f172a"}}/>;
 }
-export default function DashboardChzSignatureQueue(){
-
- const [data,setData]=useState<Queue|null>(null),[busy,setBusy]=useState(false),[failed,setFailed]=useState(""),[notice,setNotice]=useState("");
- const {open,toggle}=useTaskDisclosure(!!data&&!failed&&Number(data.awaitingSignature)>0,typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("erp_sign_queue")==="1");
+export default function DashboardChzSignatureQueue({priority,openRequest}:{priority:SignaturePriorityFeed;openRequest:number}){
+ const data=priority.chz.data,[busy,setBusy]=useState(false),[operationFailed,setFailed]=useState(""),[notice,setNotice]=useState("");
+ const failed=priority.chz.error||operationFailed;
+ const {open,toggle}=useTaskDisclosure(priority.summary.important,typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("erp_sign_queue")==="1");
+ const lastRequest=useRef(0);
+ useEffect(()=>{if(openRequest<=lastRequest.current)return;lastRequest.current=openRequest;if(!open)toggle();requestAnimationFrame(()=>document.getElementById("erp-signature-queue")?.scrollIntoView({block:"start"}));},[openRequest,open,toggle]);
  const [mode,setMode]=useState<"single"|"batch">("single"),[code,setCode]=useState(""),[physical,setPhysical]=useState(false),[camera,setCamera]=useState(false);
  const [certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState(""),[signDoc,setSignDoc]=useState(""),[signConfirmed,setSignConfirmed]=useState(false);
  const lock=useRef(false),mounted=useRef(true);
- async function list(){
-  const next=await invokeChzIntroQueue("list");
-  if(!Number.isSafeInteger(next.queued)||Number(next.queued)<0||!Number.isSafeInteger(next.awaitingSignature)||Number(next.awaitingSignature)<0||!Array.isArray(next.documents))throw Error("Счётчик очереди не подтверждён.");
-  if(mounted.current)setData(next as Queue);
- }
+ async function list(){if(!await priority.chz.reload())throw Error("Счётчик очереди не подтверждён.");}
  async function work(fn:()=>Promise<void>){
   if(lock.current)return;lock.current=true;setBusy(true);setFailed("");
   try{await fn();}catch(e){if(mounted.current)setFailed(e instanceof Error?e.message:"Не удалось проверить очередь.");}finally{lock.current=false;if(mounted.current)setBusy(false);}
  }
- useEffect(()=>{mounted.current=true;void work(list);const refresh=()=>{if(!lock.current)void work(list);};
-  window.addEventListener("focus",refresh);const timer=window.setInterval(refresh,60000);
-  return ()=>{mounted.current=false;window.removeEventListener("focus",refresh);window.clearInterval(timer);};
- },[]);
+ useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
  async function add(){
   if(!code||!physical||!data?.writeEnabled)return;
   await work(async()=>{
@@ -88,11 +86,11 @@ export default function DashboardChzSignatureQueue(){
    }finally{setSignDoc("");setSignConfirmed(false);await list();}
   });
  }
- return <section className="production-fbs-tasks" aria-label="На подпись" style={{display:"grid",gap:open?9:0,padding:open?undefined:0}}>
-  <button type="button" aria-expanded={open} onClick={()=>{toggle();if(!open&&!lock.current)void work(list);}} style={{...btn,display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",textAlign:"left",flexWrap:"wrap",gap:8,background:data&&!failed&&Number(data.awaitingSignature)>0?"#fef3c7":"#fff",borderColor:data&&!failed&&Number(data.awaitingSignature)>0?"#d97706":"#cbd5e1",color:data&&!failed&&Number(data.awaitingSignature)>0?"#92400e":"#0f172a"}}>
-   <b>На подпись: {data&&!failed?data.awaitingSignature+" кодов":"—"}</b><span>{open?"⌃":"Открыть документы ›"}</span>
+ return <section id="erp-signature-queue" className="production-fbs-tasks" aria-label="На подпись" style={{display:"grid",gap:open?9:0,padding:open?undefined:0}}>
+  <button type="button" className="signature-priority-header" data-important={priority.summary.important} aria-expanded={open} onClick={()=>{toggle();if(!open&&!lock.current)void work(list);}} style={{...btn,display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",textAlign:"left",flexWrap:"wrap",gap:8,background:"#fff",borderColor:"#cbd5e1",color:"#0f172a"}}>
+   <span className="signature-priority-count"><b>На подпись: {priority.summary.codes===null?"—":priority.summary.codes+" кодов"}</b><small>УПД: {signatureUpdText(priority.summary)} док.</small>{priority.summary.important&&<span className="signature-priority-marker">Важно</span>}</span><span>{open?"⌃":"Открыть документы ›"}</span>{priority.summary.unknown&&<small>Часть статусов не подтверждена</small>}
   </button>
-  <DashboardEdoUpdQueue/>
+  <DashboardEdoUpdQueue feed={priority.edo}/>
   {open&&<div style={{display:"grid",gap:9,background:"#fff",padding:12,border:"1px solid #e2e8f0",borderRadius:10}}>
    {busy&&<small role="status">Проверяю…</small>}{failed&&<small role="alert" style={{color:"#9a3412"}}>Не подтверждено: {failed}</small>}{notice&&<small role="status">{notice}</small>}
    <button type="button" style={btn} disabled={busy} onClick={()=>void work(list)}>Обновить</button>

@@ -1,5 +1,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.8";
 import * as webpush from "jsr:@negrel/webpush@0.5.0";
+import {runSignatureNotifications} from "./signatureNotifications.mjs";
+
+// Safe release gate: change this literal only in the separately reviewed activation deployment.
+const SIGNATURE_PUSH_RELEASE_ENABLED = false;
 
 type SubscriptionInput = {
   endpoint: string;
@@ -161,6 +165,15 @@ Deno.serve(async (req: Request) => {
         vapidKeys: keys,
       });
       return reply({ cryptoReady: true, configured: true }, 200, origin);
+    }
+
+    if (action === "run-signature-events" || action === "run-signature-daily") {
+      const cronKey=req.headers.get("x-erp-cron");
+      if(!cronKey || cronKey!==secret.cron_secret)return reply({error:"Forbidden"},403,origin);
+      if(!SIGNATURE_PUSH_RELEASE_ENABLED)return reply({skipped:"Signature notifications disabled"},200,origin);
+      const daily=action==="run-signature-daily";
+      if(daily&&moscowDateTime().hour!==17)return reply({skipped:"Outside Moscow reminder window"},200,origin);
+      return reply(await runSignatureNotifications(db,pushTo,daily),200,origin);
     }
 
     if (action === "run-shift-check") {

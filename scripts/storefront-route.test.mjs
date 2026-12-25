@@ -7,6 +7,7 @@ const cases=[
  ['anonymous','/','','',false,false,false,null],
  ['signed in old root','/','','',false,true,false,'/erp/'],
  ['signed in public explicit','/','?site=1','#products',false,true,false,null],
+ ['signature push','/','?erp_screen=dashboard&erp_sign_queue=1','',false,false,false,'/erp/?erp_screen=dashboard&erp_sign_queue=1'],
  ['shift push','/','?erp_screen=employee-home','',false,false,false,'/erp/?erp_screen=employee-home'],
  ['FBS push','/','?erp_screen=ozon&ozon_tab=fbs','',false,false,false,'/erp/?erp_screen=ozon&ozon_tab=fbs'],
  ['Android valera','/','?valera=1&source=android&profile=work','',false,false,false,'/erp/?valera=1&source=android&profile=work'],
