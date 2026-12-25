@@ -1,5 +1,5 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
-import {SHOP,createMarketReader,auditMarket,parseWarehouseIds,safeError} from './logic.mjs';
+import {SHOP,createMarketReader,auditMarket,readOrders,parseWarehouseIds,safeError} from './logic.mjs';
 const env=(name:string)=>Deno.env.get(name)||'';
 const origin='https://streetstream.ru';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'authorization,apikey,x-client-info,content-type','Access-Control-Allow-Methods':'POST,OPTIONS','Vary':'Origin'};
@@ -12,12 +12,12 @@ async function erpCatalog(){const db=readClient();const w=await db.from('warehou
  allRows((a,b)=>db.from('items').select('id,article,name,is_active').eq('item_type','resale_product').order('id').range(a,b)),
  allRows((a,b)=>db.from('stock_available_by_warehouse').select('product_id,item_id,item_type,quantity_on_hand,quantity_reserved,quantity_available').eq('warehouse_id',w.data.id).in('item_type',['product','resale_product']).order('product_id').order('item_id').range(a,b))]);
  return [...products.map(p=>({...p,kind:'product',stock:stockFact(stock.filter(s=>s.item_type==='product'&&s.product_id===p.id))})),...resale.map(p=>({...p,kind:'resale_product',stock:stockFact(stock.filter(s=>s.item_type==='resale_product'&&s.item_id===p.id))}))];}
-let auditBusy=false;
+let auditBusy=false,ordersBusy=false;
 Deno.serve(async req=>{
  if(req.headers.get('origin')!==origin)return reply(403,{ok:false,code:'invalid_origin'});
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});if(req.method!=='POST')return reply(405,{ok:false,code:'invalid_request'});
  try{
-  const raw=await req.text();if(raw.length>128)return reply(400,{ok:false,code:'invalid_request'});const b=JSON.parse(raw);if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).join(',')!=='action'||!['status','audit','badge_preview','badge_orders_preview'].includes(b.action))return reply(400,{ok:false,code:'invalid_request'});
+  const raw=await req.text();if(raw.length>128)return reply(400,{ok:false,code:'invalid_request'});const b=JSON.parse(raw);if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).join(',')!=='action'||!['status','audit','badge_preview','badge_orders_preview','orders_preview'].includes(b.action))return reply(400,{ok:false,code:'invalid_request'});
   const token=req.headers.get('authorization')||'';if(!/^Bearer [A-Za-z0-9._-]{20,4096}$/.test(token))return reply(401,{ok:false,code:'auth_required'});
   const client=createClient(env('SUPABASE_URL'),env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:token}},auth:{persistSession:false,autoRefreshToken:false}});
   const {data,error}=await client.auth.getUser();if(error||!data.user)return reply(401,{ok:false,code:'auth_required'});
@@ -26,6 +26,12 @@ Deno.serve(async req=>{
   const apiKey=env('YANDEX_MARKET_API_KEY');let configured:boolean;try{createMarketReader(apiKey);configured=true}catch{configured=false;}
   if(b.action==='status')return reply(200,{ok:true,configured,readOnly:true,...SHOP});
   if(!configured)return reply(503,{ok:false,code:'key_not_configured'});
+  if(b.action==='orders_preview'){
+   if(ordersBusy)return reply(409,{ok:false,code:'orders_in_progress'});ordersBusy=true;
+   try{return reply(200,{ok:true,...await readOrders(createMarketReader(apiKey))});}
+   catch(e){return reply(502,{ok:false,code:'orders_unavailable',detail:safeError(e)});}
+   finally{ordersBusy=false;}
+  }
   if(b.action==='badge_preview'||b.action==='badge_orders_preview'){
    const result=await readClient().functions.invoke('yandex-badge-fbs-preview',{body:{action:b.action==='badge_preview'?'preview':'orders_preview'}});
    if(result.error||!result.data||!['preview_only','orders_preview'].includes(result.data.mode))return reply(502,{ok:false,code:'badge_preview_unavailable'});
