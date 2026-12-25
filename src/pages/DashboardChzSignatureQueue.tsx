@@ -1,4 +1,4 @@
-import {EdoUpdQueue} from "./OzonFboUpdPanel";
+import DashboardEdoUpdQueue from "./DashboardEdoUpdQueue";
 import {useEffect,useId,useRef,useState} from "react";
 import {useTaskDisclosure} from "./useTaskDisclosure";
 import {Html5Qrcode,Html5QrcodeSupportedFormats} from "html5-qrcode";
@@ -92,7 +92,7 @@ export default function DashboardChzSignatureQueue(){
   <button type="button" aria-expanded={open} onClick={()=>{toggle();if(!open&&!lock.current)void work(list);}} style={{...btn,display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",textAlign:"left",flexWrap:"wrap",gap:8,background:data&&!failed&&Number(data.awaitingSignature)>0?"#fef3c7":"#fff",borderColor:data&&!failed&&Number(data.awaitingSignature)>0?"#d97706":"#cbd5e1",color:data&&!failed&&Number(data.awaitingSignature)>0?"#92400e":"#0f172a"}}>
    <b>На подпись: {data&&!failed?data.awaitingSignature+" кодов":"—"}</b><span>{open?"⌃":"Открыть документы ›"}</span>
   </button>
-  <EdoUpdQueue/>
+  <DashboardEdoUpdQueue/>
   {open&&<div style={{display:"grid",gap:9,background:"#fff",padding:12,border:"1px solid #e2e8f0",borderRadius:10}}>
    {busy&&<small role="status">Проверяю…</small>}{failed&&<small role="alert" style={{color:"#9a3412"}}>Не подтверждено: {failed}</small>}{notice&&<small role="status">{notice}</small>}
    <button type="button" style={btn} disabled={busy} onClick={()=>void work(list)}>Обновить</button>

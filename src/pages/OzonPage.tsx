@@ -1,4 +1,6 @@
-import OzonFboUpdPanel from "./OzonFboUpdPanel";
+import OzonFboUpdPanel,{useUpdList,describeUpdStatus} from "./OzonFboUpdPanel";
+import "./fboDocuments.css";
+import {FBO_DOCUMENTS_STAGE,getUpdPresentation,countFboDocuments,getOzonObservation,getWizardStep,getFboBoardStage,usesFboWizard} from "./fboDocumentsStage.mjs";
 import OzonFboChzPilot,{invokeChzFbo,printFboLabels,downloadFboLabels,type QrSelection} from "./OzonFboChzPilot";
 import {quantityByArticle,qrAllocations} from "./ozonFboQrBridge.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -621,11 +623,21 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
   const [fboBoardQrId, setFboBoardQrId] = useState("");
   const [fboBoardSearch,setFboBoardSearch]=useState("");
   const [fboBoardFilter,setFboBoardFilter]=useState("active");
+  const fboUpdFeed=useUpdList(activeTab==="fbo");
+  const {result:fboUpdResult,error:fboUpdError,reload:reloadFboUpd}=fboUpdFeed;
+  const fboUpdList=fboUpdError?null:fboUpdResult?.documents??null;
   const [packingPlanId,setPackingPlanId]=useState("");
   const [fboQrLoadKey, setFboQrLoadKey] = useState(0);
   const [fboView, setFboView] = useState<"board" | "picker" | "wizard" | "details">("board");
   const [fboDetailId,setFboDetailId]=useState("");
-  useEffect(()=>{const url=new URL(window.location.href);const id=url.searchParams.get("erp_fbo_upd");if(id&&fboExternalDocs.some(d=>d.id===id)){setActiveTab("fbo");setFboDetailId(id);setFboView("details");url.searchParams.delete("erp_fbo_upd");window.history.replaceState(null,"",url.toString());}},[fboExternalDocs]);
+  const [fboLegacyDetailId,setFboLegacyDetailId]=useState<number|null>(null);
+  const [fboDetailFocus,setFboDetailFocus]=useState(false);
+  useEffect(()=>{const url=new URL(window.location.href);const id=url.searchParams.get("erp_fbo_upd");if(id&&fboExternalDocs.some(d=>d.id===id)){setActiveTab("fbo");setFboDetailId(id);setFboLegacyDetailId(null);setFboDetailFocus(true);setFboView("details");url.searchParams.delete("erp_fbo_upd");window.history.replaceState(null,"",url.toString());}},[fboExternalDocs]);
+  useEffect(()=>{
+    if(fboView!=="details"||!fboDetailFocus||!fboDetailId)return;
+    const frame=window.requestAnimationFrame(()=>{const target=document.getElementById("fbo-documents");if(target){target.scrollIntoView({block:"start"});setFboDetailFocus(false);}});
+    return ()=>window.cancelAnimationFrame(frame);
+  },[fboView,fboDetailFocus,fboDetailId,fboExternalDocs]);
   const [fboStatusSyncing, setFboStatusSyncing] = useState(false);
   const [fboStatusCheckedAt,setFboStatusCheckedAt]=useState<string|null>(null);
   const fboStatusSyncLock=useRef(false);
@@ -1116,15 +1128,17 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
         : { status: row.status || "CREATED" },
     );
     setFboDiagnostics(Array.isArray(row.diagnostics) ? row.diagnostics : []);
-    const inferredStep = row.order_id ? 6 : String(row.status || "") === "SUCCESS" ? 4 : 3;
-    const finalStages=["READY_TO_SUPPLY","ACCEPTED_DROPOFF","IN_TRANSIT","OZON_ACCEPTANCE","REPORTS","COMPLETED"];
-    const cargoRows=Array.isArray(workflow.cargoes)?workflow.cargoes:[],allLabels=cargoRows.length>0&&cargoRows.every((c:any)=>workflow.boxLabels?.[String(c?.value?.cargo_id||c?.cargo_id)]?.status==="SUCCESS");
-    setFboStep(finalStages.includes(String(row.kanban_stage))&&allLabels?9:Math.max(1,Math.min(9,Number(row.workflow_step||inferredStep))));
+    setFboStep(getWizardStep(row)??1);
     setFboError("");
     setFboMessage("");
   }
 
-  function openFboCard(row: SavedFboDraft) {
+  function openFboCard(row: SavedFboDraft,selection?:QrSelection) {
+    const linked=selection||fboExternalDocs.find(d=>String(d.summary.ozonDraftId||"")===String(row.draft_id)||String(d.summary.externalPvz?.orderId||"")===String(row.order_id||"—"));
+    const displayed=getFboBoardStage(row,linked,fboUpdList);
+    if(!usesFboWizard(displayed)){
+      setFboLegacyDetailId(linked?null:row.draft_id);setFboDetailId(linked?.id||"");setFboDetailFocus(displayed===FBO_DOCUMENTS_STAGE);setFboView("details");return;
+    }
     restoreFboCard(row);
     setFboView("wizard");
   }
@@ -1169,8 +1183,11 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
       setFboError("");
       if(selection.summary.ozonDraftId){
         const {data,error}=await supabase.from("ozon_fbo_drafts").select("*").eq("draft_id",Number(selection.summary.ozonDraftId)).single();
-        if(error||!data||data.archived||data.kanban_stage==="CANCELLED")throw Error("Связанная поставка недоступна.");
-        openFboCard(data as SavedFboDraft);setFboQrSelection(selection);return;
+        if(error||!data||data.archived)throw Error("Связанная поставка недоступна.");
+        openFboCard(data as SavedFboDraft,selection);setFboQrSelection(selection);return;
+      }
+      if(selection.summary.externalPvz?.verifiedItems){
+        setFboLegacyDetailId(null);setFboDetailId(selection.id);setFboDetailFocus(getFboBoardStage(undefined,selection,fboUpdList)===FBO_DOCUMENTS_STAGE);setFboView("details");return;
       }
       const quantities=quantityByArticle(selection.summary.packs);
       if(!Object.keys(quantities).every(a=>stocks.some(row=>row.article===a&&row.fboSku)))throw Error("Загрузите остатки Ozon и проверьте артикулы QR-подборки.");
@@ -2441,7 +2458,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
         <section style={{ ...panelStyle, padding: 16 }}>
           <div style={{ fontWeight: 900, fontSize: 17 }}>Продажи и возвраты по артикулам</div>
           <div style={{ color: "#64748b", fontSize: 12, marginTop: 3, marginBottom: 14 }}>Топ-10 по общему количеству продаж и возвратов.</div>
-          <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(topSalesReturns.length, 1)}, minmax(76px,1fr))`, gap: 10, alignItems: "end", minHeight: 220, overflowX: "auto" }}>
+          <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(topSalesReturns.length, 1)}, minmax(76px,1fr))`, gap: 10, alignItems: "end", minHeight: column.id===FBO_DOCUMENTS_STAGE ? 0 : 220, overflowX: "auto" }}>
             {topSalesReturns.map((row) => (
               <div key={row.article} style={{ minWidth: 74, display: "grid", gap: 8, justifyItems: "center" }}>
                 <div style={{ height: 160, width: 54, display: "flex", gap: 6, alignItems: "end" }}>
@@ -2963,33 +2980,12 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
       { id: "IN_TRANSIT", title: "🛣️ В пути", hint: "Едет на склад" },
       { id: "OZON_ACCEPTANCE", title: "🏭 Приёмка Ozon", hint: "Принимают на складе" },
       { id: "REPORTS", title: "📄 Согласование", hint: "Акты и расхождения" },
+      { id: FBO_DOCUMENTS_STAGE, title: "📋 Документы / УПД", hint: "Ozon завершён · документы не закрыты" },
       { id: "COMPLETED", title: "🏁 Завершено", hint: "Поставка закрыта" },
       { id: "CANCELLED", title: "🚫 Отменено", hint: "Отменено в Ozon" },
       { id: "PROBLEM", title: "⚠️ Проблема", hint: "Отказ или просрочка" },
     ] as const;
 
-    const cardsByKanbanStage = (stage: string) =>
-      fboCards.filter((row) => String(row.kanban_stage || "PREPARATION") === stage);
-
-    const externalStage = (row: QrSelection) => {
-      // A confirmed marking document is independent of Ozon's readiness to receive cargo.
-      const linked = row.summary.externalPvz as (NonNullable<QrSelection["summary"]["externalPvz"]> & {
-        cargo?: { ids?: string[]; contentVerified?: boolean; labelUrl?: string };
-      }) | undefined;
-      switch (linked?.apiState) {
-        case "READY_TO_SUPPLY": return "READY_TO_SUPPLY";
-        case "ACCEPTED_AT_SUPPLY_WAREHOUSE": return "ACCEPTED_DROPOFF";
-        case "IN_TRANSIT": return "IN_TRANSIT";
-        case "ACCEPTANCE_AT_STORAGE_WAREHOUSE": return "OZON_ACCEPTANCE";
-        case "REPORTS_CONFIRMATION_AWAITING": return "REPORTS";
-        case "COMPLETED": return "COMPLETED";
-        case "CANCELLED": return "CANCELLED";
-        case "REJECTED_AT_SUPPLY_WAREHOUSE":
-        case "REPORT_REJECTED":
-        case "EXPIRED": return "PROBLEM";
-        default: return linked?.cargo?.contentVerified || linked?.cargo?.labelUrl ? "LABELS" : "BOXES";
-      }
-    };
     const legacyOrderRefs = new Set(fboCards.flatMap(row => [row.order_id, row.supply_id].filter(Boolean).map(String)));
     const seenExternalOrders = new Set<string>();
     const externalCards = fboExternalDocs.filter(row => {
@@ -3005,24 +3001,45 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
     const term=fboBoardSearch.trim().toLowerCase();
     const matches=(values:unknown[])=>!term||values.some(v=>String(v||"").toLowerCase().includes(term));
     const cardDoc=(row:SavedFboDraft)=>fboExternalDocs.find(d=>String(d.summary.ozonDraftId||"")===String(row.draft_id)||String(d.summary.externalPvz?.orderId||"")===String(row.order_id||"—"));
+    const legacyDisplayStage=(row:SavedFboDraft)=>getFboBoardStage(row,cardDoc(row),fboUpdList);
+    const externalDisplayStage=(doc:QrSelection)=>getFboBoardStage(undefined,doc,fboUpdList);
+    const cardsByKanbanStage=(stage:string)=>fboCards.filter(row=>legacyDisplayStage(row)===stage);
+    const documentIds=[...cardsByKanbanStage(FBO_DOCUMENTS_STAGE).map(r=>cardDoc(r)?.id),...externalCards.filter(d=>externalDisplayStage(d)===FBO_DOCUMENTS_STAGE).map(d=>d.id)];
+    const documentsCount=countFboDocuments(documentIds,fboUpdList);
+    const updLabel=(doc:QrSelection)=>{const view=getUpdPresentation(doc.id,fboUpdList);const row=fboUpdList?.find(x=>x.selection_id===doc.id);return view.label??(row?describeUpdStatus(row):"Статус уточняется");};
     const legacyMatches=(row:SavedFboDraft)=>{const d=cardDoc(row);return matches([d?.summary.shipment?.destination,row.workflow_data?.destination,row.supply_id,row.order_id,row.draft_id,row.offer_id,...(d?.summary.packs.map(p=>p.name+" "+p.article)||[])]);};
     const documentMatches=(d:QrSelection)=>matches([d.summary.shipment?.destination,d.summary.plan?.destination,d.summary.externalPvz?.orderNumber,d.summary.ozonDraftId,...d.summary.packs.map(p=>p.name+" "+p.article)]);
     const historyStages=["CANCELLED","COMPLETED"];
     const visibleStages=kanbanColumns.filter(c=>{
      const filterOk=fboBoardFilter==="active"?!historyStages.includes(c.id):fboBoardFilter==="history"?historyStages.includes(c.id):c.id===fboBoardFilter;
-     return filterOk&&(fboBoardFilter!=="active"||cardsByKanbanStage(c.id).some(legacyMatches)||externalCards.some(d=>externalStage(d)===c.id&&documentMatches(d))||(c.id==="PREPARATION"&&pendingPlans.some(documentMatches)));
+     return filterOk&&(fboBoardFilter!=="active"||cardsByKanbanStage(c.id).some(legacyMatches)||externalCards.some(d=>externalDisplayStage(d)===c.id&&documentMatches(d))||(c.id==="PREPARATION"&&pendingPlans.some(documentMatches)));
     });
 
     const labelStatus=(d?:QrSelection)=>!d?"ЧЗ: нет связанного документа":d.status==="confirmed"||d.status==="already_introduced"?"ЧЗ: в обороте":d.status==="submitted"?"ЧЗ: на проверке":"ЧЗ: ожидает оформления";
-    const card=(props:{key:string;destination:string;reference?:string;units:number;boxes:number;doc?:QrSelection;stage:string;labelReady:boolean;onOpen:()=>void;onCancel?:()=>void;cancelBusy?:boolean;isPlan?:boolean;slot?:string;openText?:string;startedAt?:string;handoffAt?:string;handoffConfirmed?:boolean})=>{
+    const card=(props:{key:string;destination:string;reference?:string;units:number;boxes:number;doc?:QrSelection;stage:string;labelReady:boolean;onOpen:()=>void;onCancel?:()=>void;cancelBusy?:boolean;isPlan?:boolean;slot?:string;openText?:string;startedAt?:string;handoffAt?:string;handoffConfirmed?:boolean;updPending?:boolean;legacy?:SavedFboDraft})=>{
       const {doc}=props,shipment=doc?.summary.shipment,started=doc?.created_at||props.startedAt,handoff=shipment?.handoffAt||props.handoffAt,observed=shipment?.handoffObservedAt,elapsed=started?Math.max(0,Math.floor((Date.now()-Date.parse(started))/60000)):null,marked=doc?.status==="confirmed"||doc?.status==="already_introduced";
       const articleTotals=doc?.summary.packs.reduce<Record<string,{name:string;quantity:number}>>((a,p)=>{const r=a[p.article]||{name:p.name,quantity:0};r.quantity+=p.quantity;a[p.article]=r;return a;},{});
+      const ozon=getOzonObservation(props.legacy,doc,props.isPlan===true);
+      const wizardStep=getWizardStep(props.legacy);
+      const erpStage=props.updPending?"Документы / УПД":props.stage;
+      // Keep one supply card with one UPD state, not a second queue item.
+      if(props.updPending&&doc){
+        const view=getUpdPresentation(doc.id,fboUpdList);
+        return <article key={props.key} className="fbo-docs-card" data-tone={view.tone}>
+          <div className="fbo-docs-card-head"><div className="fbo-docs-destination">{props.destination}</div><div className="fbo-docs-units">{number(props.units)} шт.</div></div>
+          <div className="fbo-docs-info">{props.reference&&<span>№{props.reference}</span>}<span>{props.boxes} кор.</span></div>
+          <div className="fbo-docs-source"><div><b>ERP:</b> {erpStage}</div><div><b>Ozon:</b> {ozon.label}</div>{ozon.detail&&<small>{ozon.detail}</small>}</div>
+          <div className="fbo-docs-info"><span className="fbo-docs-chip" data-tone={view.tone}>УПД: {updLabel(doc).replace(/^УПД /,"")}</span></div>
+          <button className="fbo-docs-primary" type="button" onClick={props.onOpen}>{view.action} →</button>
+        </article>;
+      }
       return <article key={props.key} style={{border:"1px solid #e2e8f0",background:"#fff",borderRadius:13,padding:13,minWidth:0,display:"grid",gap:8,boxShadow:"0 4px 14px rgba(15,23,42,.05)"}}>
        <div style={{fontSize:17,fontWeight:900,color:"#0f172a",overflowWrap:"anywhere"}}>{props.destination}</div>
        {props.reference&&<small style={{color:"#64748b"}}>№{props.reference}</small>}
        <div style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}><b style={{fontSize:20}}>{props.isPlan?"План ":""}{number(props.units)} шт.</b><b style={{fontSize:14,color:"#475569"}}>{props.boxes} кор.</b></div>
        <div style={{display:"grid",gap:4,fontSize:12}}>
-        <div style={{fontWeight:800,color:props.stage==="Готово к отгрузке"?"#166534":"#475569"}}>Ozon: {props.stage}</div>
+        <div className="fbo-docs-source"><div><b>ERP:</b> {erpStage}{wizardStep&&usesFboWizard(props.legacy?legacyDisplayStage(props.legacy):"")?" · "+stepNames[wizardStep-1]+" ("+wizardStep+"/9)":""}</div><div><b>Ozon:</b> {ozon.label}</div>{ozon.detail&&<small>{ozon.detail}</small>}</div>
+        {doc&&(props.updPending||(props.stage==="Завершено"&&fboUpdList?.some(row=>row.selection_id===doc.id)))&&<div style={{fontWeight:800,color:props.updPending?"#92400e":"#475569"}}>УПД: {updLabel(doc).replace(/^УПД /,"")}</div>}
         {doc&&<div style={{fontWeight:800,color:marked?"#166534":"#92400e"}}>{labelStatus(doc)}</div>}
         {props.labelReady&&<small style={{color:"#166534"}}>Этикетки готовы</small>}
        </div><details style={{fontSize:12,color:"#475569"}}><summary style={{cursor:"pointer",fontWeight:750}}>Подробнее</summary><div style={{display:"grid",gap:4,paddingTop:6}}>
@@ -3040,34 +3057,42 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
        </div>
       </article>;
     };
-    const finalColumns=["READY_TO_SUPPLY","ACCEPTED_DROPOFF","IN_TRANSIT","OZON_ACCEPTANCE","REPORTS","COMPLETED"];
-    const openDetail=(d:QrSelection)=>{setFboDetailId(d.id);setFboView("details");setFboError("");};
+    const openDetail=(d:QrSelection,documents=false)=>{setFboLegacyDetailId(null);setFboDetailId(d.id);setFboDetailFocus(documents);setFboView("details");setFboError("");};
+    const openLegacyTracking=(r:SavedFboDraft)=>{setFboLegacyDetailId(r.draft_id);setFboDetailId("");setFboDetailFocus(false);setFboView("details");setFboError("");};
     if(fboView==="details"){
+      const legacyOnly=fboLegacyDetailId===null?undefined:fboCards.find(r=>r.draft_id===fboLegacyDetailId);
+      if(legacyOnly){
+        const viewStage=legacyDisplayStage(legacyOnly),ozon=getOzonObservation(legacyOnly,undefined);
+        return <section style={{...panelStyle,padding:16,display:"grid",gap:12}}><button type="button" onClick={()=>setFboView("board")}>← К поставкам</button><h3>Поставка №{legacyOnly.supply_id||legacyOnly.order_id||legacyOnly.draft_id}</h3><div>ERP: {kanbanColumns.find(c=>c.id===viewStage)?.title||"Этап уточняется"}</div><div>Ozon: {ozon.label}</div>{ozon.detail&&<small>{ozon.detail}</small>}<div>{legacyOnly.quantity} шт.</div><small>Связанный документ не найден. Мастер не открыт; проверьте данные поставки.</small><button disabled={fboStatusSyncing} onClick={()=>void syncFboKanbanStatuses()}>Обновить статусы</button></section>;
+      }
       const d=fboExternalDocs.find(r=>r.id===fboDetailId);
       if(!d)return <section style={{...panelStyle,padding:16}}><button onClick={()=>setFboView("board")}>← К поставкам</button><p>Карточка не найдена. Обновите список.</p></section>;
-      const legacy=fboCards.find(r=>String(r.draft_id)===String(d.summary.ozonDraftId)),external=d.summary.externalPvz,shipment=d.summary.shipment;
-      const stage=external?externalStage(d):String(legacy?.kanban_stage||"PREPARATION"),stageTitle=kanbanColumns.find(c=>c.id===stage)?.title||"Статус уточняется";
+      const legacy=fboCards.find(r=>String(r.draft_id)===String(d.summary.ozonDraftId)||Boolean(r.order_id&&String(r.order_id)===d.summary.externalPvz?.orderId)),external=d.summary.externalPvz,shipment=d.summary.shipment;
+      const boardStage=getFboBoardStage(legacy,d,fboUpdList),stageTitle=kanbanColumns.find(c=>c.id===boardStage)?.title||"Этап уточняется",ozon=getOzonObservation(legacy,d);
       const destination=shipment?.destination||legacy?.workflow_data?.destination||d.summary.plan?.destination||"Направление не указано";
       const ref=external?.orderNumber||legacy?.workflow_data?.orderNumber||legacy?.supply_id||legacy?.order_id||"—";
       const confirmed=d.status==="confirmed"||d.status==="already_introduced";
       const ready=external?.cargo?.labelStatus==="SUCCESS"||Boolean(legacy?.workflow_data?.cargoes?.length&&legacy.workflow_data.cargoes.every((c:any)=>legacy.workflow_data?.boxLabels?.[String(c?.value?.cargo_id||c?.cargo_id)]?.status==="SUCCESS"));
       const act=(fn:()=>Promise<unknown>)=>void fn().catch(e=>setFboError(String(e)));
+      const documentsPanel=<div id="fbo-documents" className="fbo-docs-detail" style={{...panelStyle,padding:16,display:"grid",gap:12}}><b style={{fontSize:18}}>Документы</b>
+          <div><b>Этикетки Ozon</b> · {ready?"Готовы":"Ожидают формирования"}</div>
+          {ready&&<div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button onClick={()=>act(()=>printFboLabels(d))} style={{border:0,background:"#005bff",color:"#fff",borderRadius:9,padding:"12px 16px",fontWeight:800}}>Печать А4</button><button onClick={()=>act(()=>downloadFboLabels(d))} style={{...inputStyle,fontWeight:750}}>Скачать А4</button></div>}
+          <div><b>Честный знак</b> · {confirmed?"В обороте":"Ожидает подтверждения"}{d.external_id&&<div style={{fontSize:12,overflowWrap:"anywhere",color:"#64748b"}}>Документ {d.external_id}</div>}</div>
+          {!confirmed&&usesFboWizard(boardStage)&&<button style={inputStyle} onClick={()=>{if(legacy)openFboCard(legacy);else{setFboBoardQrId(d.id);setFboView("board")}}}>Оформить маркировку</button>}
+          <OzonFboUpdPanel key={d.id} selectionId={d.id} completed={ozon.state==="COMPLETED"&&!ozon.conflict&&confirmed} feed={fboUpdFeed}/>
+        </div>;
       return <section style={{maxWidth:900,margin:"0 auto",display:"grid",gap:12}}>
         <button type="button" onClick={()=>setFboView("board")} style={{justifySelf:"start",background:"none",border:0,color:"#005bff",fontWeight:850,padding:8}}>← К поставкам</button>
         {fboError&&<div role="alert" style={{padding:12,background:"#fef2f2",color:"#b91c1c"}}>{fboError}</div>}
         <div style={{...panelStyle,padding:16,display:"grid",gap:10}}><div style={{fontSize:23,fontWeight:900}}>{destination}</div><div>Заявка №{ref}</div><div style={{display:"flex",gap:12,flexWrap:"wrap"}}><b style={{fontSize:22}}>{d.summary.total} шт.</b><b style={{fontSize:22}}>{d.boxes.length} кор.</b></div>
-        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><span style={{padding:8,background:"#eff6ff",borderRadius:8,fontWeight:750}}>Ozon: {stageTitle}</span><span style={{padding:8,background:confirmed?"#dcfce7":"#fff7ed",borderRadius:8,fontWeight:750}}>{labelStatus(d)}</span></div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><span style={{padding:8,background:"#eff6ff",borderRadius:8,fontWeight:750}}>ERP: {stageTitle}</span><span style={{padding:8,background:"#f1f5f9",borderRadius:8,fontWeight:750}}>Ozon: {ozon.label}</span><span style={{padding:8,background:confirmed?"#dcfce7":"#fff7ed",borderRadius:8,fontWeight:750}}>{labelStatus(d)}</span></div>
+        {ozon.detail&&<small>{ozon.detail}</small>}
         <div>Точка сдачи: {shipment?.dropoffAddress||legacy?.drop_off_warehouse_name||"—"}</div>{shipment?.slotFrom&&<div>Слот: {shipment.slotFrom.slice(8,10)}.{shipment.slotFrom.slice(5,7)} · {shipment.slotFrom.slice(11,16)}–{shipment.slotTo?.slice(11,16)} МСК</div>}
         {shipment?.deliveryEstimate!==undefined&&<div>Доставка {shipment.deliveryEstimate} ₽ · приёмка {shipment.acceptanceEstimate??"—"} ₽ (оценка)</div>}
         <button style={{...inputStyle,justifySelf:"start"}} disabled={fboStatusSyncing} onClick={()=>void syncFboKanbanStatuses()}>Обновить статусы</button></div>
+        {ozon.state==="COMPLETED"&&documentsPanel}
         <div style={{...panelStyle,padding:16,display:"grid",gap:8}}><b style={{fontSize:18}}>Состав коробок</b>{d.boxes.map((ids,i)=>{const packs=d.summary.packs.filter(p=>ids.includes(p.id)),items=Object.values(packs.reduce<Record<string,{name:string;quantity:number}>>((m,p)=>{const r=m[p.article]||{name:p.name,quantity:0};r.quantity+=p.quantity;m[p.article]=r;return m;},{}));return <div key={i} style={{borderTop:"1px solid #e2e8f0",paddingTop:10}}><b>Коробка {i+1}</b>{items.map(item=><div key={item.name}>{item.name} × {item.quantity} шт.</div>)}</div>})}</div>
-        <div style={{...panelStyle,padding:16,display:"grid",gap:12}}><b style={{fontSize:18}}>Документы</b>
-          <div><b>Этикетки Ozon</b> · {ready?"Готовы":"Ожидают формирования"}</div>
-          {ready&&<div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button onClick={()=>act(()=>printFboLabels(d))} style={{border:0,background:"#005bff",color:"#fff",borderRadius:9,padding:"12px 16px",fontWeight:800}}>Печать А4</button><button onClick={()=>act(()=>downloadFboLabels(d))} style={{...inputStyle,fontWeight:750}}>Скачать А4</button></div>}
-          <div><b>Честный знак</b> · {confirmed?"В обороте":"Ожидает подтверждения"}{d.external_id&&<div style={{fontSize:12,overflowWrap:"anywhere",color:"#64748b"}}>Документ {d.external_id}</div>}</div>
-          {!confirmed&&<button style={inputStyle} onClick={()=>{if(legacy)openFboCard(legacy);else{setFboBoardQrId(d.id);setFboView("board")}}}>Оформить маркировку</button>}
-          <OzonFboUpdPanel selectionId={d.id} completed={stage==="COMPLETED"&&confirmed}/>
-        </div>
+        {ozon.state!=="COMPLETED"&&documentsPanel}
         <div style={{...panelStyle,padding:16,display:"grid",gap:8}}><b>Хронология</b><div>Создано: {new Date(d.created_at).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})}</div><div>Отгрузка: {shipment?.handoffAt?new Date(shipment.handoffAt).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"}):shipment?.handoffObservedAt?"Приём подтверждён "+new Date(shipment.handoffObservedAt).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"}):"Ещё не подтверждена"}</div></div>
       </section>;
     }
@@ -3080,7 +3105,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
                 <div style={{ fontWeight: 900, fontSize: 22 }}>🚚 Канбан поставок FBO</div>
                 <small style={{ display: "block", color: "#64748b", marginTop: 8 }}>Комплектация коробок на телефоне доступна здесь.</small>
                 <div style={{ color: "#64748b", marginTop: 5 }}>
-                  Подготовительные этапы ведёт ERP, после отгрузки статус приходит из Ozon.
+                  До передачи — сохранённый шаг мастера ERP. После передачи — отслеживание Ozon и документы. Статусы показаны отдельно.
                   <div style={{fontSize:12,marginTop:4,color:"#64748b"}}>{fboStatusSyncing?"Проверяем Ozon…":fboStatusCheckedAt?"Статусы проверены "+new Date(fboStatusCheckedAt).toLocaleTimeString("ru-RU",{timeZone:"Europe/Moscow",hour:"2-digit",minute:"2-digit"})+" МСК · каждые 5 минут при открытом разделе":"Ожидаем автоматическую проверку Ozon"}</div>
                 </div>
               </div>
@@ -3104,6 +3129,12 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
           {fboError && <div style={{ background: "#fef2f2", color: "#b91c1c", borderRadius: 12, padding: 13 }}>{fboError}</div>}
 
           <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center",background:"#fff",padding:12,borderRadius:12,border:"1px solid #e2e8f0"}}><input aria-label="Поиск поставок" placeholder="Город, артикул или номер заявки" value={fboBoardSearch} onChange={e=>setFboBoardSearch(e.target.value)} style={{...inputStyle,flex:"1 1 180px",minWidth:0}}/><select aria-label="Этап поставок" value={fboBoardFilter} onChange={e=>setFboBoardFilter(e.target.value)} style={inputStyle}><option value="active">Все активные</option><option value="history">Архив · завершённые и отменённые</option>{kanbanColumns.filter(c=>!historyStages.includes(c.id)).map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</select></div>
+          <div className="fbo-docs-quick">
+            <button type="button" aria-pressed={fboBoardFilter===FBO_DOCUMENTS_STAGE} onClick={()=>setFboBoardFilter(fboBoardFilter===FBO_DOCUMENTS_STAGE?"active":FBO_DOCUMENTS_STAGE)}>Документы / УПД · {documentsCount.total}</button>
+            {documentsCount.ready!==null&&documentsCount.ready>0&&<span className="fbo-docs-chip" data-tone="signature">На подпись: {documentsCount.ready}</span>}
+            <button type="button" onClick={()=>void reloadFboUpd()}>Обновить УПД</button>
+            {!fboUpdList&&<small role="status">УПД: {fboUpdError?"статус не подтверждён":"проверяем статус"}</small>}
+          </div>
           <details open={Boolean(fboBoardQrId)} id="fbo-qr-panel" style={{ display: "grid", gap: 8 }}><summary style={{cursor:"pointer",fontWeight:750,padding:10}}>Документы и заявки с телефона</summary>
             {fboBoardQrId && <button type="button" onClick={() => setFboBoardQrId("")}
               style={{ justifySelf: "start", border: 0, background: "#eff6ff", color: "#005bff", borderRadius: 9, padding: "7px 9px", fontWeight: 900 }}>
@@ -3114,17 +3145,11 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
           </details>
 
 
-          <div style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(250px,1fr))",
-            gap: 12,
-            alignItems: "start",
-            width: "100%",
-          }}>
+          <div className="fbo-board-grid">
               {!visibleStages.length&&<div style={{padding:20,color:"#64748b"}}>Нет подходящих поставок.</div>}
               {visibleStages.map((column) => {
                 const cards = cardsByKanbanStage(column.id).filter(legacyMatches);
-                const imported = externalCards.filter(row => externalStage(row) === column.id&&documentMatches(row));
+                const imported = externalCards.filter(row => externalDisplayStage(row) === column.id&&documentMatches(row));
                 const plans=column.id==="PREPARATION"?pendingPlans.filter(documentMatches):[];
                 return (
                   <div key={column.id} style={{
@@ -3134,7 +3159,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
                     border: column.id === "PROBLEM" ? "1px solid #fed7aa" : "1px solid #e2e8f0",
                     borderRadius: 16,
                     padding: 10,
-                    minHeight: 220,
+                    minHeight: column.id===FBO_DOCUMENTS_STAGE ? 0 : 220,
                   }}>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "start", padding: "4px 4px 10px" }}>
                       <div>
@@ -3151,9 +3176,9 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
                         const doc=cardDoc(row);
                         const labels=row.workflow_data?.boxLabels||{}, cargoes=row.workflow_data?.cargoes||[];
                         const labelReady=Boolean(doc&&cargoes.length&&cargoes.every((c:any)=>labels[String(c?.value?.cargo_id||c?.cargo_id)]?.status==="SUCCESS"));
-                        return card({key:String(row.draft_id),destination:doc?.summary.shipment?.destination||row.workflow_data?.destination||fboClusters.find(c=>c.id===row.macrolocal_cluster_id)?.name||"Кластер "+row.macrolocal_cluster_id,reference:String(row.workflow_data?.orderNumber||row.supply_id||row.order_id||row.draft_id),units:doc?.summary.total??Number(row.quantity||0),boxes:doc?.boxes.length??row.workflow_data?.boxes?.length??0,doc,stage:column.title.replace(/^\S+\s*/,""),startedAt:row.created_at,handoffAt:row.workflow_data?.handoffAt,handoffConfirmed:["ACCEPTED_DROPOFF","IN_TRANSIT","OZON_ACCEPTANCE","REPORTS","COMPLETED"].includes(column.id),labelReady,onOpen:()=>{if(doc&&finalColumns.includes(column.id))openDetail(doc);else openFboCard(row)},slot:row.drop_off_warehouse_name||undefined,onCancel:row.order_id&&column.id!=="CANCELLED"&&column.id!=="COMPLETED"?()=>void cancelFboSupplyOrder(row):undefined,cancelBusy:fboCancellingDraftId===Number(row.draft_id)});
+                        return card({key:String(row.draft_id),legacy:row,destination:doc?.summary.shipment?.destination||row.workflow_data?.destination||fboClusters.find(c=>c.id===row.macrolocal_cluster_id)?.name||"Кластер "+row.macrolocal_cluster_id,reference:String(row.workflow_data?.orderNumber||row.supply_id||row.order_id||row.draft_id),units:doc?.summary.total??Number(row.quantity||0),boxes:doc?.boxes.length??row.workflow_data?.boxes?.length??0,doc,stage:column.id===FBO_DOCUMENTS_STAGE?"Завершено":column.title.replace(/^\S+\s*/,""),updPending:column.id===FBO_DOCUMENTS_STAGE,openText:column.id===FBO_DOCUMENTS_STAGE?"Документы / УПД →":usesFboWizard(column.id)?"Продолжить →":"Отслеживание →",startedAt:row.created_at,handoffAt:row.workflow_data?.handoffAt,handoffConfirmed:["ACCEPTED_DROPOFF","IN_TRANSIT","OZON_ACCEPTANCE","REPORTS","COMPLETED",FBO_DOCUMENTS_STAGE].includes(column.id),labelReady,onOpen:()=>{if(!usesFboWizard(column.id)){if(doc)openDetail(doc,column.id===FBO_DOCUMENTS_STAGE);else openLegacyTracking(row)}else openFboCard(row)},slot:row.drop_off_warehouse_name||undefined,onCancel:row.order_id&&column.id!=="CANCELLED"&&column.id!=="COMPLETED"&&column.id!==FBO_DOCUMENTS_STAGE&&usesFboWizard(column.id)?()=>void cancelFboSupplyOrder(row):undefined,cancelBusy:fboCancellingDraftId===Number(row.draft_id)});
                       })}
-                      {imported.map(doc=>card({key:doc.id,destination:doc.summary.shipment?.destination||doc.summary.plan?.destination||"Направление не указано",reference:doc.summary.externalPvz!.orderNumber,units:doc.summary.total,boxes:doc.boxes.length,doc,stage:column.title.replace(/^\S+\s*/,""),handoffConfirmed:["ACCEPTED_DROPOFF","IN_TRANSIT","OZON_ACCEPTANCE","REPORTS","COMPLETED"].includes(column.id),labelReady:doc.summary.externalPvz?.cargo?.labelStatus==="SUCCESS",onOpen:()=>{if(finalColumns.includes(column.id))openDetail(doc);else{setFboBoardQrId(doc.id);document.getElementById("fbo-qr-panel")?.scrollIntoView({block:"start"})}}}))}
+                      {imported.map(doc=>card({key:doc.id,destination:doc.summary.shipment?.destination||doc.summary.plan?.destination||"Направление не указано",reference:doc.summary.externalPvz!.orderNumber,units:doc.summary.total,boxes:doc.boxes.length,doc,stage:column.id===FBO_DOCUMENTS_STAGE?"Завершено":column.title.replace(/^\S+\s*/,""),updPending:column.id===FBO_DOCUMENTS_STAGE,openText:column.id===FBO_DOCUMENTS_STAGE?"Документы / УПД →":usesFboWizard(column.id)?"Продолжить →":"Отслеживание →",handoffConfirmed:["ACCEPTED_DROPOFF","IN_TRANSIT","OZON_ACCEPTANCE","REPORTS","COMPLETED",FBO_DOCUMENTS_STAGE].includes(column.id),labelReady:doc.summary.externalPvz?.cargo?.labelStatus==="SUCCESS",onOpen:()=>{if(!usesFboWizard(column.id))openDetail(doc,column.id===FBO_DOCUMENTS_STAGE);else{setFboBoardQrId(doc.id);document.getElementById("fbo-qr-panel")?.scrollIntoView({block:"start"})}}}))}
                       {plans.map(doc=>card({key:doc.id,destination:doc.summary.plan!.destination,units:doc.summary.total||doc.summary.plan!.boxes.reduce((n,b)=>n+(b.quantity||0),0),boxes:doc.boxes.length||doc.summary.plan!.boxes.length,doc,stage:doc.boxes.length?"Собрано, не отправлено":"План, не отправлен",labelReady:false,onOpen:()=>{if(doc.boxes.length){setFboBoardQrId(doc.id);document.getElementById("fbo-qr-panel")?.scrollIntoView({block:"start"})}else{setPackingPlanId(doc.id);setActiveTab("packing-test")}},openText:doc.boxes.length?"Оформить поставку":"Комплектовать",isPlan:!doc.boxes.length}))}
                       {!cards.length && !imported.length && !plans.length && (
                         <div style={{ border: "1px dashed #cbd5e1", borderRadius: 12, padding: "22px 12px", textAlign: "center", color: "#94a3b8", fontSize: 12 }}>

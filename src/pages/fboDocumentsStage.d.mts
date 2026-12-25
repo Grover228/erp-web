@@ -1,0 +1,16 @@
+import type {QrSelection} from "./OzonFboChzPilot";
+export const FBO_DOCUMENTS_STAGE: "DOCUMENTS";
+export type UpdStatus = {selection_id:string;status:string;edo_id?:string|null;upstream_status?:number|string|null;last_error?:string|null};
+export function isVerifiedFinalUpd(row:UpdStatus|null|undefined):boolean;
+export function isVerifiedReadyToSign(row:UpdStatus|null|undefined):boolean;
+export function needsFboDocuments(stage:string,selection:QrSelection|undefined,list:readonly UpdStatus[]|null|undefined):boolean;
+export function fboDisplayStage(stage:string,selection:QrSelection|undefined,list:readonly UpdStatus[]|null|undefined):string;
+export type UpdPresentation={tone:"unknown"|"pending"|"done"|"signature"|"review"|"waiting";action:string;label?:string;ready:boolean};
+export function getUpdPresentation(selectionId:string,list:readonly UpdStatus[]|null|undefined):UpdPresentation;
+export function countFboDocuments(selectionIds:(string|undefined)[],list:readonly UpdStatus[]|null|undefined):{total:number;ready:number|null};
+export type FboLegacyView={ozon_state?:string|null;order_id?:number|null;workflow_step?:number|null;workflow_data?:Record<string,unknown>|null};
+export function getOzonObservation(legacy:FboLegacyView|null|undefined,selection:QrSelection|null|undefined,isPlan?:boolean):{state:string|null;label:string;detail:string|null;conflict:boolean};
+export function getWizardStep(legacy:FboLegacyView|null|undefined):number|null;
+export function getFboBoardStage(legacy:FboLegacyView|null|undefined,selection:QrSelection|null|undefined,list:readonly UpdStatus[]|null|undefined):string;
+export function usesFboWizard(stage:string):boolean;
+export function getVerifiedSignatureDocuments<T extends UpdStatus & {id:string}>(documents:readonly T[]|null|undefined):T[];
