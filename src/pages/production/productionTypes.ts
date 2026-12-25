@@ -17,6 +17,13 @@ export type ProductionOrder = {
   product?: {
     name: string;
     article: string | null;
+    category?:string|null;
+    gtin?:string|null;
+    label_name?:string|null;
+    brand?:string|null;
+    size_name?:string|null;
+    composition?:string|null;
+    barcode?:string|null;
   } | null;
 };
 

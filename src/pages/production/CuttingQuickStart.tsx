@@ -4,13 +4,18 @@ import type { CSSProperties } from "react";
 import QRCode from "qrcode";
 import { supabase } from "../../supabase";
 import type { FabricSource } from "./createProductionOrder";
+import { isPackageLabelCandidate, type PackageLabelData, type PackageLabelProduct } from "./packageLabelPrint.mjs";
+import { showPackageLabelGroup } from "./chzLabelPrint";
+import { preparePackageLabelData, reservePackageLabelPopup } from "./packageLabelPrintData";
 
 type QuickOrder = {
   id: string;
   order_number: string | null;
   quantity: number;
   status: string;
-  product: { name: string; article: string | null } | null;
+  product_id: string;
+  tech_card_id: string | null;
+  product: ({ name: string; article: string | null } & PackageLabelProduct) | null;
 };
 
 type QuickOperation = {
@@ -175,6 +180,8 @@ export default function CuttingQuickStart({
   const [printJob, setPrintJob] = useState<PrintJob | null>(null);
   const [printStatusError, setPrintStatusError] = useState("");
   const printSubmittingRef = useRef(false);
+  const finishSubmittingRef = useRef(false);
+  const [packageLabelPreview,setPackageLabelPreview]=useState<{data:PackageLabelData;opened:boolean}|null>(null);
   const createdBatchId = createdBatch?.id ?? null;
 
   const loadJobs = useCallback(async () => {
@@ -184,7 +191,7 @@ export default function CuttingQuickStart({
       setError("");
       const { data: rawOrders, error: ordersError } = await supabase
         .from("production_orders")
-        .select("id,order_number,quantity,status,product:products(name,article)")
+        .select("id,order_number,quantity,status,product_id,tech_card_id,product:products(name,article,category,gtin,label_name,brand,size_name,composition,barcode)")
         .in("status", ["draft", "ordered", "in_progress"])
         .order("created_at", { ascending: false });
       if (ordersError) throw ordersError;
@@ -333,6 +340,12 @@ export default function CuttingQuickStart({
       setError("Сначала заверши текущую операцию или пачку. Одновременно можно работать только над одним заданием.");
       return;
     }
+    finishSubmittingRef.current=true;
+    // Reserve a browser print window in the user's actual click gesture.
+    // Marked products do not open extra windows; no Windows printer changes.
+    const packagePopup=reservePackageLabelPopup(job.order.product);
+    let packageOpened=false;
+    setPackageLabelPreview(null);
     try {
       setBusy(true);
       setError("");
@@ -401,7 +414,7 @@ export default function CuttingQuickStart({
 
   // Enqueue the same physical printer jobs used by the existing manual controls.
   // This runs only after the batch and its CHZ allocation have been saved.
-  async function queueCompletedCuttingPrint(batch: CreatedBatch): Promise<string> {
+  async function queueCompletedCuttingPrint(batch: CreatedBatch, ordinaryPackage=false): Promise<string> {
     const results: string[] = [];
     try {
       const existingQr = await findBatchPrintJob(batch.id);
@@ -433,6 +446,7 @@ export default function CuttingQuickStart({
       results.push("QR: " + (cause instanceof Error ? cause.message : "ошибка очереди"));
     }
 
+    if(ordinaryPackage)return results.join(". ");
     try {
       const { data: existing, error: existingError } = await supabase.from("print_jobs")
         .select("id,status")
@@ -486,7 +500,7 @@ export default function CuttingQuickStart({
   }
 
   async function finishCutting(job: Job) {
-    if (!userId || busy) return;
+    if (!userId || busy || finishSubmittingRef.current) return;
     const qty = Number(finishQuantity);
     if (!Number.isInteger(qty) || qty <= 0 || qty > job.available) {
       setError("Укажи целое количество от 1 до " + job.available + " шт.");
@@ -591,11 +605,15 @@ export default function CuttingQuickStart({
       if (!batch?.id) throw new Error("Пачка создана без идентификатора.");
 
       let chzWarning = "";
+      let allocationConfirmed=false;
+      let allocatedCount=-1;
       try {
-        const { error: chzError } = await supabase.rpc("allocate_chz_codes_to_batch", {
+        const { data: allocatedCodes, error: chzError } = await supabase.rpc("allocate_chz_codes_to_batch", {
           p_batch_id: batch.id, p_quantity: qty,
         });
         if (chzError) throw chzError;
+        allocationConfirmed=Array.isArray(allocatedCodes);
+        allocatedCount=allocationConfirmed?allocatedCodes.length:-1;
       } catch (cause) {
         chzWarning = " Коды ЧЗ не выделены: " +
           (cause instanceof Error ? cause.message : "ошибка распределения") + ".";
@@ -607,16 +625,40 @@ export default function CuttingQuickStart({
       setExpandedId(null);
       // Printing must not turn a successfully saved cutting operation into a retryable failure.
       const completedBatch: CreatedBatch = { id: batch.id, productionOrderId: job.order.id, number: batchNumber, quantity: qty, payload, qrDataUrl };
-      const printResult = await queueCompletedCuttingPrint(completedBatch);
+      const ordinaryPackage=isPackageLabelCandidate(job.order.product)&&allocationConfirmed&&allocatedCount===0;
+      const printResult = await queueCompletedCuttingPrint(completedBatch,ordinaryPackage);
+      let packageNote="";
+      if(ordinaryPackage){
+        try{
+          const data=await preparePackageLabelData(job.order,batchNumber,qty,allocatedCount,allocationConfirmed);
+          if(data){
+            try{packageOpened=showPackageLabelGroup(packagePopup,data,true)}catch{packageOpened=false;}
+            setPackageLabelPreview({data,opened:packageOpened});
+            packageNote=packageOpened?` Товарные этикетки: открыта печать ${qty} шт.`:` Товарные этикетки готовы: ${qty} шт. Нажмите «Печать товарных этикеток».`;
+          }
+        }catch(cause){
+          packageNote=" Товарные этикетки не готовы: "+(cause instanceof Error?cause.message:"проверьте данные товара и техкарту")+".";
+        }
+      }
       setNotice("Раскрой сохранён: " + qty + " шт. Пачка " + batchNumber +
-        " создана. Заработано: " + money(earned) + " ₽." + chzWarning + " Печать: " + printResult);
+        " создана. Заработано: " + money(earned) + " ₽." + chzWarning + " Печать: " + printResult+packageNote);
     } catch (cause) {
       setError((cause instanceof Error ? cause.message : "Ошибка завершения раскроя") +
         " Если сохранение прервалось, проверь данные перед повтором.");
     } finally {
+      if(!packageOpened && packagePopup && !packagePopup.closed)packagePopup.close();
       await Promise.allSettled([loadJobs(), onRefreshShift()]);
+      finishSubmittingRef.current=false;
       setBusy(false);
     }
+  }
+
+  function printPackagePreview(){
+    if(!packageLabelPreview)return;
+    if(packageLabelPreview.opened&&!window.confirm("Повторить печать? Проверьте уже напечатанные этикетки."))return;
+    const popup=window.open("","_blank","width=900,height=700");
+    if(!showPackageLabelGroup(popup,packageLabelPreview.data,true)){setError("Разрешите открыть окно печати.");return;}
+    setPackageLabelPreview({...packageLabelPreview,opened:true});
   }
 
   async function printBatchQr(forceReprint = false) {
@@ -715,6 +757,7 @@ export default function CuttingQuickStart({
               printJob.status === "printed" ? "Локальный сервер подтвердил отправку этикетки на принтер." :
                 "Ошибка печати: " + (printJob.error || "причина не указана")}
         </div>}
+        {packageLabelPreview && <button type="button" disabled={busy} style={{...secondary,display:"block",width:"100%",marginTop:10}} onClick={printPackagePreview}>{packageLabelPreview.opened?"Повторить товарные этикетки":"Печать товарных этикеток"} · {packageLabelPreview.data.quantity} шт.</button>}
         {printStatusError && <div role="alert" style={{ ...muted, marginTop: 8, color: "#991b1b" }}>
           Не удалось проверить статус печати: {printStatusError}
         </div>}

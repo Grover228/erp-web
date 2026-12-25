@@ -1,4 +1,13 @@
-// Единый макет этикетки ЧЗ 58×40: заказ и производственная пачка.
+// Единая браузерная печать товарных этикеток 58×40: с ЧЗ и без ЧЗ.
+import { buildPackageLabelHtml, type PackageLabelData } from "./packageLabelPrint.mjs";
+
+function writeLabelDocument(popup:Window,markup:string){popup.document.write(markup);popup.document.close()}
+
+// Ordinary product labels use the same browser print window; no code or QR is fabricated.
+export function showPackageLabelGroup(popup:Window|null,data:PackageLabelData,autoPrint=true):boolean{
+  if(!popup || popup.closed)return false;
+  popup.document.open();writeLabelDocument(popup,buildPackageLabelHtml(data,autoPrint));return true;
+}
 export type LabelProductData = { brand: string; productName: string; color: string; size: string; composition: string; barcode: string };
 function renderBarcodeDataUrl(value: string) {
     const bwipjs = window.bwipjs;
@@ -125,7 +134,7 @@ export function showChzLabelGroups(popup: Window, groups: ChzLabelGroup[], autoP
           .replace(/>/g, "&gt;")
           .replace(/"/g, "&quot;");
 
-      popup.document.write(`<!doctype html>
+      writeLabelDocument(popup,`<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -226,7 +235,6 @@ ${autoPrint ? `<script>
 </script>` : ""}
 </body>
 </html>`);
-      popup.document.close();
       return labels.length;
 }
 
