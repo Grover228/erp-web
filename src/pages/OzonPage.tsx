@@ -10,6 +10,8 @@ import OzonOrderSync from "./OzonOrderSync";
 import OzonStockAccountingPreview from "./OzonStockAccountingPreview";
 import OzonStockJournal from "./OzonStockJournal";
 import OzonReturnAcceptance from "./OzonReturnAcceptance";
+import {FbsPickupList} from "./DashboardFbsPickupReturns";
+import type {FbsPickupFeed} from "./useFbsPickupReturns";
 import OzonCutoverPreview from "./OzonCutoverPreview";
 import OzonFbsPublicationPreview from "./OzonFbsPublicationPreview";
 import OzonAudit from "./OzonAudit";
@@ -533,10 +535,11 @@ function DonutExpenseChart({ rows }: { rows: FeeBreakdown[] }) {
   );
 }
 
-export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: number }) {
+export default function OzonPage({ openFbsRequest = 0,openReturnsRequest=0,fbsPickupFeed }: { openFbsRequest?: number;openReturnsRequest?:number;fbsPickupFeed?:FbsPickupFeed }) {
   const today = new Date();
   const [activeTab, setActiveTab] = useState<Tab>(initialOzonTab);
   useEffect(() => { if (openFbsRequest > 0) setActiveTab("fbs"); }, [openFbsRequest]);
+  useEffect(() => { if(openReturnsRequest>0)setActiveTab("return-acceptance"); },[openReturnsRequest]);
   const [bankStatement,setBankStatement]=useState<StatementPreview|null>(null);
   useEffect(()=>{const url=new URL(window.location.href);if(url.searchParams.has("ozon_tab")){url.searchParams.delete("ozon_tab");window.history.replaceState(null,"",url.toString());}},[]);
   const [from, setFrom] = useState(dateInput(new Date(today.getFullYear(), today.getMonth(), 1)));
@@ -3997,7 +4000,7 @@ export default function OzonPage({ openFbsRequest = 0 }: { openFbsRequest?: numb
       {activeTab === "stock-history" && <OzonStockHistory />}
       {activeTab === "legacy-report" && <PeriodControls legacy />}
       {activeTab === "settlements" && <Settlements />}
-      {activeTab === "return-acceptance" && <OzonReturnAcceptance />}
+      {activeTab === "return-acceptance" && <>{fbsPickupFeed&&<FbsPickupList feed={fbsPickupFeed}/>}<OzonReturnAcceptance /></>}
       {activeTab === "cutover-preview" && <OzonCutoverPreview />}
       {activeTab === "stock-journal" && <OzonStockJournal />}
       {activeTab === "stock-accounting-preview" && <OzonStockAccountingPreview />}

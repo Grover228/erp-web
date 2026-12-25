@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import DashboardFbsTasks from "./DashboardFbsTasks";
+import DashboardFbsPickupReturns from "./DashboardFbsPickupReturns";
+import type {FbsPickupFeed} from "./useFbsPickupReturns";
 import DashboardChzSignatureQueue from "./DashboardChzSignatureQueue";
 import type {SignaturePriorityFeed} from "./useSignaturePriority";
 import DashboardReorder from "./DashboardReorder";
@@ -26,6 +28,8 @@ type Employee = {
 type DashboardPageProps = {
   view?: "production" | "payroll";
   onOpenFbs?: () => void;
+  onOpenReturns?:()=>void;
+  fbsPickupFeed?:FbsPickupFeed;
   onOpenShift?: (target?:ActiveOperationTarget)=>void;
   dashboardUserId?:string|null;
   showSignatureQueue?:boolean;
@@ -346,6 +350,7 @@ function getHoursFromNow(value: string | null) {
 export default function DashboardPage({
   view = "production",
   onOpenFbs,
+  onOpenReturns,fbsPickupFeed,
   onOpenShift,
   dashboardUserId,
   showSignatureQueue=false,
@@ -1047,6 +1052,7 @@ export default function DashboardPage({
         <DashboardReorder userId={dashboardUserId??null} blocks={[
           ...(showSignatureQueue&&signaturePriority?[{id:"signature",label:"На подпись",content:<DashboardChzSignatureQueue priority={signaturePriority} openRequest={signatureOpenRequest}/>}]:[]),
           ...(onOpenFbs?[{id:"fbs",label:"Ozon ФБС",content:<DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}]:[]),
+          ...(onOpenReturns&&fbsPickupFeed?[{id:"fbs-returns",label:"Возвраты ФБС",content:<DashboardFbsPickupReturns feed={fbsPickupFeed} onOpen={onOpenReturns}/>}]:[]),
           ...(showWebsiteOrders?[{id:"website-orders",label:"Заказы с сайта",content:<WebsiteOrdersReadOnly compact />}]:[]),
           ...(onOpenShift?[{id:"active",label:"Моя операция",content:<DashboardActiveOperation openShift={onOpenShift} openScanner={onOpenDashboardScanner??(()=>onOpenShift())} startCutting={onStartDashboardCutting??(()=>onOpenShift())} />}]:[]),
           ...(showBatchLabels?[{id:"labels",label:"Пачки",content:<DashboardBatchLabels />}]:[]),

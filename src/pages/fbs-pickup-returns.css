@@ -1,0 +1,8 @@
+.fbs-pickup-dashboard,.fbs-pickup-list{display:grid;gap:7px;min-width:0}
+.fbs-pickup-header{display:flex;gap:7px;justify-content:space-between;align-items:center;min-height:42px;padding:9px 11px;border:1px solid var(--erp-border,#cbd5e1);border-radius:9px;background:var(--erp-surface,#fff);color:var(--erp-text,#0f172a);text-align:left;cursor:pointer}
+.fbs-pickup-header[data-ready="true"]{border-color:#d97706;background:#fff7ed;color:#92400e}
+html[data-erp-theme="dark"] .fbs-pickup-header[data-ready="true"]{background:#4a2c14;color:#ffedd5;border-color:#f59e0b}
+.fbs-pickup-title{display:flex;gap:6px;flex-wrap:wrap;justify-content:space-between;align-items:center;font-size:13px}
+.fbs-pickup-list small{color:var(--erp-text-muted,#64748b);overflow-wrap:anywhere}
+.fbs-pickup-item{display:grid;gap:3px;min-width:0;padding:8px;border:1px solid var(--erp-border,#e2e8f0);border-radius:8px;font-size:13px;overflow-wrap:anywhere}
+.fbs-pickup-title button,.fbs-pickup-open{border:1px solid var(--erp-border,#cbd5e1);border-radius:8px;background:var(--erp-surface,#fff);color:var(--erp-text,#0f172a);padding:8px 10px;font-weight:750;min-height:36px;cursor:pointer}

@@ -1,6 +1,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.8";
 import * as webpush from "jsr:@negrel/webpush@0.5.0";
 import {runSignatureNotifications} from "./signatureNotifications.mjs";
+import {runReturnPickupNotifications} from "./returnPickupNotifications.mjs";
+// Separate opt-in for returns. Do not change the live signature release gate.
+const RETURN_PICKUP_RELEASE_ENABLED = false;
 
 // Safe release gate: change this literal only in the separately reviewed activation deployment.
 const SIGNATURE_PUSH_RELEASE_ENABLED = false;
@@ -165,6 +168,13 @@ Deno.serve(async (req: Request) => {
         vapidKeys: keys,
       });
       return reply({ cryptoReady: true, configured: true }, 200, origin);
+    }
+
+    if(action==="run-return-pickups"){
+      const cronKey=req.headers.get("x-erp-cron");
+      if(!cronKey||cronKey!==secret.cron_secret)return reply({error:"Forbidden"},403,origin);
+      if(!RETURN_PICKUP_RELEASE_ENABLED)return reply({skipped:"Return pickup notifications disabled"},200,origin);
+      return reply(await runReturnPickupNotifications(db,pushTo),200,origin);
     }
 
     if (action === "run-signature-events" || action === "run-signature-daily") {

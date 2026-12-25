@@ -16,6 +16,7 @@ import WarehouseStatusesPage from "./pages/WarehouseStatusesPage";
 import WebsiteOrderStatusesPage from "./pages/WebsiteOrderStatusesPage";
 import WebsiteNotificationBell from "./components/WebsiteNotificationBell";
 import {useSignaturePriority} from "./pages/useSignaturePriority";
+import {useFbsPickupReturns} from "./pages/useFbsPickupReturns";
 import type {ActiveOperationTarget} from "./pages/activeOperationTarget";
 import EmployeeMobilePage from "./pages/EmployeeMobilePage";
 import PushNotificationsPanel from "./components/PushNotificationsPanel";
@@ -105,7 +106,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.25-263";
+const APP_BUILD = "2026.12.25-264";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -191,6 +192,7 @@ function App() {
     useState<ProductionTab>("jobs");
   const [ozonVisited, setOzonVisited] = useState(false);
   const [ozonFbsRequest, setOzonFbsRequest] = useState(0);
+  const [ozonReturnsRequest,setOzonReturnsRequest]=useState(0);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const [session, setSession] = useState<any>(null);
@@ -246,6 +248,8 @@ function App() {
   const canViewOzon = isAdmin;
   const canViewChestnyZnak = isAdmin;
   const canViewConnections=canOpenConnections(currentRoleCode,currentEmployee?.is_active);
+  const canViewPickupReturns=currentEmployee?.app_role==="admin"&&currentEmployee?.is_active===true;
+  const fbsPickupFeed=useFbsPickupReturns(canViewPickupReturns&&Boolean(session?.user?.id)&&!currentEmployeeLoading);
   const signaturePriority=useSignaturePriority(isAdmin&&Boolean(session?.user?.id)&&!currentEmployeeLoading);
   const [signatureOpenRequest,setSignatureOpenRequest]=useState(0);
   useEffect(()=>{if(currentScreen!=="dashboard")setSignatureOpenRequest(0);},[currentScreen]);
@@ -1002,6 +1006,8 @@ function App() {
           onOpenDashboardScanner={canUseScanner?()=>setCurrentScreen("scanner"):undefined}
           onStartDashboardCutting={()=>{setDashboardStartCutting(true);setCurrentScreen("employee-home");}}
           onOpenShift={(target)=>{setDashboardFinishTarget(target??null);setCurrentScreen("employee-home");}}
+          fbsPickupFeed={fbsPickupFeed}
+          onOpenReturns={canViewPickupReturns?()=>{setOzonReturnsRequest(x=>x+1);setCurrentScreen("ozon");}:undefined}
           onOpenFbs={canViewOzon ? () => {
             setOzonFbsRequest(previous => previous + 1);
             setCurrentScreen("ozon");
@@ -1600,7 +1606,7 @@ function App() {
                 </div>
               </div>
 
-              {isAdmin&&<WebsiteNotificationBell userId={session?.user?.id??null} onOpenFbs={()=>{setUserMenuOpen(false);setOzonFbsRequest(x=>x+1);setCurrentScreen("ozon");}} onOpenShift={()=>{setUserMenuOpen(false);setCurrentScreen("employee-home");}} signature={signaturePriority.summary} onOpenSignature={()=>{setUserMenuOpen(false);setSignatureOpenRequest(x=>x+1);setCurrentScreen("dashboard");}} onOpenOrders={()=>{setUserMenuOpen(false);setCurrentScreen("website")}} onOpenSettings={()=>{setUserMenuOpen(false);setCurrentScreen("notifications")}}/>}
+              {isAdmin&&<WebsiteNotificationBell pickup={fbsPickupFeed.summary} onOpenReturns={canViewPickupReturns?()=>{setUserMenuOpen(false);setOzonReturnsRequest(x=>x+1);setCurrentScreen("ozon");}:undefined} userId={session?.user?.id??null} onOpenFbs={()=>{setUserMenuOpen(false);setOzonFbsRequest(x=>x+1);setCurrentScreen("ozon");}} onOpenShift={()=>{setUserMenuOpen(false);setCurrentScreen("employee-home");}} signature={signaturePriority.summary} onOpenSignature={()=>{setUserMenuOpen(false);setSignatureOpenRequest(x=>x+1);setCurrentScreen("dashboard");}} onOpenOrders={()=>{setUserMenuOpen(false);setCurrentScreen("website")}} onOpenSettings={()=>{setUserMenuOpen(false);setCurrentScreen("notifications")}}/>}
               <div
                 ref={userMenuRef} className="erp-topbar-user"
                 style={{
@@ -1869,7 +1875,7 @@ function App() {
           )}
           {canViewOzon && (ozonVisited || isMarketplaceScreen(currentScreen)) && (
             <div id="marketplace-panel-ozon" role="tabpanel" aria-labelledby="marketplace-tab-ozon" hidden={currentScreen!=="ozon"} style={{ display: currentScreen === "ozon" ? "block" : "none", minWidth: 0 }}>
-              {ozonVisited && <OzonPage openFbsRequest={ozonFbsRequest} />}
+              {ozonVisited && <OzonPage openFbsRequest={ozonFbsRequest} openReturnsRequest={ozonReturnsRequest} fbsPickupFeed={canViewPickupReturns?fbsPickupFeed:undefined}/>}
             </div>
           )}
 

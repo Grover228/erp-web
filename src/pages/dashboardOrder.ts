@@ -1,7 +1,9 @@
 export function normalizeOrder(saved:unknown,available:string[]){
  const a=Array.isArray(saved)?saved.filter(x=>typeof x==="string"&&available.includes(x)):[];
  const newlyAddedSignature=available.includes("signature")&&!a.includes("signature")?["signature"]:[];
- return [...new Set([...newlyAddedSignature,...a,...available])];
+ const order=[...new Set([...newlyAddedSignature,...a,...available])];
+ if(available.includes("fbs-returns")&&!a.includes("fbs-returns")&&order.includes("fbs")){const at=order.indexOf("fbs-returns");order.splice(at,1);order.splice(order.indexOf("fbs")+1,0,"fbs-returns");}
+ return order;
 }
 export function reorderBlock(order:string[],id:string,target:string){
  const from=order.indexOf(id),to=order.indexOf(target);

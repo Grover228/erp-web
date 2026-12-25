@@ -1,0 +1,29 @@
+import {useTaskDisclosure} from "./useTaskDisclosure";
+import {pickupCountText} from "./fbsPickupReturns.mjs";
+import type {FbsPickupFeed} from "./useFbsPickupReturns";
+import "./fbs-pickup-returns.css";
+const date=(value:string)=>new Date(value).toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow",day:"numeric",month:"short"});
+export function FbsPickupList({feed}:{feed:FbsPickupFeed}){
+ const {summary,failed,busy,reload}=feed;
+ return <div className="fbs-pickup-list">
+  <div className="fbs-pickup-title"><b>Возвраты ФБС к получению: {pickupCountText(summary)}</b><button type="button" disabled={busy} onClick={()=>void reload()}>{busy?"Проверяем…":"Обновить"}</button></div>
+  {failed&&<small role="status">Не удалось подтвердить возвраты.</small>}
+  {summary.unknown&&!failed&&<small role="status">{summary.staleCount?"Часть возвратов устарела; нужна сверка с Ozon.":"Полный актуальный список не подтверждён."}</small>}
+  {summary.lastSeen&&<small>Зеркало Ozon: {new Date(summary.lastSeen).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})} МСК</small>}
+  {summary.count===0&&<small>Нет подтверждённых возвратов к получению.</small>}
+  {summary.rows.map(row=><article key={row.key} className="fbs-pickup-item">
+   <b>{row.article||row.product_name||"Товар"} · {row.quantity} шт.</b>
+   <small>В пункте выдачи{row.status_changed_at&&Number.isFinite(Date.parse(row.status_changed_at))?" с "+date(row.status_changed_at):""}</small>
+   {row.estimatedHoldUntil&&<small>Ориентир хранения до {date(row.estimatedHoldUntil)} — точную дату проверьте в Ozon.</small>}
+  </article>)}
+  {summary.rows.length>0&&<small>Получение только по штрихкоду в Ozon Seller. <a href="https://docs.ozon.ru/global/fulfillment/fbs/orders-cancellations-returns/refunds-from-customers/" target="_blank" rel="noopener noreferrer">Правила хранения</a>.</small>}
+ </div>;
+}
+export default function DashboardFbsPickupReturns({feed,onOpen}:{feed:FbsPickupFeed;onOpen:()=>void}){
+ const {summary}=feed;
+ const {open,toggle}=useTaskDisclosure(summary.knownCount>0);
+ return <section className="production-fbs-tasks fbs-pickup-dashboard" aria-label="Возвраты ФБС" style={{padding:open?undefined:0}}>
+  <button type="button" className="fbs-pickup-header" data-ready={summary.knownCount>0} aria-expanded={open} onClick={toggle}><b>Возвраты ФБС: {pickupCountText(summary)} к получению</b><span>{open?"⌃":"⌄"}</span></button>
+  {open&&<><FbsPickupList feed={feed}/><button type="button" className="fbs-pickup-open" onClick={onOpen}>Открыть возвраты Ozon →</button></>}
+ </section>
+}
