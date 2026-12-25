@@ -1,0 +1,45 @@
+import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
+const env=(name:string)=>Deno.env.get(name)||'';
+const origin='https://streetstream.ru';
+const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'authorization,apikey,x-client-info,content-type','Access-Control-Allow-Methods':'POST,OPTIONS','Vary':'Origin'};
+const reply=(status:number,body:Record<string,unknown>)=>new Response(JSON.stringify(body),{status,headers});
+const cfg=()=>({execute:env('YANDEX_BADGE_FBS_EXECUTE')==='true',publish:env('YANDEX_BADGE_FBS_PUBLISH')==='true',key:!!(env('YANDEX_BADGE_FBS_WRITE_API_KEY')||env('YANDEX_MARKET_API_KEY'))});
+function assess(c:any,a:any[],o:any[],flags=cfg()){
+ const taxReady=['USN','AUSN'].includes(c?.tax_regime)&&Boolean(c?.tax_confirmed_at)&&Boolean(c?.cutover_at)&&c?.warehouse_id===1745795;
+ const exposure=a.reduce((n,x)=>n+Number(x.exposure_remaining||0),0);
+ const unresolved=o.length>0;
+ const ordersFresh=!!c?.last_orders_sync_at&&Date.now()-Date.parse(c.last_orders_sync_at)<=180000&&Date.now()>=Date.parse(c.last_orders_sync_at);
+ const reasons:string[]=[];
+ if(!taxReady)reasons.push('tax_not_confirmed');
+ if(!flags.execute)reasons.push('execution_gate_off');
+ if(!flags.publish)reasons.push('publication_gate_off');
+ if(!flags.key)reasons.push('write_key_missing');
+ if(c?.orders_review||!ordersFresh)reasons.push('orders_review_required');
+ if(!a.length)reasons.push('allocation_required');
+ return {enabled:!!c.enabled,publishEnabled:!!c.publish_enabled,effectiveSync:!!c.enabled&&taxReady&&flags.execute,effectivePublish:!!c.enabled&&!!c.publish_enabled&&taxReady&&flags.execute&&flags.publish&&flags.key&&!c.orders_review&&ordersFresh&&a.length>0,taxReady,exposure,unresolved,ordersFresh,reasons,canEnableSync:taxReady&&flags.execute,canEnablePublish:taxReady&&flags.execute&&flags.publish&&flags.key&&!!c.enabled&&!c.orders_review&&ordersFresh&&a.length>0,canDisableSync:!c.publish_enabled&&exposure===0&&!unresolved};
+}
+async function readState(db:any){
+ const [c,a,o]=await Promise.all([db.from('yandex_badge_fbs_control').select('enabled,publish_enabled,tax_regime,tax_confirmed_at,cutover_at,warehouse_id,last_orders_sync_at,orders_review').eq('campaign_id',143647382).single(),db.from('yandex_badge_fbs_allocations').select('exposure_remaining').limit(500),db.from('yandex_badge_fbs_orders').select('id').in('state',['observed','reserved','review']).limit(1)]);
+ if(c.error||a.error||o.error||!c.data||!Array.isArray(a.data)||!Array.isArray(o.data))throw Error('control_unavailable');
+ return {c:c.data,a:a.data,o:o.data,state:assess(c.data,a.data,o.data)};
+}
+Deno.serve(async req=>{
+ if(req.headers.get('origin')!==origin)return reply(403,{ok:false,code:'invalid_origin'});
+ if(req.method==='OPTIONS')return new Response(null,{status:204,headers});if(req.method!=='POST')return reply(405,{ok:false,code:'invalid_request'});
+ try{
+ const body=await req.json();const action=body?.action;
+ if(Object.keys(body||{}).join(',')!=='action'||!['status','enable_sync','disable_sync','enable_publish','disable_publish'].includes(action))return reply(400,{ok:false,code:'invalid_request'});
+ const token=req.headers.get('authorization')||'';if(!/^Bearer [A-Za-z0-9._-]{20,4096}$/.test(token))return reply(401,{ok:false,code:'auth_required'});
+ const client=createClient(env('SUPABASE_URL'),env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:token}},auth:{persistSession:false,autoRefreshToken:false}});
+ const {data,error}=await client.auth.getUser();if(error||!data.user)return reply(401,{ok:false,code:'auth_required'});
+ const {data:employee,error:roleError}=await client.from('employees').select('app_role,role').eq('auth_user_id',data.user.id).maybeSingle();if(roleError||(employee?.app_role||employee?.role)!=='admin')return reply(403,{ok:false,code:'admin_required'});
+ const activeAdmin=await client.rpc('erp_is_admin');if(activeAdmin.error||activeAdmin.data!==true)return reply(403,{ok:false,code:'admin_required'});
+ const db=createClient(env('SUPABASE_URL'),env('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false,autoRefreshToken:false}});
+ const {c,state}=await readState(db);if(action==='status')return reply(200,{ok:true,state});
+ // The locked SQL RPC is the single place to change control. It rechecks readiness and exposure inside the database.
+ if(action==='enable_sync'&&!state.canEnableSync||action==='enable_publish'&&!state.canEnablePublish||action==='disable_sync'&&!state.canDisableSync)return reply(409,{ok:false,code:'conditions_not_met',state});
+ const res=await db.rpc('yandex_badge_fbs_operator_toggle',{p_action:action});
+ if(res.error||res.data!==true)return reply(409,{ok:false,code:'state_changed',state:(await readState(db)).state});
+ return reply(200,{ok:true,state:(await readState(db)).state});
+ }catch{return reply(503,{ok:false,code:'control_unavailable'})}
+});
