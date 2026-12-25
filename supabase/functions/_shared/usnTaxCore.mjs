@@ -109,8 +109,8 @@ export function taxCalc(rows,q,applyAdditional=true){
  const quarters=quarterEnds.slice(0,q).map((end,i)=>{
   const base=sum(list.filter(x=>x.date<="2027-"+end),x=>{if(!Number.isSafeInteger(x.amount))fail("bad_amount");return x.amount});
   const taxable=Math.max(0,base);
-  const gross=Math.round(taxable*RULES_2027.rate/100/100);
-  const additional=Math.min(cap,Math.round(Math.max(0,taxable-threshold)*RULES_2027.additionalRate/100));
+  const gross=Number((BigInt(taxable)*BigInt(RULES_2027.rate)+5000n)/10000n);
+  const additional=Math.min(cap,Number((BigInt(Math.max(0,taxable-threshold))*BigInt(RULES_2027.additionalRate)+50n)/100n));
   const available=Math.floor((fixed+(applyAdditional?additional:0)+50)/100);
   const deduction=Math.min(gross,available),net=gross-deduction,change=net-previous;
   previous=net;

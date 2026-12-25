@@ -24,7 +24,7 @@ export default function FinanceTaxesPage(){
  const [refresh,setRefresh]=useState(0),[additional,setAdditional]=useState(true);
  const [register,setRegister]=useState<RegisterRow[]|null>(null),[registerCoverage,setRegisterCoverage]=useState(false);
  const [fileName,setFileName]=useState(""),[importError,setImportError]=useState(""),[exporting,setExporting]=useState(false),[keysOpen,setKeysOpen]=useState(false);
- const requestId=useRef(0),fileRef=useRef<HTMLInputElement>(null);
+ const requestId=useRef(0),fileRef=useRef<HTMLInputElement>(null),importId=useRef(0);
  const period=periodWindow(quarter);
  useEffect(()=>{
   let alive=true;const rid=++requestId.current;
@@ -51,6 +51,7 @@ export default function FinanceTaxesPage(){
  },[quarter,refresh]);
  function choose(q:Quarter){
   if(q===quarter)return;
+  importId.current++;
   setQuarter(q);setRegister(null);setRegisterCoverage(false);setFileName("");setImportError("");if(fileRef.current)fileRef.current.value="";
  }
  const ozonDays=snapshots.flatMap(s=>s.ozon?.days||[]).sort((a,b)=>a.day.localeCompare(b.day));
@@ -69,14 +70,17 @@ export default function FinanceTaxesPage(){
  const hasBasis=register!==null||observed||direct.length>0;
  const calcQuarter=period.to?Math.min(quarter,Math.ceil(Number(period.to.slice(5,7))/3)):quarter;
  const calc=hasBasis?taxCalc(basisRows,calcQuarter,additional):null,last=calc?.quarters.at(-1);
- const confirmed=register!==null&&registerCoverage&&period.closed;
+ const registerEmptyConflict=register!==null&&register.length===0&&(draftRows.some(r=>r.amount!==0)||money("bonusReview")!==0||money("otherReview")!==0);
+ const confirmed=register!==null&&registerCoverage&&period.closed&&!registerEmptyConflict;
  const status=confirmed?"Реестр сверён пользователем; проект налогового расчёта":register!==null?"Реестр загружен, сверка ещё не подтверждена":"Предварительный расчёт по датам начислений Ozon";
  async function importRegister(file:File){
+  const thisImport=++importId.current;
   setImportError("");setRegister(null);setRegisterCoverage(false);setFileName("");
   try{
    if(!/\.xlsx$/i.test(file.name)||file.size>8_000_000)throw Error("Выберите XLSX до 8 МБ по шаблону.");
    const X=await import("xlsx"),wb=X.read(await file.arrayBuffer(),{type:"array",cellDates:false});
    const sheet=wb.Sheets["Реестр"];if(!sheet)throw Error("Нужен лист «Реестр» по шаблону.");
+   if(Object.keys(sheet).some(k=>!k.startsWith("!")&&sheet[k]?.f))throw Error("В реестре должны быть значения, а не формулы.");
    const grid=X.utils.sheet_to_json<unknown[]>(sheet,{header:1,raw:true,defval:""});
    if(grid.length>30001||grid[0]?.length!==headers.length||headers.some((h,i)=>grid[0]?.[i]!==h))throw Error("Заголовки не совпадают с шаблоном.");
    const input:RawRegister[]=grid.slice(1).filter(r=>r.some(v=>v!=="")).map((r,i)=>{
@@ -87,9 +91,11 @@ export default function FinanceTaxesPage(){
     return {date,source:String(r[1]??""),doc:String(r[2]??""),line:String(r[3]??""),operation:String(r[4]??""),kind:String(r[5]??""),amount:r[6]};
    });
    const parsed=validateRegister(input,period) as RegisterRow[];
+   if(thisImport!==importId.current)return;
    setRegister(parsed);setFileName(file.name);
   }catch(e){
    const messages:Record<string,string>={period_not_started:"Период ещё не начался.",bad_date:"Неверная дата.",date_outside_period:"В реестре дата за пределами выбранного периода или незавершённый день.",missing_evidence:"Укажите источник, документ, строку и содержание операции.",duplicate_evidence:"Один документ и строка повторяются.",bad_amount:"Некорректная сумма.",sign_inconsistent:"Доход должен быть положительным, возврат — отрицательным.",zero_receipt:"Нулевая сумма в строке.",payout_or_transfer:"Выплата площадки или перевод своих денег не может повторно учитываться как доход."};
+   if(thisImport!==importId.current)return;
    const msg=e instanceof Error?e.message:"Ошибка файла";setImportError(messages[msg]||msg);
   }
  }
@@ -123,7 +129,7 @@ export default function FinanceTaxesPage(){
     sheet("Инструкция",instructions,[115]);X.writeFile(wb,exportName+"-КУДиР-проект.xlsx");return;
    }
    sheet("Уведомления и расчёт",[
-    ["Стритстрим · проект налогового отчёта",qLabels[quarter-1]+" 2027"],["Статус",status],["Не для подачи без проверки"],["Период",period.from+" — "+(period.to||"не начался")],["Завершён",period.closed?"да":"нет"],["Дни Ozon",seenDays.size+" / "+expectedDays],["Непроверенные начисления",issues],["Дубликаты между месяцами",duplicate?"есть":"нет"],["Фиксированные взносы, руб.",RULES_2027.fixed/100],["Дополнительный 1%, руб.",calc?calc.additional/100:"нет данных"],["1% используется в этом году",additional?"да":"нет"],
+    ["Стритстрим · проект налогового отчёта",qLabels[quarter-1]+" 2027"],["Статус",status],["Не для подачи без проверки"],["Период",period.from+" — "+(period.to||"не начался")],["Завершён",period.closed?"да":"нет"],["Дни Ozon",seenDays.size+" / "+expectedDays],["Непроверенные начисления",issues],["Дубликаты между месяцами",duplicate?"есть":"нет"],["Фиксированные взносы, руб.",RULES_2027.fixed/100],["Платежи налога/взносов в ERP · к сверке с ЕНС",payments.length?payments.reduce((s,r)=>s+r.amount,0)/100:"нет записей"],["Дополнительный 1%, руб.",calc?calc.additional/100:"нет данных"],["1% используется в этом году",additional?"да":"нет"],
     ["Период","Доход с начала года","УСН начислено","Уменьшение на взносы","УСН после вычета","К доплате по расчёту","К уменьшению"],
     ...(calc?.quarters||[]).map((r:{quarter:number;base:number;grossRub:number;deductionRub:number;netRub:number;payRub:number;reduceRub:number})=>[qLabels[r.quarter-1],r.base/100,r.grossRub,r.deductionRub,r.netRub,r.payRub,r.reduceRub]),
     ["Форму КНД 1110355, ранее начисленные авансы и остаток ЕНС сверить перед уведомлением."],["Годовая декларация — данные для подготовки, не утверждённый бланк ФНС."]
@@ -146,8 +152,8 @@ export default function FinanceTaxesPage(){
   </div>
   <div className="tax-card"><h3>Календарь платежей и отчётов</h3><div className="tax-calendar">{DEADLINES_2027.map(r=><div key={r.label}><time dateTime={r.date}>{toDate(r.date)}</time><div>{r.label}{r.note&&<small>{r.note}</small>}</div></div>)}</div><p>Даты с переносами на рабочие дни; календарь 2028 уточняется. При нулевом авансе уведомление не требуется.</p></div>
   <div className="tax-card"><h3>Сверка кассовых дат и Excel</h3><p>Система читает начисления Озона и записи банка из ERP автоматически. Даты получения выручки и взаимозачётов нужно сверить с первичкой; выплата маркетплейса не прибавляется к доходу повторно. Импорт проверенного реестра не меняет финансовый журнал ERP и хранится в текущем окне до обновления страницы.</p><div className="tax-actions"><button type="button" onClick={()=>void download("template")} disabled={exporting}>Шаблон реестра Excel</button><label className="tax-file">Загрузить сверенный XLSX<input ref={fileRef} type="file" accept=".xlsx" onChange={e=>{const f=e.target.files?.[0];if(f)void importRegister(f);}}/></label></div>
-   {importError&&<p role="alert">{importError}</p>}{register&&<><p>{fileName} · строк: {register.length}</p><label className="tax-check"><input type="checkbox" checked={registerCoverage} onChange={e=>setRegisterCoverage(e.target.checked)}/> Все фактические доходы, возвраты, денежные премии и кассовые даты за выбранный период проверены по первичным документам.</label></>}
-   <div className="tax-actions"><button type="button" onClick={()=>void download("report")} disabled={exporting||busy||!period.to||duplicate}>Сформировать {qLabels[quarter-1].toLowerCase()} · Excel</button><button type="button" onClick={()=>choose(4)} disabled={quarter===4}>Годовой отчёт</button><button type="button" onClick={()=>void download("kudir")} disabled={exporting||!confirmed}>Книга доходов · Excel</button></div>
+   {importError&&<p role="alert">{importError}</p>}{register&&<><p>{fileName} · строк: {register.length}</p>{registerEmptyConflict&&<p role="alert">Пустой реестр противоречит имеющимся начислениям или прямым поступлениям. Сверьте их перед подготовкой книги.</p>}<label className="tax-check"><input type="checkbox" checked={registerCoverage} onChange={e=>setRegisterCoverage(e.target.checked)}/> Все фактические доходы, возвраты, денежные премии и кассовые даты за выбранный период проверены по первичным документам.</label></>}
+   <div className="tax-actions"><button type="button" onClick={()=>void download("report")} disabled={exporting||busy||!period.to||(duplicate&&!register)}>Сформировать {qLabels[quarter-1].toLowerCase()} · Excel</button><button type="button" onClick={()=>choose(4)} disabled={quarter===4}>Годовой отчёт</button><button type="button" onClick={()=>void download("kudir")} disabled={exporting||!confirmed}>Книга доходов · Excel</button></div>
    <p>Excel содержит расчёт, календарь, сверку банка и исходных начислений. Книга доходов доступна после загрузки и подтверждения сверенного реестра закрытого периода; это проект для проверки, не электронная декларация ФНС.</p>{notice&&<p role="status">{notice}</p>}
   </div>
   <details className="tax-card"><summary>Начисления Ozon и банковские операции к проверке</summary><p>Доходы не формируются по чистым выплатам. Неопределённые бонусы и реальные денежные премии проверяются отдельно.</p>{bank.length?<div className="tax-table"><table><thead><tr><th>Дата</th><th>Назначение</th><th>Сумма</th><th>Статус</th></tr></thead><tbody>{bank.slice(0,150).map(r=><tr key={r.id}><td>{toDate(r.date)}</td><td>{r.description}</td><td>{rub(r.amount)}</td><td>{bankLabel[r.kind]||r.kind}</td></tr>)}</tbody></table></div>:<p>Нет доступных записей за период.</p>}{bank.length>150&&<p>Все строки доступны в Excel.</p>}</details>

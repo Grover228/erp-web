@@ -32,14 +32,20 @@ Deno.serve(async(req:Request)=>{
   if(seller){
    // Read already captured snapshots; do not request Ozon or change its financial ledger.
    // Bounded weekly retrieval and reduction rather than transporting raw data to the UI.
-   const snaps:any[]=[];
+   const resultDays:any[]=[],allIds=new Set<string>(),missingDays:string[]=[];
+   const totals:Record<string,number>={buyer:0,partner:0,returns:0,legacyPoints:0,bonusReview:0,otherReview:0,netAccrual:0,provisionalRevenue:0,rowCount:0,saleRows:0};
+   let issues=0;
    for(let i=0;i<days.length;i+=7){
     const group=days.slice(i,i+7);
     const {data,error}=await db.from("ozon_finance_control_days").select("day,refreshed_at,raw_accruals").eq("seller_client_id",seller).gte("day",group[0]).lte("day",group.at(-1)!).order("day");
     if(error||!data)throw Error("ozon_snapshot_read_failed");
-    snaps.push(...data);
+    const part=summarizeAccrualDays({days:group},data);
+    for(const id of part.accrualIds){if(allIds.has(id))throw Error("duplicate_accrual");allIds.add(id);}
+    if(allIds.size>60000)throw Error("finance_month_row_limit");
+    resultDays.push(...part.days);missingDays.push(...part.missingDays);issues+=part.issues;
+    for(const [key,value] of Object.entries(part.totals)){const next=totals[key]+Number(value);if(!Number.isSafeInteger(next))throw Error("money_overflow");totals[key]=next;}
    }
-   ozon=summarizeAccrualDays(window,snaps);
+   ozon={days:resultDays,missingDays,accrualIds:[...allIds],totals,issues};
   }
   const [{data:accounts,error:acError},{data:categories,error:catError}]=await Promise.all([
    db.from("finance_accounts").select("id,name,currency"),db.from("finance_categories").select("id,name,type")
