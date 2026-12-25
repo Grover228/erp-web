@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase } from "../supabase";
 import FinanceTransactionDetailsModal from "../components/FinanceTransactionDetailsModal";
 import SupplierPaymentModal from "./purchases/SupplierPaymentModal";
+import FinanceTaxesPage from "./FinanceTaxesPage";
 
 type FinanceAccount = {
   id: string;
@@ -81,7 +82,7 @@ type TransactionUpdatePayload = {
 };
 
 type ModalType = "account" | "income" | "expense" | "category" | null;
-type FinanceTab = "overview" | "operations" | "payroll" | "categories";
+type FinanceTab = "overview" | "operations" | "payroll" | "categories" | "taxes";
 type FinancePeriod = "month" | "quarter" | "year";
 
 const accountTypes = [
@@ -775,6 +776,7 @@ export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
           ["operations", "Операции"],
           ...(payroll ? [["payroll", "Выплаты сотрудникам"]] : []),
           ["categories", "Статьи"],
+          ["taxes", "Налоги"],
         ] as [FinanceTab, string][]).map(([tab, title]) => (
           <button key={tab} type="button" aria-pressed={activeTab === tab}
             onClick={() => {
@@ -919,6 +921,7 @@ export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
       </div>}
 
       {activeTab === "payroll" && payroll}
+      {activeTab === "taxes" && <FinanceTaxesPage />}
 
       {activeTab === "operations" && (
         <nav aria-label="Журнал операций" style={{...cardStyle, ...tabsStyle}}>

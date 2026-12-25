@@ -1,0 +1,28 @@
+.tax-page{display:grid;gap:12px;color:var(--erp-text,#0f172a);min-width:0;font-size:14px}
+.tax-card{background:var(--erp-surface,#fff);border:1px solid var(--erp-border,#e2e8f0);border-radius:14px;padding:12px;min-width:0}
+.tax-page h2{font-size:21px;line-height:1.25;font-weight:800;margin:0 0 4px}
+.tax-page h3{font-size:16px;font-weight:750;margin:0 0 8px}
+.tax-page p{line-height:1.45;color:var(--erp-text-muted,#475569);margin:6px 0;overflow-wrap:anywhere}
+.tax-page [role="alert"]{color:var(--erp-danger,#b91c1c);font-weight:600}
+.tax-actions{display:flex;gap:8px;flex-wrap:wrap;margin:9px 0}
+.tax-page button,.tax-file{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--erp-border-strong,#cbd5e1);background:var(--erp-surface,#fff);color:var(--erp-text,#0f172a);padding:8px 12px;border-radius:9px;min-height:42px;white-space:normal;font-weight:650;font-size:13px;cursor:pointer;text-align:center;max-width:100%}
+.tax-page button[aria-pressed="true"]{background:var(--erp-primary-soft,#dbeafe);color:var(--erp-primary,#1d4ed8);border-color:var(--erp-primary,#1d4ed8)}
+.tax-page button:disabled{opacity:.55;cursor:not-allowed}
+.tax-page button:focus-visible,.tax-file:focus-within{outline:2px solid var(--erp-primary,#2563eb);outline-offset:2px}
+.tax-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(138px,100%),1fr));gap:8px;margin-top:10px}
+.tax-grid article{display:flex;flex-direction:column;gap:3px;border:1px solid var(--erp-border,#e2e8f0);background:var(--erp-surface-soft,#f8fafc);border-radius:10px;padding:9px;min-width:0}
+.tax-grid small,.tax-calendar small{font-size:12px;line-height:1.25;color:var(--erp-text-muted,#64748b);display:block}
+.tax-grid b{font-size:17px;line-height:1.25;overflow-wrap:anywhere}
+.tax-check{display:flex;align-items:flex-start;gap:10px;margin:10px 0;line-height:1.4}
+.tax-check input{margin:3px 0;flex:none;width:18px;height:18px}
+.tax-table{max-width:100%;overflow:auto;overscroll-behavior-x:contain;border:1px solid var(--erp-border,#e2e8f0);border-radius:9px;margin-top:10px}
+.tax-table table{border-collapse:collapse;min-width:570px;width:100%}
+.tax-table th,.tax-table td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--erp-border,#e2e8f0);white-space:nowrap}
+.tax-table th{font-size:12px;color:var(--erp-text-muted,#475569);background:var(--erp-surface-soft,#f8fafc)}
+.tax-calendar{display:grid;gap:4px}
+.tax-calendar>div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;align-items:start;border-bottom:1px solid var(--erp-border,#e2e8f0);padding:7px 0}
+.tax-calendar time{font-weight:650;white-space:nowrap}
+.tax-file{position:relative;overflow:hidden}
+.tax-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.tax-card summary{cursor:pointer;font-weight:650}
+@media(min-width:700px){.tax-card{padding:16px}.tax-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
