@@ -1853,6 +1853,22 @@ export default function Production({
             } else chzAllocationNote+=" Полное количество кодов не подтверждено, автопечать остановлена.";
           } else {
             setGeneratedBatchChz(null);
+            // Ordinary package labels only after successful allocation returned no codes.
+            // Server checks explicit approved unmarked profile, packaging norm and CHZ mappings.
+            try {
+              const result = await supabase.rpc("enqueue_batch_product_labels", {
+                p_batch_id: createdBatch.id,
+              });
+              if (result.error) throw result.error;
+              const status = String(result.data?.status || "");
+              if (["pending", "claimed", "printed"].includes(status)) {
+                chzAllocationNote += ` Товарные этикетки: ${result.data.quantity} шт., ${status === "printed" ? "уже отмечены в журнале" : "в очереди"}.`;
+              } else if (status === "failed" || status === "blocked") {
+                chzAllocationNote += " Товарные этикетки не подтверждены; проверьте журнал печати.";
+              }
+            } catch {
+              chzAllocationNote += " Товарные этикетки не подтверждены; проверьте журнал печати.";
+            }
           }
         } catch (allocationCause) {
           const allocationMessage =

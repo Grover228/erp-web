@@ -1,5 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.8";
 
+import { supportedPrintJobTypes } from "./capabilities.mjs";
+
 type QueueAction = "claim" | "complete" | "fail";
 
 function json(body: unknown, status = 200) {
@@ -80,17 +82,16 @@ Deno.serve(async (req: Request) => {
     const supportsChzLabels =
       body?.supportsChzLabels === true && Number(body?.agentProtocol) >= 2;
 
+    const allowedJobTypes = supportedPrintJobTypes(body);
+
     if (action === "claim") {
-      let pendingQuery = admin
+      // Allow-list rather than blacklist: old agents never receive unknown formats.
+      const pendingQuery = admin
         .from("print_jobs")
         .select("*")
         .eq("printer_code", agent.code)
-        .eq("status", "pending");
-      // Leave CHZ jobs in the queue until a current agent explicitly
-      // declares support. QR and test jobs still print on older agents.
-      if (!supportsChzLabels) {
-        pendingQuery = pendingQuery.neq("job_type", "chz_labels");
-      }
+        .eq("status", "pending")
+        .in("job_type", allowedJobTypes);
       const { data: pending, error: pendingError } = await pendingQuery
         .order("created_at", { ascending: true })
         .limit(1)
@@ -130,6 +131,13 @@ Deno.serve(async (req: Request) => {
 
     if (jobError) throw jobError;
     if (!job) return json({ ok: false, error: "Print job not found" }, 404);
+
+    if (job.job_type === "product_labels" && !allowedJobTypes.includes("product_labels")) {
+      return json({ ok: false, error: "Обновите службу печати до протокола 3." }, 409);
+    }
+    if (job.job_type === "product_labels" && job.status !== "claimed" && job.status !== "printed") {
+      return json({ ok: false, error: "Задание этикеток не принято принтером." }, 409);
+    }
 
     if (action === "complete") {
       if (job.job_type === "chz_labels" && !supportsChzLabels) {
@@ -218,7 +226,9 @@ Deno.serve(async (req: Request) => {
       }
 
       const message = String(body?.error || "Printer error").slice(0, 1000);
-      const retry = Number(job.attempts || 0) < 5;
+      // A spooler error may occur after partial output. Never automatically
+      // re-submit ordinary product labels: reconcile physical output first.
+      const retry = job.job_type !== "product_labels" && Number(job.attempts || 0) < 5;
 
       const { error: updateError } = await admin
         .from("print_jobs")

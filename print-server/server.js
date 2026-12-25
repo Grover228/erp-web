@@ -4,6 +4,9 @@ const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
 const iconv = require("iconv-lite");
+const { chzHtml, renderTspl, browserPath } = require("./label-renderer");
+const { renderProductLabels } = require("./product-labels.cjs");
+const RENDERER_VERSION = "2026-12-25-native-raster-product-v3";
 
 const app = express();
 const PORT = 3001;
@@ -22,12 +25,17 @@ app.use(cors());
 app.use(express.json());
 
 app.get("/", (req, res) => {
+  let rendererReady = false;
+  try { rendererReady = Boolean(browserPath()); } catch { /* renderer unavailable */ }
   res.json({
     ok: true,
-    mode: "TSPL RAW PRINT SERVER CP1251",
+    mode: "TSPL RAW / 58x40 NATIVE RASTER",
+    rendererVersion: RENDERER_VERSION,
     printer: PRINTER_NAME,
-    queueWorker: PRINTER_AGENT_TOKEN ? "enabled" : "disabled",
-    agentProtocol: 2,
+    queueWorker: !PRINTER_AGENT_TOKEN ? "disabled" : rendererReady ? "enabled" : "blocked",
+    rendererReady,
+    agentProtocol: 3,
+    supportsProductLabels: true,
     supportsChzLabels: true,
   });
 });
@@ -190,7 +198,7 @@ function buildChzLabelsTspl(labels) {
 function writeToPrinter(tspl) {
   return new Promise((resolve, reject) => {
     const filePath = path.join(__dirname, "label.txt");
-    const encoded = iconv.encode(tspl, "win1251");
+    const encoded = Buffer.isBuffer(tspl) ? tspl : iconv.encode(tspl, "win1251");
 
     fs.writeFileSync(filePath, encoded);
 
@@ -257,7 +265,8 @@ async function queueRequest(action, extra = {}) {
     body: JSON.stringify({
       action,
       supportsChzLabels: true,
-      agentProtocol: 2,
+      agentProtocol: 3,
+    supportsProductLabels: true,
       ...extra,
     }),
   });
@@ -288,13 +297,17 @@ async function processQueueOnce() {
       const payload = job.payload || {};
       let tspl;
       if (job.job_type === "chz_labels") {
-        tspl = buildChzLabelsTspl(payload.labels || []);
-      } else if (job.job_type === "qr" || job.job_type === "test") {
+        tspl = await renderTspl(await chzHtml(payload.labels || []));
+      } else if (job.job_type === "product_labels") {
+        tspl = await renderProductLabels(payload, renderTspl);
+      } else if (job.job_type === "qr") {
+        tspl = buildTspl(payload); // original short batchNumber QR with 10-dot modules
+      } else if (job.job_type === "test") {
         tspl = buildTspl(payload);
       } else {
         throw new Error("Unsupported print job type: " + String(job.job_type));
       }
-      await writeToPrinter(tspl);
+      if (tspl) await writeToPrinter(tspl);
       await queueRequest("complete", { jobId: job.id });
 
       console.log(
@@ -330,6 +343,8 @@ function startQueueWorker() {
     return;
   }
 
+  // Refuse to claim production jobs if the local print renderer is not installed.
+  try { browserPath(); } catch (error) { console.error(error.message); return; }
   console.log(
     `Print queue worker started: ${PRINTER_CODE}, poll every ${PRINT_POLL_INTERVAL_MS} ms`
   );
@@ -399,6 +414,6 @@ app.post("/print-test", async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Print server started: http://localhost:${PORT}`);
+  console.log(`Print server started: http://localhost:${PORT} (${RENDERER_VERSION})`);
   startQueueWorker();
 });
