@@ -11,3 +11,22 @@ html[data-erp-theme="dark"] .erp-website-bell-button[data-signature-important="t
 .signature-bell-row[data-important="true"] span{color:#7f1d1d}
 html[data-erp-theme="dark"] .signature-bell-row[data-important="true"]{background:#501a20;color:#fff1f2;border-color:#f87171}
 html[data-erp-theme="dark"] .signature-bell-row[data-important="true"] span{color:#fff1f2}
+
+/* Dashboard signature workbench: the available action has visual priority. */
+.signature-workbench-header{width:100%;display:flex;align-items:center;justify-content:space-between;gap:9px;padding:9px 11px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#0f172a;text-align:left;cursor:pointer;font-weight:750}
+.signature-workbench-header .signature-priority-count{gap:5px 9px}
+.signature-workbench-count{font-size:13px;font-weight:850}
+.signature-incoming-card{display:grid;gap:8px;min-width:0;padding:10px;border:1px solid var(--border,#dbe3ef);border-radius:10px}
+.signature-incoming-card__intro{display:grid;gap:3px;min-width:0}.signature-incoming-card small{font-size:12px;line-height:1.35;opacity:.85}
+.signature-main-action{display:block;width:100%;min-height:44px;padding:10px 12px;border:1px solid #245edb;border-radius:9px;background:#245edb;color:#fff;font-weight:800;font-size:15px;text-align:center;cursor:pointer}
+.signature-main-action:hover{background:#194dbd}
+.signature-incoming-card__secondary{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.signature-secondary-action{display:inline-flex;align-items:center;min-height:33px;max-width:100%;padding:6px 9px;border:1px solid var(--border,#cbd5e1);border-radius:7px;color:inherit;background:transparent;font-size:12px;font-weight:700;cursor:pointer}
+.signature-secondary-action:disabled{opacity:.5;cursor:default}
+.signature-marking-card{display:grid;min-width:0;border:1px solid var(--border,#dbe3ef);border-radius:9px}
+.signature-marking-toggle{display:flex;gap:9px;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:8px 10px;border:0;background:transparent;color:inherit;cursor:pointer}
+.signature-marking-toggle span:first-child{display:grid;gap:2px}.signature-marking-toggle small{font-size:12px;opacity:.8}
+.signature-marking-body{display:grid;gap:7px;padding:9px 10px;border-top:1px solid var(--border,#dbe3ef)}.signature-marking-body button.signature-secondary-action{justify-self:start}
+html[data-erp-theme="dark"] .signature-workbench-header{background:#182638;color:#e6edf5;border-color:#3b5068}
+html[data-erp-theme="dark"] .signature-incoming-card,html[data-erp-theme="dark"] .signature-marking-card{border-color:#3b5068}
+@media(max-width:400px){.signature-workbench-header{padding:8px;gap:6px}.signature-incoming-card{padding:8px}.signature-main-action{font-size:14px}.signature-incoming-card__secondary{align-items:flex-start}.signature-marking-toggle{padding:8px}}

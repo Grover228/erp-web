@@ -89,20 +89,40 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
  }
  const [batchEdoOpen,setBatchEdoOpen]=useState(false);
  const incomingReady=priority.incoming.data?.signable??[];
+ const readyCount=incomingReady.length;
+ const incomingCount=priority.summary.incomingCount;
+ const reviewCount=incomingCount==null?null:Math.max(0,incomingCount-readyCount);
+ const outgoingCount=priority.summary.updCount;
+ const markingHasWork=!!data&&(data.awaitingSignature>0||data.queued>0||data.documents.some(row=>["prepared","submitting","submitted","uncertain","rejected"].includes(row.status)));
+ const [markingOpen,setMarkingOpen]=useState(false);
+ useEffect(()=>{if(markingHasWork)setMarkingOpen(true)},[markingHasWork]);
+ const codeCount=priority.summary.codes;
+ const readyLabel=(n:number)=>n===1?"1 документ":n>=2&&n<=4?n+" документа":n+" документов";
  return <section id="erp-signature-queue" className="production-fbs-tasks" aria-label="На подпись" style={{display:"grid",gap:open?9:0,padding:open?undefined:0}}>
-  <button type="button" className="signature-priority-header" data-important={priority.summary.important} aria-expanded={open} onClick={()=>{toggle();if(!open&&!lock.current)void work(list);}} style={{...btn,display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",textAlign:"left",flexWrap:"wrap",gap:8,background:"#fff",borderColor:"#cbd5e1",color:"#0f172a"}}>
-   <span className="signature-priority-count"><b>На подпись: {priority.summary.codes===null?"—":priority.summary.codes+" кодов"}</b><small>Исходящие УПД: {signatureUpdText(priority.summary)} док.</small><small>Входящие ЭДО: {priority.summary.incomingCount??"—"}</small>{priority.summary.important&&<span className="signature-priority-marker">Важно</span>}</span><span>{open?"⌃":"Открыть документы ›"}</span>{priority.summary.unknown&&<small>Часть статусов не подтверждена</small>}
+
+  <button type="button" className="signature-priority-header signature-workbench-header" data-important={priority.summary.important} aria-expanded={open} onClick={()=>{toggle();if(!open&&!lock.current)void work(list);}}>
+   <span className="signature-priority-count"><b>На подпись</b>{readyCount>0&&<span className="signature-workbench-count">Готово: {readyLabel(readyCount)}</span>}{reviewCount!==null&&reviewCount>0&&<small>{reviewCount} требуют проверки</small>}{outgoingCount>0&&<small>Исходящие УПД: {signatureUpdText(priority.summary)}</small>}{codeCount!==null&&codeCount>0&&<small>Маркировка: {codeCount} кодов</small>}{priority.summary.unknown&&<small>Часть статусов неизвестна</small>}{!priority.summary.important&&!priority.summary.unknown&&<small>Нет ожидающих документов</small>}</span>
+   <span aria-hidden="true">{open?"⌃":"⌄"}</span>
   </button>
+  {onOpenIncomingEdo&&(incomingCount!==0||open)&&<div className="signature-incoming-card" aria-label="Входящие ЭДО">
+   {readyCount>0?<><div className="signature-incoming-card__intro"><b>Готово к проверке и подписи: {readyCount}</b><small>Сначала проверка, затем подтверждение Рутокеном.</small></div>
+    <button type="button" className="signature-main-action" onClick={()=>setBatchEdoOpen(true)}>Подписать {readyLabel(readyCount)}</button>
+   </>:incomingCount===0?<small>Входящие ЭДО: нет задач.</small>:<b>Входящие ЭДО: {incomingCount??"—"}</b>}
+   <div className="signature-incoming-card__secondary"><small>{reviewCount===null?"Статус проверки не подтверждён":reviewCount>0?reviewCount+" документов нужно разобрать":"Все доступные документы сверены"}</small><button type="button" className="signature-secondary-action" onClick={onOpenIncomingEdo}>Все документы{incomingCount!=null?" ("+incomingCount+")":""} →</button></div>
+   {priority.summary.incomingUnknown&&<small>Часть статусов ещё не подтверждена.</small>}
+  </div>}
   <DashboardEdoUpdQueue feed={priority.edo}/>
-  {onOpenIncomingEdo&&(priority.summary.incomingCount!==0||open)&&<div className="dashboard-edo-upd" aria-label="Входящие ЭДО"><div className="dashboard-edo-upd-outcome"><b>Входящие ЭДО: {priority.summary.incomingCount??"—"} требуют внимания</b><button type="button" onClick={onOpenIncomingEdo}>Открыть ЭДО →</button>{incomingReady.length>0&&<button type="button" className="edo-archive__primary" onClick={()=>setBatchEdoOpen(true)}>Подписать ({incomingReady.length})</button>}</div>{priority.summary.incomingCount!==null&&<small>Сверено с учётом: {priority.summary.incomingReconciled??0} · Нужно разобрать: {priority.summary.incomingReview??0}</small>}{priority.summary.incomingUnknown&&<small>Часть статусов или сверка не подтверждены; это не разрешение на подпись.</small>}</div>}
   {batchEdoOpen&&<EdoBatchSigning candidates={incomingReady} initialSelected={incomingReady.map(c=>c.documentKey)} onClose={()=>{setBatchEdoOpen(false);void priority.incoming.reload()}}/>}
-  {open&&<div style={{display:"grid",gap:9,background:"#fff",padding:12,border:"1px solid #e2e8f0",borderRadius:10}}>
+  {open&&<div className="signature-marking-card">
+   <button className="signature-marking-toggle" aria-expanded={markingOpen} type="button" onClick={()=>{setMarkingOpen(x=>!x);if(!markingOpen&&!lock.current)void work(list)}}>
+    <span><b>Ввод маркировки в оборот</b><small>{codeCount===null?"Статус неизвестен":codeCount+" кодов на подпись"}</small></span><span aria-hidden="true">{markingOpen?"⌃":"⌄"}</span>
+   </button>
+   {markingOpen&&<div className="signature-marking-body">
    {busy&&<small role="status">Проверяю…</small>}{failed&&<small role="alert" style={{color:"#9a3412"}}>Не подтверждено: {failed}</small>}{notice&&<small role="status">{notice}</small>}
-   <button type="button" style={btn} disabled={busy} onClick={()=>void work(list)}>Обновить</button>
+   <button type="button" className="signature-secondary-action" disabled={busy} onClick={()=>void work(list)}>Обновить маркировку</button>
    {data&&<>
-    <small>Очередь только из физически проверенных маркированных изделий для продажи. Товар на полке автоматически не добавляется. Ввод в оборот подтверждаем до предложения покупателю.</small>
-    {!data.writeEnabled&&<small>Пилот очереди ещё не включён. Никакие документы не изменяются.</small>}
-    <details><summary>Добавить проверенное изделие или пачку до продажи</summary>
+    {!data.writeEnabled&&<small>Ввод маркировки из ERP пока не включён.</small>}
+    {data.writeEnabled&&<details><summary>Добавить проверенное изделие или пачку до продажи</summary>
       <div style={{display:"grid",gap:8,marginTop:8}}>
        <div style={{display:"flex",gap:6}}><button style={mode==="single"?primary:btn} disabled={busy} onClick={()=>{setMode("single");setCode("");setPhysical(false);setCamera(false);}}>КИЗ изделия</button><button style={mode==="batch"?primary:btn} disabled={busy} onClick={()=>{setMode("batch");setCode("");setPhysical(false);setCamera(false);}}>QR готовой пачки</button></div>
        <button style={btn} disabled={busy||!data.writeEnabled} onClick={()=>setCamera(x=>!x)}>{camera?"Закрыть камеру":"Сканировать"}</button>
@@ -111,9 +131,10 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
        <label><input type="checkbox" checked={physical} disabled={busy||!code||!data.writeEnabled} onChange={e=>setPhysical(e.target.checked)}/> {mode==="batch"?"Пачка готова, все изделия в наличии, все КИЗ нанесены физически; проверил состав.":"Изделие в наличии, КИЗ физически нанесён."}</label>
        <button style={btn} disabled={busy||!data.writeEnabled||!code||!physical} onClick={()=>void add()}>Проверить и добавить на подпись</button>
       </div>
-    </details>
-    <button style={primary} disabled={busy||!data.writeEnabled||!data.queued} onClick={()=>void prepare()}>Сформировать документ · {Math.min(data.queued,1000)} шт.</button>
-    {!data.submitEnabled&&<small>Отправка с Рутокеном ещё не включена.</small>}
+    </details>}
+    {data.writeEnabled&&data.queued>0&&<button className="signature-secondary-action" disabled={busy} onClick={()=>void prepare()}>Сформировать документ на {Math.min(data.queued,1000)} кодов</button>}
+    {data.queued>0&&!data.writeEnabled&&<small role="status">Есть коды, формирование документа пока недоступно.</small>}
+    {!data.submitEnabled&&data.documents.some(r=>r.status==="prepared")&&<small>Подпись документа маркировки пока недоступна.</small>}
     {data.documents.map(row=><div key={row.id} style={{display:"grid",gap:7,padding:9,border:"1px solid #e2e8f0",borderRadius:8}}>
       <b>{row.code_count} шт. · {states[row.status]||row.status}</b>
       <small>{new Date(row.created_at).toLocaleString("ru-RU")}{row.external_id?" · ЧЗ: "+row.external_id:""}</small>
@@ -131,6 +152,7 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
       {["submitting","uncertain","rejected"].includes(row.status)&&<small style={{color:"#9a3412"}}>Не повторяйте отправку. Нужна ручная сверка в Честном ЗНАКЕ.</small>}
     </div>)}
    </>}
+  </div>}
   </div>}
  </section>;
 }

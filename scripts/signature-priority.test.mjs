@@ -23,3 +23,13 @@ test('incoming EDO queue is separated from outgoing and keeps unverified or part
  const report={readOnly:true,complete:true,total:2,needsOurSignature:1,documents:docs,results:{incoming:{complete:true,startOffset:0}}};
  const base=summarizeSignaturePriority({awaitingSignature:0},[]);const incoming=incomingSignatureSummary(report,{readOnly:true,complete:true,documents:[]});assert.equal(incoming.count,1);assert.equal(incoming.review,1);assert.equal(incoming.reconciled,0);const merged=includeIncomingSignature(base,incoming);assert.equal(merged.important,true);assert.equal(merged.updCount,0);assert.equal(merged.incomingCount,1);assert.equal(incomingSignatureSummary({...report,complete:false},null),null);assert.equal(incomingSignatureSummary({...report,documents:[docs[0],docs[0]]},null),null);
 });
+
+test("dashboard prioritizes legal document action and never displays a zero-code prepare button",async()=>{
+ const fs=await import('node:fs');
+ const layout=fs.readFileSync('src/pages/DashboardChzSignatureQueue.tsx','utf8');
+ const css=fs.readFileSync('src/pages/signature-priority.css','utf8');
+ assert.ok(layout.includes('className="signature-main-action" onClick={()=>setBatchEdoOpen(true)}>Подписать'));
+ assert.match(layout,/data\.writeEnabled&&data\.queued>0&&<button/);
+ assert.match(layout,/signature-marking-toggle/);
+ assert.match(css,/\.signature-main-action\{[^}]*width:100%/);
+});
