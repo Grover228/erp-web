@@ -27,7 +27,7 @@ Deno.serve(async req=>{
   if(b.action==='status')return reply(200,{ok:true,configured,readOnly:true,...SHOP});
   if(!configured)return reply(503,{ok:false,code:'key_not_configured'});
   if(b.action==='badge_preview'||b.action==='badge_orders_preview'){
-   const result=await readClient().functions.invoke('yandex-badge-fbs',{body:{action:b.action==='badge_preview'?'preview':'orders_preview'}});
+   const result=await readClient().functions.invoke('yandex-badge-fbs-preview',{body:{action:b.action==='badge_preview'?'preview':'orders_preview'}});
    if(result.error||!result.data||!['preview_only','orders_preview'].includes(result.data.mode))return reply(502,{ok:false,code:'badge_preview_unavailable'});
    return reply(200,{ok:true,readOnly:true,...result.data});
   }

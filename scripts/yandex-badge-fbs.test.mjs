@@ -65,3 +65,11 @@ test("migration and worker have dormant legal gates, shared locks and once-only 
  assert.match(edge,/YANDEX_BADGE_FBS_EXECUTE/);assert.match(edge,/YANDEX_BADGE_FBS_PUBLISH/);assert.match(edge,/YANDEX_BADGE_FBS_WRITE_API_KEY/);
  assert.match(edge,/mode:"preview_only"/);assert.match(edge,/yandex_badge_fbs_begin_sync/);
 });
+
+test("independently deployable preview has only read endpoints and no database writes or execution path",()=>{
+ const preview=readFileSync(new URL("../supabase/functions/yandex-badge-fbs-preview/index.ts",import.meta.url),"utf8");
+ assert.match(preview,/\["preview","orders_preview"\]/);
+ assert.match(preview,/serverAuth\(req\)/);
+ assert.doesNotMatch(preview,/offers\/stocks\/update|YANDEX_BADGE_FBS_WRITE_API_KEY|\.rpc\(|\.insert\(|\.update\(|\.upsert\(|\.delete\(/);
+ assert.doesNotMatch(preview,/yandex_badge_fbs_(control|orders|allocations|evidence)/);
+});

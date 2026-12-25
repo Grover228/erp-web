@@ -280,13 +280,13 @@ begin
  return jsonb_build_object('released',p_release,'pool',q-p_release);
 end $$;
 create function public.yandex_badge_fbs_begin_sync() returns uuid language plpgsql security invoker set search_path=''
-as $ declare lease uuid:=gen_random_uuid();begin
+as $$ declare lease uuid:=gen_random_uuid();begin
  update public.yandex_badge_fbs_control set sync_lease_id=lease,sync_lease_until=now()+interval '4 minutes',orders_review=true
  where campaign_id=143647382 and enabled and (sync_lease_id is null or sync_lease_until<now());
  if not found then raise exception 'sync_busy_or_disabled';end if;return lease;
-end $;
+end $$;
 create function public.yandex_badge_fbs_store_evidence(p_lease uuid,p_rows jsonb) returns boolean language plpgsql security invoker set search_path=''
-as $ declare c public.yandex_badge_fbs_control%rowtype;v jsonb;ts timestamptz;begin
+as $$ declare c public.yandex_badge_fbs_control%rowtype;v jsonb;ts timestamptz;begin
  select * into strict c from public.yandex_badge_fbs_control where campaign_id=143647382 for update;
  if not c.enabled or c.sync_lease_id is distinct from p_lease or c.sync_lease_until<now() then raise exception 'sync_lease_invalid';end if;
  if jsonb_typeof(p_rows) is distinct from 'array' or jsonb_array_length(p_rows)>500 then raise exception 'invalid_catalog_evidence';end if;
@@ -298,15 +298,15 @@ as $ declare c public.yandex_badge_fbs_control%rowtype;v jsonb;ts timestamptz;be
   values((v->>'item_id')::uuid,v->>'article',1745795,(v->>'remote_free')::integer,v->>'remote_status',ts,(v->>'eligible')::boolean)
   on conflict(item_id) do update set article=excluded.article,warehouse_id=excluded.warehouse_id,remote_free=excluded.remote_free,remote_status=excluded.remote_status,observed_at=excluded.observed_at,eligible=excluded.eligible;
  end loop;return true;
-end $;
+end $$;
 create function public.yandex_badge_fbs_end_sync(p_lease uuid,p_observed_at timestamptz,p_review boolean) returns boolean language plpgsql security invoker set search_path=''
-as $ begin
+as $$ begin
  if p_review is null or p_observed_at is null or p_observed_at not between now()-interval '4 minutes' and now() then raise exception 'invalid_sync_end';end if;
  update public.yandex_badge_fbs_control set sync_lease_id=null,sync_lease_until=null,last_orders_sync_at=p_observed_at,orders_review=p_review or exists(select 1 from public.yandex_badge_fbs_reviews where resolved_at is null) or exists(select 1 from public.yandex_badge_fbs_orders where review_reason is not null)
  where campaign_id=143647382 and enabled and sync_lease_id=p_lease and sync_lease_until>=now();
- return found;end $;
+ return found;end $$;
 
-do $
+do $$
 declare p regprocedure;
 begin
  foreach p in array array['public.yandex_badge_fbs_store_evidence(uuid,jsonb)'::regprocedure,'public.yandex_badge_fbs_begin_sync()'::regprocedure,'public.yandex_badge_fbs_end_sync(uuid,timestamptz,boolean)'::regprocedure,'public.yandex_badge_fbs_lock()'::regprocedure,'public.yandex_badge_fbs_surplus(uuid,text)'::regprocedure,'public.yandex_badge_fbs_allocate(uuid,text,integer)'::regprocedure,'public.yandex_badge_fbs_apply_order(uuid,jsonb)'::regprocedure,'public.yandex_badge_fbs_claim(uuid)'::regprocedure,'public.yandex_badge_fbs_finish(uuid,text)'::regprocedure,'public.yandex_badge_fbs_reconcile_zero(uuid,integer)'::regprocedure] loop
