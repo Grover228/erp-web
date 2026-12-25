@@ -16,8 +16,11 @@ export default function DashboardEdoUpdQueue({feed}:{feed:ReturnType<typeof useU
  const selected=documents?.filter(row=>row.id===expandedId);
  const lastRow=selected?.length===1?selected[0]:null;
  const pendingSelected=pending.some(row=>row.id===expandedId);
+ const summary=summarizeSignaturePriority(null,documents);
+ const showCount=!summary.updExact||summary.updCount>0;
+ if(!showCount&&!error&&!lastRow)return null;
  return <div className="dashboard-edo-upd" aria-label="УПД на подпись">
-   <small className="dashboard-edo-upd-count"><b>УПД на подпись: {signatureUpdText(summarizeSignaturePriority(null,documents))}</b></small>
+   {showCount&&<small className="dashboard-edo-upd-count"><b>УПД на подпись: {signatureUpdText(summary)}</b></small>}
    {error&&<small role="status">Статус ЭДО не подтверждён</small>}
    {pending.map(row=>{
      const expanded=expandedId===row.id;

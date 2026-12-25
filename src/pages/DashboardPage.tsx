@@ -2073,6 +2073,7 @@ const payoutConfirmButtonStyle: React.CSSProperties = {
 function StatCard({ label, value }: { label: string; value: string }) {
   return (
     <div
+      className="production-dashboard-stat-card"
       style={{
         background: "#fff",
         borderRadius: 16,
@@ -2107,6 +2108,7 @@ function Panel({
 }) {
   return (
     <section
+      className="production-dashboard-overview-panel"
       aria-label={title}
       style={{
         minWidth: 0,
