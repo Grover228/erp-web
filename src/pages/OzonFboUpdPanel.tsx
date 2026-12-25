@@ -4,8 +4,8 @@ import {edoInvokeErrorMessage} from "./edoInvokeError.mjs";
 import {supabase} from "../supabase";
 import {getCryptoProCertificates,signDocumentBytesWithCryptoPro,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
 
-type Upd={id:string;selection_id:string;original_filename:string;filename:string;order_number:string;document_number:string;document_date:string;quantity:number;status:string;edo_id?:string;upstream_status?:number|null;last_error?:string};
-type Reply={documents?:Upd[];document?:Upd;draftEnabled:boolean;importEnabled?:boolean;prepareSigningEnabled?:boolean;authEnabled?:boolean;sendEnabled:boolean;diagnosticApproved?:boolean;diagnosis?:{marking?:{originalCount:number;returnedCount:number;missing:number;added:number};formattingOnlyCount?:number};remoteStatus?:number|null;remoteStatusError?:string|null;xmlBase64?:string;sha256?:string;authorized?:boolean;uuid?:string;challenge?:string};
+type Upd={id:string;selection_id:string;original_filename:string;filename:string;order_number:string;document_number:string;document_date:string;quantity:number;status:string;edo_id?:string;upstream_status?:number|null;last_error?:string;autoPrepareEligible?:boolean};
+type Reply={documents?:Upd[];document?:Upd;draftEnabled:boolean;importEnabled?:boolean;prepareSigningEnabled?:boolean;autoPrepareEnabled?:boolean;autoPrepared?:boolean;authEnabled?:boolean;sendEnabled:boolean;diagnosticApproved?:boolean;diagnosis?:{marking?:{originalCount:number;returnedCount:number;missing:number;added:number};formattingOnlyCount?:number};remoteStatus?:number|null;remoteStatusError?:string|null;xmlBase64?:string;sha256?:string;authorized?:boolean;uuid?:string;challenge?:string};
 export const updStatusLabels:Record<string,string>={imported:"Проверен · готов к загрузке в ЭДО",uploading:"Загружается",draft_received:"Черновик загружен · проверяем XML",ready_to_sign:"На подпись",sending:"Отправляется",sent:"Отправлен",delivered_no_signature:"Доставлен · подпись не требуется",delivered_awaiting_recipient:"Доставлен · ждёт подписи",recipient_signed:"Подписан получателем",needs_review:"Нужна сверка",uncertain:"Ответ не подтверждён"};
 export function describeUpdStatus(row:Upd){
  if((row.status==="ready_to_sign"&&!isVerifiedReadyToSign(row))||(["delivered_no_signature","recipient_signed"].includes(row.status)&&!isVerifiedFinalUpd(row)))return "Статус требует сверки";
@@ -19,10 +19,30 @@ async function invoke(action:string,params:Record<string,unknown>={}):Promise<Re
  if(!data||data.error)throw Error(String(data?.error||"Ответ ЭДО не подтверждён"));
  return data;
 }
+// Dashboard and FBO share this feed. Server emits eligibility; never hard-code a document in UI.
+const autoPreparations=new Map<string,Promise<Reply|null>>();
+function automaticPreparation(row:Upd){
+ if(row.autoPrepareEligible!==true||row.status!=="needs_review"||!row.edo_id)return Promise.resolve(null);
+ const key=`erp:edo-auto-prepare:${row.id}:${row.edo_id}`;
+ const existing=autoPreparations.get(key);if(existing)return existing;
+ try{if(window.sessionStorage.getItem(key))return Promise.resolve(null);window.sessionStorage.setItem(key,"attempted")}catch{/* in-memory dedupe still applies */}
+ const task=invoke("auto_prepare",{id:row.id,edoId:row.edo_id}).then(r=>{if(r.document?.status==="ready_to_sign")window.dispatchEvent(new Event("erp:edo-upd"));return r}).catch(()=>null);
+ autoPreparations.set(key,task);return task;
+}
 export function useUpdList(enabled=true){
  const [result,setResult]=useState<Reply|null>(null),[error,setError]=useState("");
  const request=useRef(0);
- async function reload(){const id=++request.current;try{const r=await invoke("list");if(!Array.isArray(r.documents))throw Error("Список не подтверждён");if(id===request.current){setResult(r);setError("");}return r;}catch(e){if(id===request.current){setResult(null);setError(e instanceof Error?e.message:"ЭДО недоступен");}return null}}
+ async function reload(){const id=++request.current;try{
+  const r=await invoke("list");if(!Array.isArray(r.documents))throw Error("Список не подтверждён");
+  if(id!==request.current)return null;
+  setResult(r);setError("");
+  if(r.autoPrepareEnabled===true){
+   const initialized=await Promise.all(r.documents.filter(x=>x.autoPrepareEligible===true).map(automaticPreparation));
+   const updates=new Map(initialized.filter(x=>x?.document).map(x=>[x!.document!.id,x!.document!]));
+   if(updates.size&&id===request.current){const next={...r,documents:r.documents.map(x=>updates.get(x.id)||x)};setResult(next);return next;}
+  }
+  return r;
+ }catch(e){if(id===request.current){setResult(null);setError(e instanceof Error?e.message:"ЭДО недоступен");}return null}}
  useEffect(()=>{if(!enabled){setResult(null);setError("");return;}void reload();const refresh=()=>{void reload()};window.addEventListener("focus",refresh);window.addEventListener("erp:edo-upd",refresh);const timer=window.setInterval(refresh,60000);return()=>{window.removeEventListener("focus",refresh);window.removeEventListener("erp:edo-upd",refresh);window.clearInterval(timer);request.current++;}},[enabled]);
  return {result,error,reload};
 }
@@ -45,8 +65,8 @@ export default function OzonFboUpdPanel({selectionId,completed,feed}:{selectionI
  const lock=useRef(false);
  useEffect(()=>{setDiagnostic(null);setNotice("");setConfirmed(false);},[selectionId]);
  useEffect(()=>{if(row?.id||result?.authEnabled||result?.draftEnabled)void invoke("auth_status").then(r=>setAuthorized(r.authorized===true)).catch(()=>setAuthorized(null))},[row?.id,result?.authEnabled,result?.draftEnabled]);
- async function refreshDraft(){await work(async()=>{if(!row?.edo_id)return;setDiagnostic(null);const r=await invoke("refresh",{id:row.id});setDiagnostic(r);setNotice(r.diagnosticApproved===true?"Сверка пройдена. Черновик остаётся неподписанным.":r.remoteStatus===0?"Черновик найден. Проверьте результаты сверки.":"Статус ЭДО получен; проверьте результаты.")})}
- async function prepareSigning(){if(!row?.edo_id||!result?.prepareSigningEnabled||diagnostic?.diagnosticApproved!==true||authorized!==true)return;await work(async()=>{if(!window.confirm("Закрепить проверенный черновик для будущей подписи? Документ не будет подписан или отправлен."))return;const r=await invoke("prepare_signing",{id:row.id,edoId:row.edo_id,confirmed:true});setNotice(r.document?.status==="ready_to_sign"?"Черновик подготовлен к подписи. Отправки не было.":"Подготовка не подтверждена.")})}
+ async function refreshDraft(){await work(async()=>{if(!row?.edo_id)return;setDiagnostic(null);const r=await invoke("refresh",{id:row.id});setDiagnostic(r);setNotice(r.autoPrepared===true?"Сверка пройдена. УПД автоматически перемещён в «На подпись». Отправки не было.":r.diagnosticApproved===true?"Сверка пройдена. Черновик остаётся неподписанным.":r.remoteStatus===0?"Черновик найден. Проверьте результаты сверки.":"Статус ЭДО получен; проверьте результаты.")})}
+
  async function work(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setNotice("");try{await fn();await reload();window.dispatchEvent(new Event("erp:edo-upd"))}catch(e){setNotice(e instanceof Error?e.message:"Не удалось выполнить операцию")}finally{lock.current=false;setBusy(false)}}
  async function upload(file:File){await work(async()=>{if(file.size>2*1024*1024)throw Error("XML больше 2 МБ");const r=await invoke("import",{selectionId,filename:file.name,xmlBase64:base64(new Uint8Array(await file.arrayBuffer()))});setNotice(r.document?"УПД проверен и сохранён":"Сохранение не подтверждено")})}
  async function loadCerts(){await work(async()=>{const now=Date.now(),valid=(await getCryptoProCertificates()).filter(c=>c.hasPrivateKey&&Date.parse(c.validFrom)<=now&&Date.parse(c.validTo)>now);setCerts(valid);setThumb(valid.length===1?valid[0].thumbprint:"");if(!valid.length)throw Error("Нет действующего сертификата УКЭП")})}
@@ -86,8 +106,8 @@ export default function OzonFboUpdPanel({selectionId,completed,feed}:{selectionI
        {diagnostic?.diagnosticApproved===true&&<><small>Документ и товары совпадают. Пробелы: {diagnostic.diagnosis?.formattingOnlyCount??0}; способ подтверждения полномочий исправлен на данные УКЭП.</small><small>Подпись и отправка не выполнены.</small></>}
        {diagnostic?.remoteStatusError&&<small role="alert">{diagnostic.remoteStatusError}</small>}
        {diagnostic?.diagnosis&&diagnostic.diagnosticApproved!==true&&<small role="alert">Изменения требуют повторной проверки.</small>}
-       {row.status==="needs_review"&&<><button style={btn} disabled={busy||!result?.prepareSigningEnabled||diagnostic?.diagnosticApproved!==true||authorized!==true} onClick={()=>void prepareSigning()}>Подготовить к подписи</button>
-       <small>{!result?.prepareSigningEnabled?"Подготовка подписи ожидает разрешения владельца.":diagnostic?.diagnosticApproved!==true?"Сначала подтвердите сверку черновика.":authorized!==true?"Необходимо войти в ЭДО через УКЭП.":"Подготовка закрепит файл без отправки."}</small></>}
+       {row.status==="needs_review"&&<small>{result?.autoPrepareEnabled&&row.autoPrepareEligible?"После подтверждённой сверки УПД автоматически попадёт в «На подпись».":"Для автоматического переноса требуется подтверждённая сверка черновика."}</small>}
+       {row.status==="ready_to_sign"&&<small>УПД автоматически размещён в «На подпись». Документ не подписан и не отправлен.</small>}
        {!result?.sendEnabled&&<small>Подписание и отправка пока отключены.</small>}
       </div>}
      {row.status==="imported"&&<button style={btn} disabled={busy||!result?.draftEnabled||authorized!==true} onClick={()=>void work(async()=>{if(window.confirm("Загрузить проверенный УПД в ЭДО Лайт в качестве черновика?"))await invoke("create_draft",{id:row.id,confirmed:true})})}>Загрузить черновик в ЭДО</button>}

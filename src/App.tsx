@@ -21,6 +21,8 @@ import PushNotificationsPanel from "./components/PushNotificationsPanel";
 import FinancePage from "./pages/FinancePage";
 import OzonPage from "./pages/OzonPage";
 import YandexMarketPage from "./pages/YandexMarketPage";
+import MarketplaceTabs from "./pages/MarketplaceTabs";
+import {isMarketplaceScreen,isMarketplaceMenuActive,marketplaceMenuTarget,marketplaceLaunchScreen,type MarketplaceScreen} from "./pages/marketplaceNavigation.mjs";
 import FboMobilePage from "./pages/FboMobilePage";
 import BusinessManagementPage from "./pages/BusinessManagementPage";
 import DashboardBatchLabels from "./pages/DashboardBatchLabels";
@@ -98,7 +100,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.25-259";
+const APP_BUILD = "2026.12.25-260";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -153,7 +155,9 @@ function App() {
       if (new URL(window.location.href).searchParams.get("erp_screen") === "employee-home") {
         return "employee-home";
       }
-      if (new URL(window.location.href).searchParams.get("erp_screen") === "ozon") return "ozon";
+      const launchParams = new URL(window.location.href).searchParams;
+      const marketplaceLaunch = marketplaceLaunchScreen(launchParams.get("erp_screen"),launchParams.get("marketplace"));
+      if (marketplaceLaunch) return marketplaceLaunch;
       if (new URL(window.location.href).searchParams.get("erp_screen") === "dashboard") return "dashboard";
       const saved = window.localStorage.getItem(SCREEN_STORAGE_KEY);
 
@@ -172,6 +176,7 @@ function App() {
 
     return "dashboard";
   });
+  const lastMarketplace = useRef<MarketplaceScreen>(isMarketplaceScreen(currentScreen)?currentScreen:"ozon");
   const [directoryRecord, setDirectoryRecord] = useState<{ key: string; id: string } | null>(null);
   const directoryRecordId = (key: string) => directoryRecord?.key === key ? directoryRecord.id : undefined;
   const [productionInitialTab, setProductionInitialTab] =
@@ -201,6 +206,7 @@ function App() {
   const userMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (isMarketplaceScreen(currentScreen)) lastMarketplace.current=currentScreen;
     if (currentScreen === "ozon") {
       setOzonVisited(true);
     }
@@ -241,8 +247,7 @@ function App() {
     },
     canViewWarehouse && { key: "warehouse" as Screen, label: "Склад 📦" },
     canViewFinance && { key: "finance" as Screen, label: "Финансы 💰" },
-    canViewOzon && { key: "ozon" as Screen, label: "Ozon 🟦" },
-    isAdmin && { key: "yandex-market" as Screen, label: "Яндекс Маркет" },
+    canViewOzon && { key: "ozon" as Screen, label: "Маркетплейсы" },
     isAdmin && { key: "website" as Screen, label: "Сайт 🌐" },
     canViewChestnyZnak && { key: "chestny-znak" as Screen, label: "Честный ЗНАК 🟨" },
     { key: "employee-home" as Screen, label: "Моя смена 👤" },
@@ -275,10 +280,8 @@ function App() {
       ? "Финансы"
       : currentScreen === "fbo-mobile"
       ? "Быстрая комплектация FBO"
-      : currentScreen === "yandex-market"
-      ? "Яндекс Маркет"
-      : currentScreen === "ozon"
-      ? "Ozon"
+      : isMarketplaceScreen(currentScreen)
+      ? "Маркетплейсы"
       : currentScreen === "chestny-znak-test"
       ? "Честный ЗНАК — тест"
       : currentScreen === "chestny-znak"
@@ -392,6 +395,7 @@ function App() {
       window.localStorage.setItem(SCREEN_STORAGE_KEY, currentScreen);
       const launchUrl = new URL(window.location.href);
       if (launchUrl.searchParams.has("erp_screen")) {
+        if(launchUrl.searchParams.get("erp_screen")==="marketplaces")launchUrl.searchParams.delete("marketplace");
         launchUrl.searchParams.delete("erp_screen");
         window.history.replaceState(null, "", launchUrl.toString());
       }
@@ -993,7 +997,7 @@ function App() {
     }
 
     if (currentScreen === "website") return isAdmin ? <WebsitePage /> : renderAccessDenied();
-    if (currentScreen === "yandex-market") return isAdmin ? <YandexMarketPage /> : renderAccessDenied();
+    if (currentScreen === "yandex-market") return isAdmin ? <section id="marketplace-panel-yandex-market" role="tabpanel" aria-labelledby="marketplace-tab-yandex-market"><YandexMarketPage /></section> : renderAccessDenied();
 
     if (currentScreen === "warehouse") {
       if (!canViewWarehouse) return renderAccessDenied();
@@ -1275,7 +1279,7 @@ function App() {
                     currentScreen === "warehouse") ||
                   (item.key === "website" && currentScreen === "website") ||
                   (item.key === "finance" && currentScreen === "finance") ||
-                  (item.key === "ozon" && (currentScreen === "ozon" || currentScreen === "fbo-mobile")) ||
+                  (item.key === "ozon" && isMarketplaceMenuActive(currentScreen)) ||
                   (item.key === "chestny-znak" && (currentScreen === "chestny-znak" || currentScreen === "chestny-znak-test")) ||
                   (item.key === "fbo-mobile" && currentScreen === "fbo-mobile") ||
                   (item.key === "valera" && currentScreen === "valera") ||
@@ -1335,7 +1339,7 @@ function App() {
                           setCurrentScreen("yandex-market");
                           break;
                         case "ozon":
-                          setCurrentScreen("ozon");
+                          setCurrentScreen(marketplaceMenuTarget(currentScreen,lastMarketplace.current));
                           break;
                         case "chestny-znak":
                           setCurrentScreen("chestny-znak");
@@ -1822,12 +1826,16 @@ function App() {
             </div>
           )}
 
-          {canViewOzon && ozonVisited && (
-            <div style={{ display: currentScreen === "ozon" ? "block" : "none", minWidth: 0 }}>
-              <OzonPage openFbsRequest={ozonFbsRequest} />
+          {canViewOzon && isMarketplaceScreen(currentScreen) && (
+            <MarketplaceTabs active={currentScreen} onChange={screen=>setCurrentScreen(screen)} />
+          )}
+          {canViewOzon && (ozonVisited || isMarketplaceScreen(currentScreen)) && (
+            <div id="marketplace-panel-ozon" role="tabpanel" aria-labelledby="marketplace-tab-ozon" hidden={currentScreen!=="ozon"} style={{ display: currentScreen === "ozon" ? "block" : "none", minWidth: 0 }}>
+              {ozonVisited && <OzonPage openFbsRequest={ozonFbsRequest} />}
             </div>
           )}
 
+          {canViewOzon && currentScreen === "ozon" && <section id="marketplace-panel-yandex-market" role="tabpanel" aria-labelledby="marketplace-tab-yandex-market" hidden />}
           {currentScreen !== "ozon" && renderContent()}
         </div>
       </main>

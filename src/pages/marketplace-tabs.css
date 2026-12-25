@@ -1,0 +1,7 @@
+.marketplace-tabs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px;max-width:460px;width:100%;min-width:0;border:1px solid var(--erp-border,#dbe4f0);border-radius:11px;background:var(--erp-surface-soft,#f1f5f9);padding:4px;margin:0 0 12px;box-sizing:border-box}
+.marketplace-tabs button{min-width:0;min-height:40px;border:1px solid transparent;border-radius:8px;padding:7px 6px;background:transparent;color:var(--erp-text-muted,#475569);font-size:14px;line-height:1.2;font-weight:750;cursor:pointer;overflow-wrap:anywhere}
+.marketplace-tabs button[aria-selected="true"]{background:var(--erp-surface,#fff);border-color:var(--erp-border,#cbd5e1);color:#005bff;box-shadow:0 1px 4px rgba(15,23,42,.08)}
+.marketplace-tabs button:focus-visible{outline:2px solid #005bff;outline-offset:1px}
+html[data-erp-theme="dark"] .marketplace-tabs button[aria-selected="true"]{color:#9cc1ff;border-color:#506e9f}
+html[data-erp-theme="dark"] .marketplace-tabs button:focus-visible{outline-color:#9cc1ff}
+@media(max-width:390px){.marketplace-tabs{gap:3px;padding:3px;margin-bottom:8px}.marketplace-tabs button{min-height:40px;font-size:13px}}
