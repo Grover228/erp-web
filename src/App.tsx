@@ -20,6 +20,7 @@ import EmployeeMobilePage from "./pages/EmployeeMobilePage";
 import PushNotificationsPanel from "./components/PushNotificationsPanel";
 import FinancePage from "./pages/FinancePage";
 import OzonPage from "./pages/OzonPage";
+import YandexMarketPage from "./pages/YandexMarketPage";
 import FboMobilePage from "./pages/FboMobilePage";
 import BusinessManagementPage from "./pages/BusinessManagementPage";
 import DashboardBatchLabels from "./pages/DashboardBatchLabels";
@@ -51,6 +52,7 @@ type Screen =
   | "website"
   | "finance"
   | "ozon"
+  | "yandex-market"
   | "fbo-mobile"
   | "chestny-znak"
   | "chestny-znak-test"
@@ -110,7 +112,7 @@ function isScreen(value: string | null): value is Screen {
     value === "production-planning" ||
     value === "warehouse" || value === "website" ||
     value === "finance" ||
-    value === "ozon" || value === "fbo-mobile" ||
+    value === "ozon" || value === "yandex-market" || value === "fbo-mobile" ||
     value === "chestny-znak" ||
     value === "chestny-znak-test" ||
     value === "scanner" ||
@@ -240,6 +242,7 @@ function App() {
     canViewWarehouse && { key: "warehouse" as Screen, label: "Склад 📦" },
     canViewFinance && { key: "finance" as Screen, label: "Финансы 💰" },
     canViewOzon && { key: "ozon" as Screen, label: "Ozon 🟦" },
+    isAdmin && { key: "yandex-market" as Screen, label: "Яндекс Маркет" },
     isAdmin && { key: "website" as Screen, label: "Сайт 🌐" },
     canViewChestnyZnak && { key: "chestny-znak" as Screen, label: "Честный ЗНАК 🟨" },
     { key: "employee-home" as Screen, label: "Моя смена 👤" },
@@ -272,6 +275,8 @@ function App() {
       ? "Финансы"
       : currentScreen === "fbo-mobile"
       ? "Быстрая комплектация FBO"
+      : currentScreen === "yandex-market"
+      ? "Яндекс Маркет"
       : currentScreen === "ozon"
       ? "Ozon"
       : currentScreen === "chestny-znak-test"
@@ -337,6 +342,8 @@ function App() {
       ? "Счета, платежи и движение средств"
       : currentScreen === "fbo-mobile"
       ? "Сканирование пачек и сбор коробок"
+      : currentScreen === "yandex-market"
+      ? "Сверка каталога и остатков"
       : currentScreen === "ozon"
       ? "Начисления, удержания, себестоимость и прибыль"
       : currentScreen === "chestny-znak-test"
@@ -487,7 +494,7 @@ function App() {
       return;
     }
 
-    if ((currentScreen === "website" || currentScreen === "website-order-statuses") && !isAdmin) {
+    if ((currentScreen === "website" || currentScreen === "website-order-statuses" || currentScreen === "yandex-market") && !isAdmin) {
       setCurrentScreen("employee-home");
       return;
     }
@@ -741,7 +748,7 @@ function App() {
       currentScreen === "website" ||
       currentScreen === "finance" ||
       currentScreen === "fbo-mobile" ||
-      currentScreen === "ozon"
+      currentScreen === "ozon" || currentScreen === "yandex-market"
     ) {
       setCurrentScreen(getDefaultScreen());
       return;
@@ -986,6 +993,7 @@ function App() {
     }
 
     if (currentScreen === "website") return isAdmin ? <WebsitePage /> : renderAccessDenied();
+    if (currentScreen === "yandex-market") return isAdmin ? <YandexMarketPage /> : renderAccessDenied();
 
     if (currentScreen === "warehouse") {
       if (!canViewWarehouse) return renderAccessDenied();
@@ -1322,6 +1330,9 @@ function App() {
                           break;
                         case "fbo-mobile":
                           setCurrentScreen("fbo-mobile");
+                          break;
+                        case "yandex-market":
+                          setCurrentScreen("yandex-market");
                           break;
                         case "ozon":
                           setCurrentScreen("ozon");

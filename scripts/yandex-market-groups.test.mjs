@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';import {classifyErp,stockEligibility} from '../supabase/functions/yandex-market-readonly/groups.mjs';
+const wipe={id:'29a626fa-fad8-4c9c-9f55-44d057167ce9',kind:'product',article:'sal-001',category:'Салфетки',active:true,stock:{status:'ledger_verified',available:14}};
+const scope={verified:true,warehouseIds:[1]},row={offerId:'sal-001',match:'exact_active',erp:wipe,inCampaign:true,archived:false,errors:0,campaignAvailable:true,campaignStatus:'PUBLISHED',stockComparison:{marketMinusErpAvailable:-14}};
+assert.equal(classifyErp(wipe),'wipes');assert.equal(stockEligibility(row,scope).ready,true);
+for(const mod of [{match:'ambiguous'},{offerId:'SAL-001'},{errors:1},{archived:true},{campaignAvailable:false},{stockComparison:null}])assert.equal(stockEligibility({...row,...mod},scope).ready,false);
+for(const mod of [{kind:'resale_product'},{id:'unknown'},{article:'sal-002'},{category:'Шапки'},{active:false}])assert.equal(stockEligibility({...row,erp:{...wipe,...mod}},scope).policy,'read_only');
+assert.equal(stockEligibility(row,{verified:false,warehouseIds:[1]}).ready,false);
+assert.equal(classifyErp({kind:'product',id:'a8f03434-a82b-467f-a281-999d3cae4c54'}),'shorts');
+assert.equal(classifyErp({kind:'resale_product',article:'led-audi',name:'Шильдик Audi',id:'unknown'}),'other');
+assert.equal(classifyErp({"id":"ab3d7954-14b8-4010-9750-fbb3b849cb7f","article":"led-amg","kind":"resale_product"}),'badges');
+console.log('Yandex group and positive-stock policy tests passed');
