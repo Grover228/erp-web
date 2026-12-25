@@ -1,3 +1,4 @@
+import EdoBatchSigning from './EdoBatchSigning';
 import DashboardEdoUpdQueue from "./DashboardEdoUpdQueue";
 import type {SignaturePriorityFeed} from "./useSignaturePriority";
 import {signatureUpdText} from "./signaturePriority.mjs";
@@ -86,12 +87,15 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
    }finally{setSignDoc("");setSignConfirmed(false);await list();}
   });
  }
+ const [batchEdoOpen,setBatchEdoOpen]=useState(false);
+ const incomingReady=priority.incoming.data?.signable??[];
  return <section id="erp-signature-queue" className="production-fbs-tasks" aria-label="На подпись" style={{display:"grid",gap:open?9:0,padding:open?undefined:0}}>
   <button type="button" className="signature-priority-header" data-important={priority.summary.important} aria-expanded={open} onClick={()=>{toggle();if(!open&&!lock.current)void work(list);}} style={{...btn,display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",textAlign:"left",flexWrap:"wrap",gap:8,background:"#fff",borderColor:"#cbd5e1",color:"#0f172a"}}>
    <span className="signature-priority-count"><b>На подпись: {priority.summary.codes===null?"—":priority.summary.codes+" кодов"}</b><small>Исходящие УПД: {signatureUpdText(priority.summary)} док.</small><small>Входящие ЭДО: {priority.summary.incomingCount??"—"}</small>{priority.summary.important&&<span className="signature-priority-marker">Важно</span>}</span><span>{open?"⌃":"Открыть документы ›"}</span>{priority.summary.unknown&&<small>Часть статусов не подтверждена</small>}
   </button>
   <DashboardEdoUpdQueue feed={priority.edo}/>
-  {onOpenIncomingEdo&&(priority.summary.incomingCount!==0||open)&&<div className="dashboard-edo-upd" aria-label="Входящие ЭДО"><div className="dashboard-edo-upd-outcome"><b>Входящие ЭДО: {priority.summary.incomingCount??"—"} требуют внимания</b><button type="button" onClick={onOpenIncomingEdo}>Открыть ЭДО →</button></div>{priority.summary.incomingCount!==null&&<small>Сверено с учётом: {priority.summary.incomingReconciled??0} · Нужно разобрать: {priority.summary.incomingReview??0}</small>}{priority.summary.incomingUnknown&&<small>Часть статусов или сверка не подтверждены; это не разрешение на подпись.</small>}</div>}
+  {onOpenIncomingEdo&&(priority.summary.incomingCount!==0||open)&&<div className="dashboard-edo-upd" aria-label="Входящие ЭДО"><div className="dashboard-edo-upd-outcome"><b>Входящие ЭДО: {priority.summary.incomingCount??"—"} требуют внимания</b><button type="button" onClick={onOpenIncomingEdo}>Открыть ЭДО →</button>{incomingReady.length>0&&<button type="button" className="edo-archive__primary" onClick={()=>setBatchEdoOpen(true)}>Подписать ({incomingReady.length})</button>}</div>{priority.summary.incomingCount!==null&&<small>Сверено с учётом: {priority.summary.incomingReconciled??0} · Нужно разобрать: {priority.summary.incomingReview??0}</small>}{priority.summary.incomingUnknown&&<small>Часть статусов или сверка не подтверждены; это не разрешение на подпись.</small>}</div>}
+  {batchEdoOpen&&<EdoBatchSigning candidates={incomingReady} initialSelected={incomingReady.map(c=>c.documentKey)} onClose={()=>{setBatchEdoOpen(false);void priority.incoming.reload()}}/>}
   {open&&<div style={{display:"grid",gap:9,background:"#fff",padding:12,border:"1px solid #e2e8f0",borderRadius:10}}>
    {busy&&<small role="status">Проверяю…</small>}{failed&&<small role="alert" style={{color:"#9a3412"}}>Не подтверждено: {failed}</small>}{notice&&<small role="status">{notice}</small>}
    <button type="button" style={btn} disabled={busy} onClick={()=>void work(list)}>Обновить</button>

@@ -64,3 +64,16 @@ html[data-erp-theme="dark"] .edo-archive__signed-confirmation{color:#86efac}
 .edo-archive__amount{display:grid;gap:3px;padding:10px;border-radius:8px;border:1px solid var(--border,#cbd5e1)}.edo-archive__amount strong{font-size:26px;line-height:1.1}
 html[data-erp-theme="dark"] .edo-archive__modal{background:#171e29;color:#e8edf4}
 @media(max-width:600px){.edo-archive__modal{width:calc(100% - 14px);max-height:94dvh;border-radius:12px}.edo-archive__modal-shell{max-height:94dvh}.edo-archive__modal-header,.edo-archive__modal-footer,.edo-archive__modal-body{padding:9px 10px}.edo-archive__modal-header h2{font-size:17px}}
+.edo-archive__batch-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;border:1px solid var(--border,#cbd5e1);border-radius:8px;padding:9px;cursor:pointer}.edo-archive__batch-row span{display:grid;gap:3px;font-size:13px}.edo-archive__batch-row small{opacity:.75}.edo-archive__modal button{cursor:pointer;min-height:34px;padding:6px 9px;border:1px solid var(--border,#cbd5e1);border-radius:7px;background:transparent;color:inherit;font-weight:650}.edo-archive__modal button:disabled{opacity:.48;cursor:default}.edo-archive__modal .edo-archive__primary{background:#245edb;color:#fff;border-color:#245edb}.edo-archive__modal input[type=checkbox]{width:18px;height:18px;accent-color:#245edb}
+/* Archive table is the work surface. No giant diagnostic-card wall. */
+.edo-archive__toolbar,.edo-archive__table-actions{display:flex;align-items:end;gap:7px;flex-wrap:wrap}
+.edo-archive__toolbar label{display:grid;gap:3px;font-size:12px}.edo-archive__toolbar input{min-width:180px;max-width:100%;background:transparent;border:1px solid var(--border,#cbd5e1);border-radius:7px;color:inherit;padding:7px}
+.edo-archive__table-actions{align-items:center}.edo-archive__table-actions .edo-archive__primary{background:#245edb;color:#fff;border-color:#245edb}
+.edo-archive__list-head{display:flex;justify-content:space-between;align-items:center;gap:7px;padding:5px 2px}
+.edo-archive__table-scroll{overflow-x:auto;min-width:0}.edo-archive__table th,.edo-archive__table td{padding:7px 6px;vertical-align:middle}
+.edo-archive__table th button.edo-archive__sort{white-space:nowrap;border:0;padding:1px 0;min-height:22px;font-size:12px;text-align:left}
+.edo-archive__table input[type=checkbox],.edo-archive__mobile-row input[type=checkbox]{accent-color:#245edb;width:17px;height:17px}
+.edo-archive__status{font-size:12px}.edo-archive__status--ready{color:#15803d;font-weight:750}.edo-archive__status--hold{color:#b45309;font-weight:650}
+html[data-erp-theme="dark"] .edo-archive__status--ready{color:#86efac}html[data-erp-theme="dark"] .edo-archive__status--hold{color:#fbbf24}
+.edo-archive__mobile-sort{display:none!important}.edo-archive__mobile-row{display:flex;gap:7px;align-items:center;justify-content:space-between}
+@media(max-width:720px){.edo-archive__table-scroll{display:none}.edo-archive__mobile-sort{display:grid!important}.edo-archive__toolbar label{flex:1;min-width:100px}.edo-archive__toolbar input{min-width:100px}.edo-archive__list-head small{display:none}}
