@@ -1305,6 +1305,53 @@ export default function Production({
     }
   }
 
+  // Universal rule: exactly one automatic print job per new batch and kind.
+  // A deterministic id keeps a retry from generating a second label set.
+  async function automaticPrintJobId(batchId: string, kind: "qr" | "chz_labels") {
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`erp-auto-print:${batchId}:${kind}`)));
+    hash[6] = (hash[6] & 15) | 80;
+    hash[8] = (hash[8] & 63) | 128;
+    const hex = Array.from(hash.slice(0, 16), b => b.toString(16).padStart(2, "0")).join("");
+    return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20,32)].join("-");
+  }
+  async function enqueueAutomaticBatchPrint(batchId: string, kind: "qr" | "chz_labels", payload: Record<string, unknown>) {
+    const id = await automaticPrintJobId(batchId, kind);
+    const existing = await supabase.from("print_jobs").select("id,status,payload").eq("job_type", kind).contains("payload",{batchId}).limit(10);
+    if (existing.error) throw existing.error;
+    if (existing.data?.length) {
+      if (existing.data.some(row => row.status === "pending" || row.status === "claimed" || row.status === "printed")) return;
+      throw new Error("Предыдущая печать не подтверждена; проверьте очередь.");
+    }
+    const job = await supabase.from("print_jobs").insert({id,printer_code:"xprinter-main",job_type:kind,payload}).select("id,status").single();
+    if (job.error || !job.data?.id) {
+      // Check one exact id after an uncertain response; never repeat POST automatically.
+      const retry = await supabase.from("print_jobs").select("id,status,payload").eq("id",id).maybeSingle();
+      if(retry.error || retry.data?.payload?.batchId !== batchId || !["pending","claimed","printed"].includes(String(retry.data.status)))
+        throw new Error("Очередь печати не подтвердила задание; проверьте журнал.");
+    }
+  }
+  async function enqueueNewBatchQr(item: GeneratedQr, batchId:string, orderId:string) {
+    await enqueueAutomaticBatchPrint(batchId,"qr",{
+      printerName:"Xprinter XP-365B",batchNumber:item.batchNumber,productName:item.payload.product_name,
+      article:item.payload.product_article||"",quantity:item.payload.quantity,qrDataUrl:item.dataUrl,
+      batchId,productionOrderId:orderId,
+    });
+  }
+  async function enqueueNewBatchChz(batchId:string,orderId:string,batchNumber:string,required:number,expectedGtin:string) {
+    const result=await supabase.rpc("get_chz_batch_label_payloads",{p_batch_id:batchId});
+    if(result.error)throw result.error;
+    const rows=Array.isArray(result.data)?result.data:[];
+    if(rows.length!==required || rows.some((r:any)=>!r.code_id||!r.code||r.gtin!==expectedGtin||r.batch_id!==batchId||r.production_order_id!==orderId||r.printed_at))
+      throw new Error("Полный набор новых этикеток ЧЗ не подтверждён; печать остановлена.");
+    const codeIds=rows.map((r:any)=>String(r.code_id));
+    if(new Set(codeIds).size!==required || new Set(rows.map((r:any)=>String(r.code))).size!==required)throw new Error("Найдены повторяющиеся коды ЧЗ.");
+    const labels=rows.map((r:any)=>({codeId:String(r.code_id),code:String(r.code),gtin:String(r.gtin),article:String(r.article||""),brand:String(r.brand||"СТРИТСТРИМ"),productName:String(r.label_name||r.product_name||"Изделие"),color:String(r.color_name||""),size:String(r.size_name||""),composition:String(r.composition||""),barcode:String(r.barcode||"")}));
+    const first=labels[0];
+    if(!first||labels.some((x:any)=>x.article!==first.article||x.brand!==first.brand||x.productName!==first.productName||x.color!==first.color||x.size!==first.size||x.composition!==first.composition||x.barcode!==first.barcode))
+      throw new Error("Данные этикеток ЧЗ не совпадают; печать остановлена.");
+    await enqueueAutomaticBatchPrint(batchId,"chz_labels",{printerName:"Xprinter XP-365B",batchNumber,batchId,productionOrderId:orderId,codeIds,labels});
+  }
+
   async function printQrLabel(item: GeneratedQr) {
     try {
       setMessage("");
@@ -1328,6 +1375,12 @@ export default function Production({
       if (userError) throw userError;
       if (!user) throw new Error("Для печати нужно войти в ERP");
 
+      const existing = await supabase.from("print_jobs").select("id,status").eq("job_type","qr").contains("payload",{batchId:batch.id}).limit(10);
+      if(existing.error)throw existing.error;
+      if(existing.data?.some(x=>x.status==="pending"||x.status==="claimed")){
+        setMessage("QR пачки уже в очереди печати.");return;
+      }
+      if(existing.data?.some(x=>x.status==="printed")&&!window.confirm("QR этой пачки уже напечатан. Напечатать повторно?"))return;
       const { data: job, error: queueError } = await supabase
         .from("print_jobs")
         .insert({
@@ -1762,6 +1815,13 @@ export default function Production({
           throw new Error("Пачка создана без идентификатора. Коды ЧЗ не могут быть закреплены.");
         }
 
+        let qrQueueNote="";
+        try {
+          await enqueueNewBatchQr(qrItem,createdBatch.id,order.id);
+          qrQueueNote=" QR пачки поставлен в очередь.";
+        } catch (printCause) {
+          qrQueueNote=" QR в очереди не подтверждён; проверьте журнал, при необходимости напечатайте вручную.";
+        }
         try {
           const { data: allocatedCodes, error: allocationError } = await supabase.rpc(
             "allocate_chz_codes_to_batch",
@@ -1783,6 +1843,14 @@ export default function Production({
               required: addedQuantity,
             });
             chzAllocationNote = ` Коды ЧЗ закреплены за пачкой: ${allocatedRows.length} шт.`;
+            if(allocatedRows.length===addedQuantity && gtin){
+              try {
+                await enqueueNewBatchChz(createdBatch.id,order.id,batchNumber,addedQuantity,gtin);
+                chzAllocationNote+=" Этикетки ЧЗ поставлены в очередь.";
+              } catch {
+                chzAllocationNote+=" Автопечать ЧЗ не подтверждена; проверьте очередь, не повторяйте вслепую.";
+              }
+            } else chzAllocationNote+=" Полное количество кодов не подтверждено, автопечать остановлена.";
           } else {
             setGeneratedBatchChz(null);
           }
@@ -1801,6 +1869,7 @@ export default function Production({
           chzAllocationNote = ` Пачка создана, но коды ЧЗ не выделены: ${allocationMessage}`;
         }
 
+        chzAllocationNote=qrQueueNote+chzAllocationNote;
         setGeneratedQr(qrItem);
       }
 
