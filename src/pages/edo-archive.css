@@ -31,3 +31,19 @@
 .edo-archive__triage-card{display:grid;gap:6px;padding:11px;border:1px solid var(--border,#cbd5e1);border-radius:11px;min-width:0}
 .edo-archive__triage-card--ok{border-left:4px solid #16a34a}.edo-archive__triage-card--hold{border-left:4px solid #d97706}
 .edo-archive__triage-card>div{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--border,#cbd5e1);font-size:12px}.edo-archive__triage-card>div button{justify-self:start;font-size:12px;padding:5px 7px}
+
+/* Compact document workbench: buttons size to their labels, not to the viewport. */
+.edo-archive{gap:7px}.edo-archive__head{gap:6px;align-items:center}
+.edo-archive button{justify-self:start;width:auto;max-width:100%;padding:6px 10px;font-size:12px;line-height:1.3;min-height:30px}
+.edo-archive__detail,.edo-archive__batch{gap:5px;padding:8px;border-radius:8px;align-content:start}
+.edo-archive__detail>p{line-height:1.35}.edo-archive__detail>.edo-archive__detail{padding:7px;gap:5px}
+.edo-archive__meta{display:flex;flex-wrap:wrap;gap:3px 12px;align-items:center}
+.edo-archive__goods>div{padding:5px;gap:2px}
+.edo-archive__triage{gap:6px;align-items:start}.edo-archive__triage-card{padding:8px;gap:4px;align-content:start}
+.edo-archive__triage-card>div{padding:5px 0}.edo-archive__triage-card summary{margin-bottom:0}
+.edo-archive__groups{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:5px}
+.edo-archive__groups>div{padding:6px;gap:2px}
+.edo-archive__signature .edo-archive__primary{border-color:#3975ef;color:inherit}
+.edo-archive__signature>label{display:flex;align-items:center;gap:6px;font-size:12px;flex-wrap:wrap}
+.edo-archive__signature>small[role=alert]{overflow-wrap:anywhere}
+@media(max-width:480px){.edo-archive button{min-height:36px;white-space:normal}.edo-archive__detail,.edo-archive__batch{padding:7px}.edo-archive__head{align-items:flex-start}.edo-archive__groups{grid-template-columns:1fr}}
