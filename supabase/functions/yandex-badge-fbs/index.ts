@@ -93,8 +93,16 @@ async function sync(db:any,preview:any,orders:any[],lease:string,ordersObservedA
  review=review||Boolean(unresolved.count)||Boolean(failures.count);
  const ended=await rpc(db,"yandex_badge_fbs_end_sync",{p_lease:lease,p_observed_at:ordersObservedAt,p_review:review});if(ended!==true)throw Error("sync_control_changed");return{results,review};
 }
-async function publishClaim(db:any,claim:any){
- const key=env("YANDEX_BADGE_FBS_WRITE_API_KEY");if(!key)throw Error("write_key_missing");
+// Reuse the already configured Market key when its live scope authorizes stock updates.
+async function verifiedWriteKey(){
+ const key=env("YANDEX_BADGE_FBS_WRITE_API_KEY")||env("YANDEX_MARKET_API_KEY");if(!key)throw Error("write_key_missing");
+ const response=await fetch("https://api.partner.market.yandex.ru/v2/auth/token",{method:"POST",headers:{"Api-Key":key,"Content-Type":"application/json","Accept":"application/json"},redirect:"error",signal:AbortSignal.timeout(10000)});
+ if(!response.ok)throw Error("write_key_scope_unavailable");
+ const data=await response.json(),scopes=data?.result?.apiKey?.authScopes;
+ if(!Array.isArray(scopes)||!scopes.some((v:unknown)=>v==="ALL_METHODS"||v==="OFFERS_AND_CARDS_MANAGEMENT"||v==="all-methods"||v==="offers-and-cards-management"))throw Error("write_stock_scope_missing");
+ return key;
+}
+async function publishClaim(db:any,claim:any,key:string){
  let state="uncertain";
  try{
   const response=await fetch("https://api.partner.market.yandex.ru"+paths.update,{method:"POST",headers:{"Api-Key":key,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(publicationPayload(claim)),redirect:"error",signal:AbortSignal.timeout(15000)});
@@ -124,7 +132,8 @@ Deno.serve(async(req)=>{
   if(env("YANDEX_BADGE_FBS_EXECUTE")!=="true")return json({error:"execution_disabled"},403);
   const ctrl=await db.from("yandex_badge_fbs_control").select("*").eq("campaign_id",SHOP.campaignId).single();
   if(ctrl.error||!ctrl.data?.enabled||!ctrl.data.tax_confirmed_at||ctrl.data.warehouse_id!==SHOP.warehouseId||!["USN","AUSN"].includes(ctrl.data.tax_regime))return json({error:"activation_or_tax_not_confirmed"},403);
-  if(action==="publish"&&(!ctrl.data.publish_enabled||env("YANDEX_BADGE_FBS_PUBLISH")!=="true"||!env("YANDEX_BADGE_FBS_WRITE_API_KEY")))return json({error:"publication_disabled"},403);
+  if(action==="publish"&&(!ctrl.data.publish_enabled||env("YANDEX_BADGE_FBS_PUBLISH")!=="true" ))return json({error:"publication_disabled"},403);
+  const verifiedKey=action==="publish"?await verifiedWriteKey():null;
   // Database lease spans all external reads and writes; per-instance busy alone is insufficient.
   const lease=await rpc(db,"yandex_badge_fbs_begin_sync",{});
   const preview=await snapshot(db,read),orders=await ordersSnapshot(read,preview,db);
@@ -133,7 +142,7 @@ Deno.serve(async(req)=>{
   const allocations=await db.from("yandex_badge_fbs_allocations").select("item_id").order("article");if(allocations.error)throw Error("allocations_unavailable");
   for(const row of allocations.data||[]){
    let claim:any;try{claim=await rpc(db,"yandex_badge_fbs_claim",{p_item:row.item_id})}catch{continue}
-   if(claim.status==="claimed")return json({mode:"publication_attempt",...await publishClaim(db,claim)});
+   if(claim.status==="claimed")return json({mode:"publication_attempt",...await publishClaim(db,claim,verifiedKey!)});
   }
   return json({mode:"no_safe_update"});
  }catch{return json({error:"yandex_badge_operation_failed"},502)}
