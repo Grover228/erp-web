@@ -2,6 +2,8 @@ import { buildLabelPlan } from "./label-plan.mjs";
 import fontkit from "npm:@pdf-lib/fontkit@1.1.1";
 import { articleFontBytes } from "./article-font.ts";
 import { PDFDocument, StandardFonts, rgb } from "npm:pdf-lib@1.17.1";
+import * as pdfLib from "npm:pdf-lib@1.17.1";
+import { drawShippingFooter } from "./shipping-footer.mjs";
 
 const L = ["0001101","0011001","0010011","0111101","0100011","0110001","0101111","0111011","0110111","0001011"];
 const G = ["0100111","0110011","0011011","0100001","0011101","0111001","0000101","0010001","0001001","0010111"];
@@ -125,7 +127,7 @@ async function getShippingPage(ozon:Ozon, number:string):Promise<PDFDocument> {
   return fail(number+": этикетка ещё не готова. Повторите запрос позже.");
 }
 
-export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown) {
+export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown,includeArticle=false) {
   if(!Array.isArray(input)||input.length<1||input.length>100||
     input.some(n=>typeof n!=="string"||!/^\d+(?:-\d+){2}$/.test(n))||
     new Set(input).size!==input.length) fail("Выберите от 1 до 100 разных отправлений.");
@@ -148,9 +150,21 @@ export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown) {
   const pdf=await buildProductPages(orders);
   // One task per shipment preserves the requested order even if Ozon reorders batches.
   const shipping=await processBatches(n=>getShippingPage(ozon,n));
-  for(const source of shipping) {
-    const [page]=await pdf.copyPages(source,[0]);
+  // Existing one-task-per-shipment ordering pairs the source with its verified product.
+  // A second copy can recover the untouched original if an annotation fails.
+  let footerFont:Awaited<ReturnType<typeof pdf.embedFont>>|null=null;
+  let annotatedCount=0;
+  if(includeArticle&&orders.some(order=>order.footer)) {
+    try {pdf.registerFontkit(fontkit);footerFont=await pdf.embedFont(articleFontBytes());}catch{/* Original remains available. */}
+  }
+  for(let index=0;index<shipping.length;index++) {
+    const source=shipping[index];
+    let [page]=await pdf.copyPages(source,[0]);
+    if(includeArticle&&footerFont&&orders[index].number===numbers[index]){
+      try{if(drawShippingFooter(page,source.getPage(0),orders[index].footer,footerFont,pdfLib))annotatedCount++;}
+      catch{[page]=await pdf.copyPages(source,[0]);}
+    }
     pdf.addPage(page);
   }
-  return {pdfBase64:await pdf.saveAsBase64(),productCount,shippingOnlyCount,shipmentCount:numbers.length,missingLabelCodes:orders.filter(order=>!order.labelCode).length};
+  return {annotatedCount,articleFooterRequested:includeArticle,pdfBase64:await pdf.saveAsBase64(),productCount,shippingOnlyCount,shipmentCount:numbers.length,missingLabelCodes:orders.filter(order=>!order.labelCode).length};
 }

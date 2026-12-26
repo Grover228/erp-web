@@ -1,6 +1,25 @@
 // Wipes are pre-labelled by our production workflow; only the Ozon parcel label is needed.
 const SHIPPING_ONLY = new Set(["sal-001","sal-005"]);
 const str = value => String(value ?? "").trim();
+// Only one selling unit, exact posting SKU and verified product card may produce a footer.
+export function singleShippingFooter(posting, remote) {
+  if(!Array.isArray(posting?.products)||posting.products.length!==1)return null;
+  const item=posting.products[0];
+  if(Number(item.quantity)!==1)return null;
+  const article=str(item.offer_id),sku=str(item.sku);
+  if(!/^[1-9]\d*$/.test(sku)||!article||article.length>48||!/^[\p{L}\p{N}._ -]+$/u.test(article))return null;
+  const matches=remote.filter(x=>x.offer_id===article);
+  if(matches.length!==1)return null;
+  const row=matches[0];
+  const skus=[row.sku,...(Array.isArray(row.sources)?row.sources.map(s=>s.sku):[])].map(str);
+  if(!skus.includes(sku))return null;
+  const current=str(posting.scanit);
+  const candidates=[...new Set([posting.barcodes?.upper_barcode,posting.barcodes?.lower_barcode].map(str).filter(v=>/^ii\d{4,}$/i.test(v)).map(v=>v.toLowerCase()))];
+  const parcel=/^ii\d{4,}$/i.test(current)?current.toLowerCase():(candidates.length===1?candidates[0]:null);
+  if(!parcel)return null;
+  const label=article.toUpperCase()+ (article==='sal-001'?' · 3 ШТ.':article==='sal-005'?' · 5 ШТ.':'');
+  return {text:label,parcel,sku};
+}
 export async function buildLabelPlan(client, ozon, postings, validateBarcode, labelCode) {
   const offers = [...new Set(postings.flatMap(p => p.products.map(i => str(i.offer_id))))];
   if(offers.some(a=>!a)||offers.length>100) throw Error("Некорректные артикулы заказа.");
@@ -37,7 +56,7 @@ export async function buildLabelPlan(client, ozon, postings, validateBarcode, la
       items.push({article,barcode,quantity});
       productCount+=quantity;
     }
-    return {number:p.posting_number,labelCode:labelCode(p.barcodes,p.scanit),items};
+    return {number:p.posting_number,labelCode:labelCode(p.barcodes,p.scanit),items,footer:singleShippingFooter(p,remote)};
   });
   return {orders,productCount,shippingOnlyCount};
 }

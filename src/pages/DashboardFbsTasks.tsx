@@ -4,7 +4,7 @@ import OzonFbsMarkingPanel from "./OzonFbsMarkingPanel";
 import {useTaskDisclosure} from "./useTaskDisclosure";
 import { supabase } from "../supabase";
 import DashboardFbsPicking from "./DashboardFbsPicking";
-import { openFbsLabelPreview } from "./ozonFbsLabelPreview";
+import { openFbsLabelPreview, readFbsArticlePreference, saveFbsArticlePreference } from "./ozonFbsLabelPreview";
 import {useFbsLabelLookup} from "./useFbsLabelLookup";
 import {fbsPackDescription} from "./fbsLabelLookup.mjs";
 
@@ -20,6 +20,7 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
   const [markingOpen,setMarkingOpen]=useState("");
   const [sessionProof,setSessionProof]=useState<Record<string,FbsMarkingTask>>({});
   const [printing, setPrinting] = useState(false);
+  const [includeArticle,setIncludeArticle]=useState(readFbsArticlePreference);
   const [printNotice, setPrintNotice] = useState("");
   const [printError, setPrintError] = useState("");
 
@@ -73,7 +74,7 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
     setPrintError("");
     setPrintNotice("");
     try {
-      setPrintNotice(await openFbsLabelPreview(numbers));
+      setPrintNotice(await openFbsLabelPreview(numbers,includeArticle));
     } catch (cause) {
       setPrintError(cause instanceof Error ? cause.message : "Не удалось подготовить комплект.");
     } finally { setPrinting(false); }
@@ -95,6 +96,7 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
     {known&&unchecked>0&&<small>Маркировка ещё не подтверждена для {unchecked} отправлений. Проверьте их в списке.</small>}
     {!state.loading && !state.failed && state.data?.fresh && !rows.length && <p>Нет заказов к сборке и передаче.</p>}
     {eligible.length > 0 && <div className="production-fbs-print">
+      <label><input type="checkbox" checked={includeArticle} disabled={printing} onChange={e=>{setIncludeArticle(e.target.checked);saveFbsArticlePreference(e.target.checked);}}/> Артикул на транспортном ярлыке (1 товар)</label>
       <button type="button" className="production-fbs-open" disabled={!canPrint}
         onClick={() => setSelected(allSelected ? [] : eligible.map(row => row.postingNumber))}>
         {allSelected ? "Снять выбор" : `Выбрать все к отгрузке · ${eligible.length}`}

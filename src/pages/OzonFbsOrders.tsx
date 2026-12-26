@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
-import { openFbsLabelPreview } from "./ozonFbsLabelPreview";
+import { openFbsLabelPreview, readFbsArticlePreference, saveFbsArticlePreference } from "./ozonFbsLabelPreview";
 import {useFbsMarkingTasks,taskLabel,type FbsMarkingTask} from "./useFbsMarkingTasks";
 import OzonFbsMarkingPanel from "./OzonFbsMarkingPanel";
 
@@ -65,6 +65,7 @@ export default function OzonFbsOrders() {
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [printing, setPrinting] = useState(false);
+  const [includeArticle,setIncludeArticle]=useState(readFbsArticlePreference);
   const [printMessage, setPrintMessage] = useState("");
   const [markingOpen,setMarkingOpen]=useState("");
   const [confirmedNoLabel,setConfirmedNoLabel]=useState<string[]>([]);
@@ -150,7 +151,7 @@ export default function OzonFbsOrders() {
     if (numbers.length !== selected.length || numbers.length > 10) return;
     setPrinting(true); setError(""); setPrintMessage("");
     try {
-      setPrintMessage(await openFbsLabelPreview(numbers));
+      setPrintMessage(await openFbsLabelPreview(numbers,includeArticle));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Ошибка подготовки этикеток.");
     } finally { setPrinting(false); }
@@ -206,7 +207,8 @@ export default function OzonFbsOrders() {
           <button type="button" disabled={printing||!selected.length} style={fieldStyle} onClick={()=>setSelected([])}>Снять выбор</button>
           <button type="button" disabled={loading||printing||!selected.length} style={fieldStyle} onClick={()=>void previewLabels()}>{printing?"Готовлю PDF…":"Печать комплекта 58×40 · "+selected.length}</button>
         </div>
-        <small>Пилот: сначала все товарные EAN-13, затем оригинальные этикетки Ozon в том же порядке. Для шильдиков — товарные и транспортные этикетки, для SAL-001/SAL-005 — только транспортные. При несовпадении кода печать блокируется.</small>
+        <label><input type="checkbox" checked={includeArticle} disabled={printing} onChange={e=>{setIncludeArticle(e.target.checked);saveFbsArticlePreference(e.target.checked);}}/> Артикул на транспортном ярлыке (1 товар)</label>
+        <small>Пилот: сначала все товарные EAN-13, затем этикетки Ozon в том же порядке. Артикул добавляется только для одного товара и свободного проверенного поля. Для шильдиков — товарные и транспортные этикетки, для SAL-001/SAL-005 — только транспортные. При несовпадении кода печать блокируется.</small>
         {printMessage && <div role="status">{printMessage}</div>}
         {error && <div role="alert" style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 10, padding: 12, color: "#9a3412" }}>{error}</div>}
       </section>

@@ -1,6 +1,13 @@
 import { supabase } from "../supabase";
 
-export async function openFbsLabelPreview(numbers: string[]): Promise<string> {
+const articlePreferenceKey="erp-fbs-transport-article";
+export function readFbsArticlePreference():boolean {
+  try{return window.localStorage.getItem(articlePreferenceKey)!=="off";}catch{return true;}
+}
+export function saveFbsArticlePreference(value:boolean):void {
+  try{window.localStorage.setItem(articlePreferenceKey,value?"on":"off");}catch{/* Preference is still used for this print. */}
+}
+export async function openFbsLabelPreview(numbers: string[],includeArticle=readFbsArticlePreference()): Promise<string> {
   if (numbers.length < 1 || numbers.length > 100 || new Set(numbers).size !== numbers.length) {
     throw new Error("Выберите от 1 до 100 разных отправлений.");
   }
@@ -9,7 +16,7 @@ export async function openFbsLabelPreview(numbers: string[]): Promise<string> {
   popup.document.body.textContent = "Подготовка этикеток…";
   try {
     const { data, error } = await supabase.functions.invoke("ozon-fbs-orders", {
-      body: { action: "print_labels", postingNumbers: numbers },
+      body: { action: "print_labels", postingNumbers: numbers, includeArticle },
     });
     if (error) {
       const detail = await (error as { context?: Response }).context?.json().catch(() => null);
@@ -33,7 +40,13 @@ export async function openFbsLabelPreview(numbers: string[]): Promise<string> {
     const own = Number(data.shippingOnlyCount || 0);
     const ownNotice = own > 0 ? ` Салфетки: ${own} шт., товарные штрихкоды пропущены.` : "";
     const warning = missing > 0 ? ` Ozon не передал короткий номер: ${missing} из ${data.shipmentCount}. На этих этикетках сверяйте полный номер отправления.` : "";
-    return `Подготовлено: ${data.productCount} товарных этикеток и ${data.shipmentCount} QR Ozon. Печатайте в масштабе 100%.${ownNotice}${warning}`;
+    const annotated = Number(data.annotatedCount || 0);
+    const footerNotice = includeArticle
+      ? data.articleFooterRequested===true
+        ? ` Артикул добавлен: ${annotated} из ${data.shipmentCount}. Остальные ярлыки — оригинальные.`
+        : " Допечатка не доступна; транспортные ярлыки оригинальные."
+      : " Транспортные ярлыки оригинальные.";
+    return `Подготовлено: ${data.productCount} товарных этикеток и ${data.shipmentCount} QR Ozon. Печатайте в масштабе 100%.${ownNotice}${warning}${footerNotice}`;
   } catch (cause) {
     if (!popup.closed) popup.close();
     throw cause;

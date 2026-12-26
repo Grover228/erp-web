@@ -82,7 +82,7 @@ Deno.serve(async (req: Request) => {
           return data;
         };
         if(body.action==="lookup_label_codes")return json(await lookupFbsLabelCodes(ozon,body.postingNumbers,pickingLabelCode));
-        return json(await prepareFbsLabels(userClient, ozon, body.postingNumbers));
+        return json(await prepareFbsLabels(userClient, ozon, body.postingNumbers,body.includeArticle===true));
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : "Не удалось подготовить комплект." }, 422);
       }
