@@ -88,3 +88,10 @@ html[data-erp-theme="dark"] .edo-archive__status--ready{color:#86efac}html[data-
 html[data-erp-theme="dark"] .edo-archive__batch-row--signed .edo-archive__batch-status,html[data-erp-theme="dark"] .edo-archive__batch-row--verified .edo-archive__batch-status,html[data-erp-theme="dark"] .edo-archive__batch-result--success{color:#86efac}
 html[data-erp-theme="dark"] .edo-archive__batch-row--error .edo-archive__batch-status,html[data-erp-theme="dark"] .edo-archive__batch-result--error{color:#fca5a5}
 @media(max-width:420px){.edo-archive__batch-row{gap:6px;padding:7px}.edo-archive__batch-row b,.edo-archive__batch-row strong{font-size:12px}.edo-archive__modal-footer{flex-wrap:wrap}.edo-archive__modal-footer .edo-archive__primary{flex:1;min-height:40px}}
+.edo-archive .connection-inner--compact{background:var(--erp-surface,#fff);padding:10px;gap:7px;min-width:0}
+.edo-archive .connection-inner--compact .connection-button{min-height:40px;padding:8px 10px;border:1px solid var(--erp-border,#cbd5e1);border-radius:8px;font-size:13px}
+.edo-archive .connection-inner--compact .connection-button.primary{background:#005bff;color:#fff;border-color:#005bff}
+.edo-archive .connection-inner--compact select{width:100%;max-width:100%;box-sizing:border-box;color:var(--erp-text,#334155);background:var(--erp-surface,#fff)}
+.edo-inline-auth-confirmed{color:#15803d;font-weight:700}
+.chz-service-tools{display:grid;gap:12px;min-width:0}
+@media(max-width:480px){.edo-archive-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}.edo-archive-tabs button{min-width:0;padding:10px 3px;font-size:12px}.edo-archive .connection-inner--compact .connection-button{min-height:42px;max-width:100%}}

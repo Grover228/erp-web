@@ -49,19 +49,21 @@ function YandexConnection({onOpen}:{onOpen:()=>void}){
   <small>Отдельное добавление API-ключа через этот экран пока не поддерживается сервером.</small>
  </div>;
 }
-function EdoConnection({authEnabled,onOpen,onRenewed}:{authEnabled:boolean|null;onOpen:()=>void;onRenewed:()=>Promise<unknown>}){
+export function EdoConnection({authEnabled,onOpen,onRenewed,compact=false,disabled=false,refreshRequest=0,onBusyChange}:{authEnabled:boolean|null;onOpen?:()=>void;onRenewed:()=>Promise<unknown>;compact?:boolean;disabled?:boolean;refreshRequest?:number;onBusyChange?:(busy:boolean)=>void}){
  const [status,setStatus]=useState<{authorized:boolean;expiresAt:string|null}|null>(null),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
- const lock=useRef(false);
- async function refresh(){if(lock.current)return;lock.current=true;setBusy(true);setNotice("");try{setStatus(parseAuthorizationStatus(await call("auth_status")))}catch{setStatus(null);setNotice("Статус авторизации ЭДО не подтверждён.")}finally{lock.current=false;setBusy(false)}}
- useEffect(()=>{void refresh()},[]);
- async function findCertificate(){if(lock.current||authEnabled!==true)return;lock.current=true;setBusy(true);setNotice("");setThumb("");try{
+ const lock=useRef(false),mounted=useRef(true);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
+ function working(value:boolean){if(mounted.current){setBusy(value);onBusyChange?.(value)}}
+ async function refresh(){if(lock.current)return;lock.current=true;working(true);setNotice("");try{setStatus(parseAuthorizationStatus(await call("auth_status")))}catch{setStatus(null);setNotice("Статус авторизации ЭДО не подтверждён.")}finally{lock.current=false;working(false)}}
+ useEffect(()=>{void refresh()},[refreshRequest]);
+ async function findCertificate(){if(lock.current||disabled||authEnabled!==true)return;lock.current=true;working(true);setNotice("");setThumb("");try{
    const now=Date.now();const found=(await getCryptoProCertificates()).filter(c=>c.hasPrivateKey&&Date.parse(c.validFrom)<=now&&Date.parse(c.validTo)>now);
    setCerts(found);if(found.length===1)setThumb(found[0].thumbprint);if(!found.length)setNotice("Действующий сертификат УКЭП не найден.");
- }catch{setCerts([]);setNotice("Не удалось прочитать сертификаты КриптоПро.")}finally{lock.current=false;setBusy(false)}}
+ }catch{setCerts([]);setNotice("Не удалось прочитать сертификаты КриптоПро.")}finally{lock.current=false;working(false)}}
  async function authorize(){
-  if(lock.current||authEnabled!==true||status?.authorized!==false||!thumb||!certs.some(c=>c.thumbprint===thumb))return;
+  if(lock.current||disabled||authEnabled!==true||status?.authorized!==false||!thumb||!certs.some(c=>c.thumbprint===thumb))return;
   if(!window.confirm("Подтвердить только вход в ЭДО Лайт с помощью УКЭП? Документы не будут подписаны или отправлены."))return;
-  lock.current=true;setBusy(true);setNotice("");
+  lock.current=true;working(true);setNotice("");
   try{
    const chosen=certs.find(c=>c.thumbprint===thumb)!;
    if(!chosen.hasPrivateKey||Date.parse(chosen.validFrom)>Date.now()||Date.parse(chosen.validTo)<=Date.now())throw Error("Сертификат устарел");
@@ -74,20 +76,22 @@ function EdoConnection({authEnabled,onOpen,onRenewed}:{authEnabled:boolean|null;
    }
    const checked=parseAuthorizationStatus(await call("auth_status"));setStatus(checked);
    if(checked.authorized!==true)throw Error("Авторизация не подтверждена");
-   setNotice("Вход в ЭДО подтверждён. Документы не подписаны.");await onRenewed();
-  }catch{setStatus(null);setNotice("Не удалось подтвердить вход. Обновите статус перед повторной попыткой.")}finally{setBusy(false);lock.current=false}
+   setNotice("Вход в ЭДО подтверждён. Документы не подписаны.");if(mounted.current)await onRenewed();
+  }catch{setStatus(null);setNotice("Не удалось подтвердить вход. Обновите статус перед повторной попыткой.")}finally{working(false);lock.current=false}
  }
  const canAuthorize=authEnabled===true&&status?.authorized===false;
- return <div className="connection-inner">
-  <div className="connection-status-row"><span>Сессия ЭДО Лайт</span><Status value={status?.authorized??null}/></div>
+ if(compact&&status?.authorized===true)return notice?<p role="status" className="edo-inline-auth-confirmed">{notice}</p>:null;
+ const unavailable=busy||disabled;
+ return <div className={"connection-inner"+(compact?" connection-inner--compact":"")}>
+  <div className="connection-status-row"><span>{compact?(status?.authorized===false?(status.expiresAt?"Сессия ЭДО Лайт истекла":"Нужен вход в ЭДО Лайт"):"Авторизация ЭДО Лайт"):"Сессия ЭДО Лайт"}</span><Status value={status?.authorized??null}/></div>
   {!!status?.expiresAt&&<small>Срок: {new Date(status.expiresAt).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})} МСК</small>}
-  <p>Вход выполняется вручную через КриптоПро и Рутокен. Права на подписание и отправку документа остаются в рабочей очереди.</p>
+  <p>{compact?"Войдите через УКЭП здесь. После подтверждения история обновится.":"Вход выполняется вручную через КриптоПро и Рутокен. Права на подписание и отправку документа остаются в рабочей очереди."}</p>
   {authEnabled!==true&&<small>{authEnabled===false?"Вход через ERP пока не разрешён сервером.":"Возможность входа не подтверждена сервером."}</small>}
-  <div className="connection-actions"><button type="button" className="connection-button" disabled={busy} onClick={()=>void refresh()}>Обновить статус</button>{canAuthorize&&<button type="button" className="connection-button" disabled={busy} onClick={()=>void findCertificate()}>Найти сертификат УКЭП</button>}</div>
-  {canAuthorize&&certs.length>0&&<label>Сертификат УКЭП<select aria-label="Сертификат ЭДО" disabled={busy} value={thumb} onChange={e=>setThumb(e.target.value)}><option value="">Выберите сертификат</option>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName} · до {new Date(c.validTo).toLocaleDateString("ru-RU")}</option>)}</select></label>}
-  {canAuthorize&&certs.length>0&&<button type="button" className="connection-button primary" disabled={busy||!thumb} onClick={()=>void authorize()}>Подтвердить вход через УКЭП</button>}
+  <div className="connection-actions"><button type="button" className="connection-button" disabled={unavailable} onClick={()=>void refresh()}>Обновить статус</button>{canAuthorize&&<button type="button" className="connection-button" disabled={unavailable} onClick={()=>void findCertificate()}>Найти сертификат УКЭП</button>}</div>
+  {canAuthorize&&certs.length>0&&<label>Сертификат УКЭП<select aria-label="Сертификат ЭДО" disabled={unavailable} value={thumb} onChange={e=>setThumb(e.target.value)}><option value="">Выберите сертификат</option>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName} · до {new Date(c.validTo).toLocaleDateString("ru-RU")}</option>)}</select></label>}
+  {canAuthorize&&certs.length>0&&<button type="button" className="connection-button primary" disabled={unavailable||!thumb} onClick={()=>void authorize()}>Подтвердить вход через УКЭП</button>}
   {notice&&<small role="status">{notice}</small>}
-  <button type="button" className="connection-button" onClick={onOpen}>Перейти к документам на подпись</button>
+  {!compact&&onOpen&&<button type="button" className="connection-button" onClick={onOpen}>Перейти к документам на подпись</button>}
  </div>;
 }
 export default function ConnectionsCenter({authEnabled,onOpenIntegration,onRenewed}:{authEnabled:boolean|null;onOpenIntegration:(section:ConnectionSection)=>void;onRenewed:()=>Promise<unknown>}){

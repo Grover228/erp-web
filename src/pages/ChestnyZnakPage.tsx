@@ -120,7 +120,7 @@ async function getInvokeErrorMessage(invokeError: any) {
   return String(invokeError?.message || "Edge Function returned an error");
 }
 
-export default function ChestnyZnakPage() {
+export default function ChestnyZnakPage({serviceMode=false}:{serviceMode?:boolean}={}) {
   const [omsId, setOmsId] = useState(() => localStorage.getItem(OMS_STORAGE_KEY) || "");
   const [omsConnection, setOmsConnection] = useState(() => localStorage.getItem(CONNECTION_STORAGE_KEY) || "");
   const [inn, setInn] = useState("");
@@ -574,7 +574,7 @@ export default function ChestnyZnakPage() {
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
-      <section style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 18, padding: 18 }}>
+      {!serviceMode&&<><section style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 18, padding: 18 }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
           <div>
             <div style={{ fontSize: 24, fontWeight: 950, color: "#0f172a" }}>Честный ЗНАК</div>
@@ -594,7 +594,8 @@ export default function ChestnyZnakPage() {
         </div>
       </section>
 
-      <ChestnyZnakConnectionPanel onRenewed={loadServerStatus} />
+      <ChestnyZnakConnectionPanel onRenewed={loadServerStatus} /></>}
+      {serviceMode&&<>
       <details style={{ border: "1px solid #e2e8f0", borderRadius: 14, padding: 12, background: "#fff" }}>
         <summary style={{ cursor: "pointer", fontWeight: 800 }}>Резервный способ: ручная настройка и подпись</summary>
         <div style={{display:"grid",gap:14,marginTop:12}}>
@@ -1066,6 +1067,7 @@ export default function ChestnyZnakPage() {
 
       {message && <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", color: "#1d4ed8", borderRadius: 12, padding: 12 }}>{message}</div>}
       {error && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", borderRadius: 12, padding: 12 }}>{error}</div>}
+      </>}
     </div>
   );
 }

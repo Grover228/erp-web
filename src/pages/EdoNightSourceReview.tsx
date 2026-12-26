@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import EdoOperatorAuthorityReview from './EdoOperatorAuthorityReview';
 import {supabase} from '../supabase';
 import {decodeBytes,hashBytes} from '../integrations/edoRepresentativeCryptoReview.mjs';
 import {edoInvokeErrorMessage} from './edoInvokeError.mjs';
@@ -28,6 +29,7 @@ export default function EdoNightSourceReview({row,documentKey,disabled}:{row:any
   <button type="button" disabled={busy||disabled} onClick={()=>void getSource()}>{busy?'Получаем оригинал…':'Получить точный оригинал и ЭП'}</button>
   {err&&<p role="alert" className="edo-archive__warn">{err}</p>}
   {download&&<><p role="status">Оригинал и ЭП получены; контроль хэшей совпал. Подпись продавца и полномочия ещё проверяются.</p><div className="edo-archive__review-actions"><a href={download.url} download={download.name}>Скачать оригинал</a><a href={download.sig} download={download.name+'.sig'}>Скачать подпись продавца</a></div></>}
+  <EdoOperatorAuthorityReview row={row} documentKey={documentKey} disabled={disabled||busy}/>
   <small>Нет юридических действий. {row.sourceKind==='act'?'Для акта требуется отдельный маршрут, не титул УПД.':'Подписание здесь отключено.'}</small>
  </div>
 }

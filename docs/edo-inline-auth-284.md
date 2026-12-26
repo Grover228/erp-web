@@ -1,0 +1,7 @@
+# Build284: inline ЭДО Лайт login and compact Честный ЗНАК
+Base 3d5a68dc6fa8c4839ab58a9b3c22997fd9474eca (live 283). Isolated UI candidate, no production data or backend gate changes.
+- Shared existing ConnectionsCenter EdoConnection now supports compact archive mode. It performs the same auth_status → user explicitly finds/selects current certificate → confirm authorization only → auth_challenge → attached CryptoPro response → auth_signin confirmed:true → auth_status. Only verified success asks the existing archive metadata loader to refresh. Expiry discovered from a later archive error rechecks authorization; unknown and disabled gate remain non-authorizing. Do not call draft, send, legal signing, or auto-prepare from this path.
+- Marking keeps existing working connection. New separate Служебное tab contains existing manual setup, National Catalog/GTIN, order preview, reserve print and diagnostics. No operation removed; controls maintain their existing prerequisites. The profile ConnectionsCenter remains unchanged in behavior.
+- Existing role guards preserved. All business, marking, and signature gates unchanged. Build label only 284. EDO auth-only server gate is separate work by responsible EDO agent.
+- Operator authority history review patch included separately, runtime read-only and exact document only, no legal-ready or send activation.
+Rollback: revert this UI-only diff to 283, or disable frontend release; no migrations or server calls were added by UI work. Existing API/permission logic remains as before.
