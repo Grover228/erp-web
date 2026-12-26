@@ -31,16 +31,17 @@ async function extractText(data:Uint8Array,active:()=>boolean){
   return await Promise.race([parse(),new Promise<never>((_,reject)=>{timer=window.setTimeout(()=>reject(Error("Лимит времени чтения PDF")),15000)})]);
  }finally{if(timer!==undefined)window.clearTimeout(timer);await task.destroy().catch(()=>{})}
 }
-export default function EdoPdfReview({documentKey,disabled,onIntegrityStop,begin,end}:{documentKey:string;disabled:boolean;onIntegrityStop:(s:string)=>void;begin:()=>boolean;end:()=>void}){
+export default function EdoPdfReview({documentKey,disabled,onIntegrityStop,begin,end,action="pdf_review"}:{action?:"pdf_review"|"outgoing_exact";documentKey:string;disabled:boolean;onIntegrityStop:(s:string)=>void;begin:()=>boolean;end:()=>void}){
  const [files,setFiles]=useState<LocalPDF[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[shown,setShown]=useState(false);
+ const [sourceNumber,setSourceNumber]=useState("");
  const active=useRef(0),urls=useRef<string[]>([]);
  function release(){for(const u of urls.current)URL.revokeObjectURL(u);urls.current=[];}
  useEffect(()=>()=>{active.current++;release()},[]);
- function close(){active.current++;release();setFiles([]);setShown(false);setBusy(false);setError("")}
+ function close(){active.current++;release();setFiles([]);setShown(false);setBusy(false);setError("");setSourceNumber("")}
  async function load(){
-  if(busy||disabled||!begin())return;release();setFiles([]);setError("");setShown(true);setBusy(true);const seq=++active.current;
+  if(busy||disabled||!begin())return;release();setFiles([]);setError("");setSourceNumber("");setShown(true);setBusy(true);const seq=++active.current;
   try{
-   const {data,error}=await supabase.functions.invoke("edo-lite-archive",{body:{action:"pdf_review",documentKey}});
+   const {data,error}=await supabase.functions.invoke("edo-lite-archive",{body:{action,documentKey}});
    if(error)throw Error(await edoInvokeErrorMessage(error));
    if(seq!==active.current)return;
    if(data?.integrityStop===true){onIntegrityStop(data.reason||"Проверка остановлена");throw Error(data.reason||"Проверка остановлена")}
@@ -57,14 +58,15 @@ export default function EdoPdfReview({documentKey,disabled,onIntegrityStop,begin
     if(seq!==active.current)return;
     result.push({role:f.role,pair:f.signaturePairCount===1,blobUrl:url,text:t.text,pages:t.pages,partial:t.partial,error:problem,sha256:f.sha256});
    }
-   if(seq===active.current)setFiles(result);
+   if(seq===active.current){setFiles(result);if(action==="outgoing_exact"&&typeof data?.content?.number==="string")setSourceNumber(data.content.number);}
   }catch(e){if(seq===active.current){release();setFiles([]);setError(e instanceof Error?e.message:"PDF не прочитан")}}
   finally{end();if(seq===active.current)setBusy(false)}
  }
  return <div className="edo-archive__detail" aria-label="Локальный просмотр PDF">
   <div className="edo-archive__review-actions"><button type="button" disabled={busy||disabled} onClick={()=>void load()}>{busy?"Чтение PDF…":"Открыть PDF документа"}</button>{shown&&<button type="button" onClick={close}>Закрыть PDF</button>}</div>
   {!shown?null:<><small>Текст извлекается на вашем устройстве. Файлы не публикуются, отправки и подписания нет. Роль определяется предварительно по имени файла.</small>{error&&<p role="alert" className="edo-archive__warn">{error}</p>}
-   {files.map((f,i)=><details key={f.sha256+"-"+i} open={i===0}><summary>{roleLabel(f.role)}{f.pair?" · парный файл подписи":""}</summary><p><a href={f.blobUrl} target="_blank" rel="noopener noreferrer">Открыть PDF в браузере</a> · <a href={f.blobUrl} download={"edo-document-"+(i+1)+".pdf"}>Скачать PDF</a></p><small>Наличие подписи в архиве не означает проверку УКЭП.</small>
+   {sourceNumber&&<p><b>Номер УПД из оригинала: {sourceNumber}</b></p>}
+   {files.map((f,i)=><details key={f.sha256+"-"+i} open={i===0}><summary>{roleLabel(f.role)}{f.pair?" · парный файл подписи":""}</summary><p><a href={f.blobUrl} target="_blank" rel="noopener noreferrer">Открыть PDF в браузере</a> · <a href={f.blobUrl} download={action==="outgoing_exact"?"UPD-2026-09-10-204900.pdf":"edo-document-"+(i+1)+".pdf"}>Скачать PDF</a></p><small>Наличие подписи в архиве не означает проверку УКЭП.</small>
     {f.error?<p>{f.error}</p>:<><small>Страниц: {f.pages}{f.partial?" · текст показан частично":""}</small><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:460,overflow:"auto",fontFamily:"inherit",fontSize:13,border:"1px solid var(--border,#cbd5e1)",padding:8,borderRadius:8}}>{f.text.trim()||"Текстовый слой отсутствует. Откройте PDF."}</pre></>}
    </details>)}
   </>}
