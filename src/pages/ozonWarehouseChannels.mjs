@@ -18,3 +18,10 @@ export function previewFbsQuantity(fbs, localRows, articleCount, remoteCount) {
   const n = Number(rows[0].quantity_available);
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
+
+// Aggregated Ozon present is comparable only without a remote reserve. No publishing.
+export function sharedFbsDiscrepancy(target, remote, fetchedAt, now=Date.now()) {
+  const ts=Date.parse(fetchedAt||"");
+  if (!Number.isFinite(ts)||!Number.isFinite(now)||ts>now+5000||now-ts>120000||!Number.isSafeInteger(target)||target<0||!remote||remote.fbsReserved!==0||!Number.isSafeInteger(remote.fbsPresent)||remote.fbsPresent<0) return null;
+  return target===remote.fbsPresent?null:{erp:target,ozon:remote.fbsPresent,delta:target-remote.fbsPresent};
+}

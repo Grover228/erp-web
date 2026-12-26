@@ -5,3 +5,5 @@ export type ChannelStock = { warehouse_id:string|null; item_type:string; product
 export type ChannelTotal = { configured:boolean; warehouseId:string|null; onHand:number|null; reserved:number|null };
 export function channelTotals(warehouses:Warehouse[],rows:ChannelStock[]):Record<ChannelCode,ChannelTotal>;
 export function previewFbsQuantity(fbs:ChannelTotal,localRows:ChannelStock[],articleCount:number,remoteCount:number):number|null;
+
+export function sharedFbsDiscrepancy(target:number|null,remote:{fbsReserved:number;fbsPresent:number}|null,fetchedAt:string,now?:number):{erp:number;ozon:number;delta:number}|null;

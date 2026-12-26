@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
+import SupplierPaymentBadge from "./purchases/SupplierPaymentBadge";
+import type {PaymentBadgeRow} from "./purchases/supplierPaymentBadge.mjs";
 
 import SupplierOrderModal, {
   type Color,
@@ -16,6 +18,7 @@ type ModalMode = "create" | "view";
 export default function PurchasesPage() {
   const [activeTab, setActiveTab] = useState<Tab>("orders");
 
+  const [linked, setLinked]=useState<Record<string,PaymentBadgeRow[]>|null>(null);
   const [orders, setOrders] = useState<SupplierOrder[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [consumables, setConsumables] = useState<Consumable[]>([]);
@@ -41,6 +44,7 @@ export default function PurchasesPage() {
   async function loadOrders() {
     try {
       setLoading(true);
+      setLinked(null);
       setError("");
 
       const { data, error } = await supabase
@@ -51,6 +55,14 @@ export default function PurchasesPage() {
       if (error) throw error;
 
       setOrders((data as SupplierOrder[]) || []);
+      const ids=(data||[]).map(o=>o.id);
+      if(!ids.length){setLinked({});return;}
+      const payment=await supabase.from("supplier_payments").select("supplier_order_id,finance_transaction_id,amount",{count:"exact"}).in("supplier_order_id",ids);
+      if(!payment.error&&payment.count!==null&&payment.count===payment.data?.length){
+        const map:Record<string,PaymentBadgeRow[]>={};
+        for(const row of payment.data||[])(map[row.supplier_order_id]??=[]).push(row);
+        setLinked(map);
+      }
     } catch (error) {
       setError(
         error instanceof Error
@@ -259,6 +271,7 @@ export default function PurchasesPage() {
                     <th style={thStyle}>Поставщик</th>
                     <th style={thStyle}>Сумма</th>
                     <th style={thStyle}>Статус</th>
+                    <th style={thStyle}>Оплата</th>
                   </tr>
                 </thead>
 
@@ -294,6 +307,7 @@ export default function PurchasesPage() {
                           {getStatusLabel(order.status)}
                         </span>
                       </td>
+                      <td style={tdStyle}><SupplierPaymentBadge total={order.total_amount} rows={linked===null?null:linked[order.id]||[]}/></td>
                     </tr>
                   ))}
                 </tbody>
