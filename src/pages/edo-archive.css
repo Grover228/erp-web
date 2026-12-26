@@ -95,3 +95,16 @@ html[data-erp-theme="dark"] .edo-archive__batch-row--error .edo-archive__batch-s
 .edo-inline-auth-confirmed{color:#15803d;font-weight:700}
 .chz-service-tools{display:grid;gap:12px;min-width:0}
 @media(max-width:480px){.edo-archive-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}.edo-archive-tabs button{min-width:0;padding:10px 3px;font-size:12px}.edo-archive .connection-inner--compact .connection-button{min-height:42px;max-width:100%}}
+
+/* Separate compact, read-only batch review for older incoming documents. */
+.edo-package{display:grid;gap:8px;min-width:0;border:1px solid var(--border,#cbd5e1);border-radius:12px;padding:10px;background:var(--erp-surface,#fff);color:var(--erp-text,#172033)}
+.edo-package__head,.edo-package__actions,.edo-package__summary,.edo-package__rowhead{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:space-between;min-width:0}
+.edo-package__head h3{margin:0;font-size:16px}.edo-package__head small{color:var(--erp-text-muted,#64748b)}
+.edo-package__legal{font-size:12px;color:#b45309}.edo-package__summary{justify-content:flex-start}.edo-package__summary>span{border:1px solid var(--border,#cbd5e1);border-radius:8px;padding:5px 7px;font-size:12px}
+.edo-package__actions{justify-content:flex-start}.edo-package__actions button{min-height:34px}.edo-package__group{min-width:0;border-top:1px solid var(--border,#cbd5e1);padding-top:7px}.edo-package__group>summary{font-weight:800;margin-bottom:7px;cursor:pointer}
+.edo-package__rows{display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));align-items:start}
+.edo-package__row{min-width:0;display:grid;gap:5px;padding:8px;border:1px solid var(--border,#cbd5e1);border-radius:8px;border-left:3px solid #d97706;overflow-wrap:anywhere}.edo-package__row[data-tone=ok]{border-left-color:#16a34a}
+.edo-package__rowhead{flex-wrap:nowrap;align-items:flex-start}.edo-package__rowhead label{display:flex;align-items:flex-start;gap:6px;min-width:0;flex:1;font-size:12px}.edo-package__rowhead input{width:17px;height:17px;flex:none;accent-color:#245edb}.edo-package__rowhead button{flex:none;font-size:11px;max-width:44%;white-space:normal}.edo-package__row details>summary{font-size:12px;margin:0;color:var(--erp-text-muted,#64748b)}
+.edo-package__result--verified{color:#15803d;font-weight:700}.edo-package__result--unconfirmed{color:#b45309;font-weight:700}
+html[data-erp-theme=dark] .edo-package__legal,html[data-erp-theme=dark] .edo-package__result--unconfirmed{color:#fbbf24}html[data-erp-theme=dark] .edo-package__result--verified{color:#86efac}
+@media(max-width:480px){.edo-package{padding:7px}.edo-package__actions button{min-height:40px}.edo-package__rows{grid-template-columns:minmax(0,1fr)}}

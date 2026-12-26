@@ -4,6 +4,7 @@ import {edoInvokeErrorMessage} from "./edoInvokeError.mjs";
 import {archiveCompleteness,nextArchiveOffsets,validArchiveReport} from "./edoArchiveView.mjs";
 import "./edo-archive.css";
 import EdoNightSourceReview from "./EdoNightSourceReview";
+import EdoNightPackage from "./EdoNightPackage";
 import {nightMatch,validNightFeed} from "./edoNightReview.mjs";
 import EdoPdfReview from "./EdoPdfReview";
 import EdoExactSourceReview from "./EdoExactSourceReview";
@@ -106,7 +107,6 @@ export default function EdoArchivePanel({autoLoad=false,authEnabled=null}:{autoL
  const isReconciled=!!opened&&groups.reconciled.some(x=>x.doc.documentKey===opened);
  const next=nextArchiveOffsets(report);
  const night=report?.wholeHistory&&selectedMeta?nightMatch(selectedMeta,report.documents,nightFeed,current?.content?.number):null;
- const nightMatches=report?.wholeHistory?pending.map(d=>nightMatch(d,report.documents,nightFeed)).filter(Boolean):[];
  return <section className="edo-archive" aria-label="Архив ЭДО Лайт">
   <div className="edo-archive__head"><div><h2>Архив ЭДО Лайт</h2><p>Входящие и исходящие документы. Подпись доступна после сверки оригинала.</p></div>
    <button type="button" disabled={busy||authBusy} onClick={()=>void load()}>{busy?"Загрузка…":report?"Обновить историю":"Загрузить историю"}</button></div>
@@ -116,7 +116,7 @@ export default function EdoArchivePanel({autoLoad=false,authEnabled=null}:{autoL
   {report&&<>
    <p role="status" className={report.wholeHistory?"":"edo-archive__warn"}>{archiveCompleteness(report)}. {report.wholeHistory?"Всего":"В этой части"}: {report.total}, Ozon: {report.ozon}. Входящие со статусом «требуется подпись»: {report.needsOurSignature}. Это не проверка готовности к подписи.</p>
    {nightIssue&&<small>{nightIssue}</small>}
-   {nightMatches.length>0&&<div className="edo-archive__detail"><b>Сверка оставшихся документов</b><p>Исторические: {nightMatches.filter(x=>x?.group==="history").length} · Акты совпали по обороту: {nightMatches.filter(x=>x?.group==="matched").length} · Требуют уточнения: {nightMatches.filter(x=>x?.group==="hold").length} · Возвраты: {nightMatches.filter(x=>x?.group==="receipt").length}. Никакой дополнительной подписи не включено.</p></div>}
+   <EdoNightPackage report={report} feed={nightFeed} disabled={busy||authBusy||signatureBusy||batchOpen||!!opened||stop} onOpenArchive={openDocument}/>
    {confirmedTitle&&<p role="status" className="edo-archive__signed-confirmation">✓ {confirmedTitle}</p>}
    {Object.entries(report.results).map(([d,p])=><small key={d}>{dir(d)}: {p.chains} цепочек · {p.complete?"конец списка":p.issue||"есть ещё страницы"}</small>)}
    <div className="edo-archive__filters"><label>Контрагент<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="Ozon">Ozon</option><option value="all">Все контрагенты</option><option value="Другой контрагент">Другие</option><option value="Не определён">Не определён</option></select></label>

@@ -1,0 +1,96 @@
+"""Offline actual ERP entry-point checks. Browser routes ALL external HTTP to synthetic fixtures.
+No live ERP/CryptoPro/authentication/document actions.
+"""
+from pathlib import Path
+from functools import partial
+from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+from threading import Thread
+from urllib.parse import urlparse
+import time,json,base64,os,hashlib
+from playwright.sync_api import sync_playwright
+DIST=Path(__file__).resolve().parent.parent/"dist"
+server=ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory=str(DIST)))
+Thread(target=server.serve_forever,daemon=True).start()
+base=f"http://127.0.0.1:{server.server_port}"
+uid="12345678-1234-1234-1234-123456789012"
+user={"id":uid,"email":"example@erp.test","aud":"authenticated","role":"authenticated","app_metadata":{"provider":"email"},"user_metadata":{},"created_at":"2026-01-01T00:00:00Z"}
+tok=lambda obj:base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
+jwt=tok({"alg":"HS256","typ":"JWT"})+"."+tok({"sub":uid,"email":user["email"],"exp":int(time.time()+7200),"role":"authenticated","aud":"authenticated"})+".test"
+session={"access_token":jwt,"refresh_token":"fake-refresh","expires_at":int(time.time()+7200),"expires_in":7200,"token_type":"bearer","user":user}
+emp={"id":"abcdefab-1234-1234-1234-123456789012","auth_user_id":uid,"full_name":"Тест ERP","app_role":"admin","is_active":True,"role":"admin","payment_type":"piece","created_at":"2026-01-01T00:00:00Z","can_use_scanner":True,"can_view_dashboard":True,"can_manage_production":True,"can_manage_directories":True}
+kinds=["service"]*3+["act"]*7+["return"]*11
+type_map={"service":524,"act":None,"return":520}
+rows=[{"documentKey":f"{i+1:064x}","sourceKind":k,"sourceSelector":f"fixture-{i}","number":None if k=="act" else f"fixture-{i}","date":"2026-01-01","totalMinor":1000+i,"group":"history" if k=="service" else ("matched" if k=="act" and i%2 else "hold" if k=="act" else "receipt"),"label":f"Fixture {i}","evidence":"Фиктивное основание","difference":"Фиктивная сверка","legalReady":False,"sendEnabled":False} for i,k in enumerate(kinds)]
+docs=[{"documentKey":r["documentKey"],"direction":"incoming","needsOurSignature":True,"date":r["date"],"type":type_map[r["sourceKind"]],"typeLabel":r["sourceKind"],"status":1,"statusLabel":"Требуется подпись","party":"Другой контрагент","businessName":"Фиктивный контрагент","number":r["number"],"totalPriceSource":str(r["totalMinor"])} for r in rows]
+feed={"readOnly":True,"complete":True,"legalReady":False,"sendEnabled":False,"asOf":"2026-01-02","rows":[r for i,r in enumerate(rows) if i!=2]}
+report={"readOnly":True,"complete":True,"wholeHistory":True,"total":21,"ozon":0,"needsOurSignature":21,"results":{},"documents":docs,"groups":[]}
+def run(browser,width):
+ calls=[]
+ def mock(route):
+  req=route.request;url=urlparse(req.url)
+  if url.netloc==urlparse(base).netloc:return route.continue_()
+  if "supabase.co" not in url.netloc:return route.abort()
+  headers={"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET,POST,OPTIONS"}
+  if req.method=="OPTIONS":return route.fulfill(status=204,headers=headers,body="")
+  b=json.loads(req.post_data or "{}");a=b.get("action");calls.append((url.path,a,b.get("documentKey")))
+  if url.path.startswith("/auth/v1/user"):data=user
+  elif url.path.startswith("/rest/v1/employees"):data=[emp]
+  elif url.path.startswith("/rest/v1/user_profiles"):data=[{"role_code":"admin","role":"admin","is_active":True}]
+  elif url.path.endswith("/chestny-znak-auth"):data={"configured":True,"connected":True,"expiresAt":"2099-01-01T00:00:00Z","apiVersion":"v3","gisConnected":True}
+  elif url.path.endswith("/chz-working-connection"):data={"configured":True,"gis":{"active":True},"suz":{"active":True}}
+  elif url.path.endswith("/edo-lite-upd"):
+   assert a in ("list","auth_status"),b
+   data={"authorized":True,"expiresAt":"2099-01-01T00:00:00Z"} if a=="auth_status" else {"documents":[],"authEnabled":False,"draftEnabled":False,"sendEnabled":False,"autoPrepareEnabled":False}
+  elif url.path.endswith("/edo-lite-archive"):
+   assert a=="metadata",b;data=report
+  elif url.path.endswith("/edo-audit-review-feed"):
+   assert a=="audit_feed";data=feed
+  elif url.path.endswith("/edo-crpt-november-review"):
+   assert a=="triage";data={"readOnly":True,"complete":True,"documents":[]}
+  elif url.path.endswith(("/edo-legacy-services-source-review","/edo-reconciliation-acts-source-review","/edo-returns-source-review")):
+   r=next(x for x in feed["rows"] if x["documentKey"]==b["documentKey"]);kind=r["sourceKind"]
+   assert a=={"service":"review_legacy_service","act":"review_act","return":"review_return"}[kind]
+   assert b["actKey" if kind=="act" else "documentNumber"]==r["sourceSelector"]
+   content=b"synthetic content";sig=b"synthetic signature"
+   data={"readOnly":True,"localOnly":True,"exactSource":True,"receiptsUnchanged":True,"legalReady":False,"sendEnabled":False,"documentKey":r["documentKey"],"sellerSignatureHash":hashlib.sha256(sig).hexdigest(),"sellerFilename":"fixture.pdf" if kind=="act" else "fixture.xml","contentBase64":base64.b64encode(content).decode(),"signatureBase64":base64.b64encode(sig).decode()}
+   if kind=="act":data.update(actKey=r["sourceSelector"],sellerPdfHash=hashlib.sha256(content).hexdigest())
+   else:data.update(number=r["number"],date=r["date"],facts={"totalMinor":r["totalMinor"]},sellerXmlHash=hashlib.sha256(content).hexdigest())
+  elif url.path.endswith("/chz-intro-queue"):data={"queued":0,"awaitingSignature":0,"documents":[],"writeEnabled":False,"submitEnabled":False}
+  elif url.path.endswith("/website-orders-readonly"):data={"ok":True,"orders":[]}
+  else:data=[]
+  return route.fulfill(status=200,headers=headers,content_type="application/json",body=json.dumps(data))
+ ctx=browser.new_context(viewport={"width":width,"height":844},device_scale_factor=1,is_mobile=width<500,has_touch=width<500,service_workers="block")
+ ctx.add_init_script("localStorage.setItem('sb-jjwmaibsqdaofilxuvaw-auth-token',"+json.dumps(json.dumps(session))+");localStorage.setItem('erp:last-screen','chestny-znak');")
+ ctx.add_init_script("Object.defineProperty(window, 'cadesplugin', {configurable:false,get:()=>({CreateObjectAsync:async()=>{throw Error('CryptoPro not part of read-only package')}}),set:()=>{}});")
+ ctx.route("**/*",mock);page=ctx.new_page();errors=[];page.on("pageerror",lambda err:errors.append(str(err)))
+ page.goto(base+"/erp/");page.get_by_role("navigation",name="Честный ЗНАК").get_by_role("button",name="ЭДО Лайт").click(timeout=25000)
+ panel=page.get_by_role("region",name="Пакет старых входящих");panel.wait_for(timeout=25000)
+ panel.get_by_text("Пакет старых входящих · 21",exact=True).wait_for()
+ assert panel.locator(".edo-package__row").count()==21
+ assert "20 из 21" in panel.inner_text()
+ assert panel.get_by_text("3 УПД услуг",exact=True).count()==1
+ assert panel.get_by_text("7 Акты сверки",exact=True).count()==1
+ assert panel.get_by_text("11 Возвраты",exact=True).count()==1
+ assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
+ panel.get_by_role("button",name="Выбрать все для сверки (21)").click()
+ assert panel.locator("input[type=checkbox]:checked").count()==21
+ assert page.get_by_role("button",name="Подписать выбранные (0)").is_disabled()
+ panel.get_by_role("button",name="Проверить источники выбранных (21)").click()
+ panel.get_by_text("Источники проверены: 20; не подтверждены: 1.",exact=False).wait_for(timeout=30000)
+ source_calls=[c for c in calls if c[1] in ("review_legacy_service","review_act","review_return")]
+ assert len(source_calls)==20 and all(c[2]!=rows[2]["documentKey"] for c in source_calls)
+ panel.locator(".edo-package__row").filter(has_text="Fixture 0").get_by_role("button",name="Открыть сверку").click()
+ modal=page.get_by_role("dialog");modal.get_by_text("Fixture 0",exact=True).first.wait_for()
+ assert modal.get_by_role("button",name="Получить точный оригинал и ЭП").count()==1
+ modal.get_by_role("button",name="Закрыть сверку").click();modal.wait_for(state="hidden")
+ fallback=panel.locator(".edo-package__row").filter(has_text="Точный защищённый источник не подтверждён")
+ fallback.get_by_role("button",name="Открыть сверку").click()
+ modal.get_by_text("Точный источник не подтверждён",exact=True).wait_for();assert not modal.get_by_role("button",name="Получить точный оригинал и ЭП").count()
+ modal.get_by_role("button",name="Закрыть сверку").click();modal.wait_for(state="hidden")
+ assert not errors,errors
+ ctx.close();print(f"PASS {width}px: 21 rows, 3/7/11, independent selection, 20 protected checks + 1 fallback, exact modal/close, no signing or overflow")
+with sync_playwright() as p:
+ browser=p.chromium.launch(executable_path=os.environ.get("ERP_TEST_CHROMIUM","/tmp/chromium"),args=["--no-sandbox"])
+ for width in (320,390,1280):run(browser,width)
+ browser.close()
+server.shutdown()
