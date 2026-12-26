@@ -36,3 +36,9 @@ export function unmarkedReturnManualProfile(row){
  if(!x||row.group!=='receipt'||row.sourceKind!=='return'||x.route!=='ozon_unmarked_return_batch'||x.documentKey!==row.documentKey||x.number!==row.number||x.amountMinor!==row.totalMinor||x.date!==row.date||x.receiptDate!==row.date||!short(x.name,180)||!/^\d{1,20}$/.test(x.pilotNumber||'')||!(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x.batchId||''))||typeof x.prepareEnabled!=='boolean'||typeof x.sendEnabled!=='boolean')return null;
  return x;
 }
+
+export function garmentReturnManualProfile(row){
+ const x=row?.garmentReturnManualProfile;
+ if(!x||row.group!=='receipt'||row.sourceKind!=='return'||x.route!=='ozon_garment_documentary_batch'||x.documentKey!==row.documentKey||x.number!==row.number||x.amountMinor!==row.totalMinor||x.date!==row.date||x.receiptDate!==row.date||!short(x.name,180)||!/^\d{1,20}$/.test(x.pilotNumber||'')||!(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x.batchId||''))||x.caveatVersion!=='garment-documentary-receipt-no-kiz-v1'||x.markingMovementConfirmed!==false||x.operatorAutomaticGisForwardingPossible!==true||typeof x.prepareEnabled!=='boolean'||typeof x.sendEnabled!=='boolean')return null;
+ return x;
+}

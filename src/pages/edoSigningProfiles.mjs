@@ -1,4 +1,4 @@
-import {nightMatch,validNightFeed,historicalManualProfile,unmarkedReturnManualProfile} from './edoNightReview.mjs';
+import {nightMatch,validNightFeed,historicalManualProfile,unmarkedReturnManualProfile,garmentReturnManualProfile} from './edoNightReview.mjs';
 // Only explicitly enabled, transaction-specific document profiles.
 // Backend still checks exact opaque key and frozen original hash before preparation.
 export const SIGNING_PROFILES=Object.freeze({
@@ -24,6 +24,15 @@ export function signableCandidates(groups,docs=[],nightFeed=null){
   }
   if(returns.length===3&&new Set(returns.map(x=>x.batchId)).size===1&&new Set(returns.map(x=>x.pilotNumber)).size===3&&new Set(returns.map(x=>x.documentKey)).size===3)result.push(...returns.sort((a,b)=>a.pilotNumber.localeCompare(b.pilotNumber)));
  }
+ // Marking-category returns are a separate indivisible documentary batch.
+ if(validNightFeed(nightFeed)&&Array.isArray(docs)){
+  const seenKeys=new Set(result.map(x=>x.documentKey)),garments=[];
+  for(const doc of docs){const x=garmentReturnManualProfile(nightMatch(doc,docs,nightFeed));
+   if(!x||x.prepareEnabled!==true||x.sendEnabled!==true||![3,13].includes(doc.status)||doc.closedPackage===true||doc.titleSigned===true||seenKeys.has(x.documentKey))continue;
+   garments.push({...x,profile:'ozon_garment_documentary_batch',endpoint:'edo-ozon-garment-documentary-batch',returnGoods:true,garmentDocumentary:true});
+  }
+  if(garments.length===8&&new Set(garments.map(x=>x.batchId)).size===1&&new Set(garments.map(x=>x.pilotNumber)).size===8&&new Set(garments.map(x=>x.documentKey)).size===8)result.push(...garments.sort((a,b)=>a.pilotNumber.localeCompare(b.pilotNumber)));
+ }
  return result;
 }
 export const formatMoney=minor=>(minor/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';
@@ -35,16 +44,18 @@ export function formatBatchTotals(candidates){
 }
 export function normalizeBatchSelection(rows,selected,toggleKey){
  const next=new Set(selected.filter(k=>rows.some(x=>x.documentKey===k)));
- const groups=rows.filter(c=>c.returnGoods);
+ const ids=new Set(rows.filter(c=>c.returnGoods).map(c=>c.batchId));
+ for(const id of ids){const groups=rows.filter(c=>c.returnGoods&&c.batchId===id);
  if(groups.length&&(groups.some(c=>next.has(c.documentKey))||groups.some(c=>c.documentKey===toggleKey))){
   if(toggleKey&&groups.some(c=>c.documentKey===toggleKey)&&!next.has(toggleKey))for(const x of groups)next.delete(x.documentKey);
   else for(const x of groups)next.add(x.documentKey);
- }
+ }}
+
  return rows.filter(x=>next.has(x.documentKey)).map(x=>x.documentKey);
 }
 export function batchConsent(candidates,date){
  if(!Array.isArray(candidates)||!candidates.length||new Set(candidates.map(x=>x.documentKey)).size!==candidates.length)throw Error('Список документов не подтверждён');
  const goods=candidates.filter(x=>x.returnGoods),services=candidates.filter(x=>!x.returnGoods);
- if(goods.length&&(goods.length!==3||new Set(goods.map(x=>x.batchId)).size!==1||new Set(goods.map(x=>x.pilotNumber)).size!==3))throw Error('Состав возвратного пакета не подтверждён');
- return 'Подписать и отправить '+candidates.length+' документ(а/ов)?\n\n'+candidates.map(x=>'№ '+x.number+' · '+x.name+' · '+formatMoney(x.amountMinor)+(x.returnGoods?' — возврат товаров, дата приёмки '+x.receiptDate+'; стоимость товара, не долг.':x.historical?' — историческая услуга: внешний первичный акт совпал, ERP не содержит период до мая, текущая задолженность не подтверждена.':'')).join('\n')+'\n\n'+formatBatchTotals(candidates)+'.\n'+(services.length?(services.some(x=>x.historical)?'Подтверждаю принятие каждой перечисленной услуги '+date+' с указанной оговоркой у каждого исторического документа. ':'Подтверждаю принятие услуг без расхождений '+date+'. '):'')+(goods.length?'Подтверждаю фактическое получение всех перечисленных возвратов по указанным датам, без расхождений. Это не платёж и не признание долга. ':'')+'Принимаю подтверждение доверенности оператором ЭДО на дату подписи (независимая проверка реестра ФНС не выполнена). Каждый титул подписывается УКЭП владельца.';
+ for(const id of new Set(goods.map(x=>x.batchId))){const g=goods.filter(x=>x.batchId===id),n=g[0].garmentDocumentary?8:3;if(g.length!==n||new Set(g.map(x=>x.pilotNumber)).size!==n||g.some(x=>!!x.garmentDocumentary!==!!g[0].garmentDocumentary))throw Error('Состав возвратного пакета не подтверждён');}
+ return 'Подписать и отправить '+candidates.length+' документ(а/ов)?\n\n'+candidates.map(x=>'№ '+x.number+' · '+x.name+' · '+formatMoney(x.amountMinor)+(x.returnGoods?' — возврат товаров, дата приёмки '+x.receiptDate+'; стоимость товара, не долг.':x.historical?' — историческая услуга: внешний первичный акт совпал, ERP не содержит период до мая, текущая задолженность не подтверждена.':'')).join('\n')+'\n\n'+formatBatchTotals(candidates)+'.\n'+(services.length?(services.some(x=>x.historical)?'Подтверждаю принятие каждой перечисленной услуги '+date+' с указанной оговоркой у каждого исторического документа. ':'Подтверждаю принятие услуг без расхождений '+date+'. '):'')+(goods.length?'Подтверждаю фактическое получение всех перечисленных возвратов по указанным датам, без расхождений. Это не платёж и не признание долга. ':'')+(goods.some(x=>x.garmentDocumentary)?'КИЗ в исходных УПД не указаны; их переход не подтверждаю. Оператор ЭДО может автоматически передать документ в ГИС МТ; маркировка требует отдельной проверки. ':'')+'Принимаю подтверждение доверенности оператором ЭДО на дату подписи (независимая проверка реестра ФНС не выполнена). Каждый титул подписывается УКЭП владельца.';
 }
