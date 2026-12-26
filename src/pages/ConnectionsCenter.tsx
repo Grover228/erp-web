@@ -3,12 +3,12 @@ import {supabase} from "../supabase";
 import OzonApiConnections from "./OzonApiConnections";
 import ChestnyZnakConnectionPanel from "./ChestnyZnakConnectionPanel";
 import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
-import {CONNECTION_SECTIONS,parseAuthorizationStatus,type ConnectionSection} from "./connectionsNavigation.mjs";
+import {CONNECTION_SECTIONS,parseAuthorizationStatus,parseOzonDeliveryFlags,parseYandexReadOnlyStatus,type ConnectionSection} from "./connectionsNavigation.mjs";
 import "./connections-center.css";
 
 const definitions={
  ozon:{name:"Ozon",description:"Seller API · Performance API · доставка"},
- yandex:{name:"Яндекс Маркет",description:"Обмен заказами, остатки и диагностика"},
+ yandex:{name:"Яндекс Маркет",description:"Чтение отдельно от обмена заказами и публикации остатков"},
  chz:{name:"Честный ЗНАК",description:"ГИС МТ · СУЗ · УКЭП / Рутокен"},
  edo:{name:"ЭДО Лайт",description:"Сессия электронного документооборота"}
 } as const;
@@ -20,33 +20,62 @@ async function call(action:string,body:Record<string,unknown>={}){
 function Status({value}:{value:boolean|null}){
  return <span className="connection-chip" data-status={value===null?"unknown":value?"yes":"no"}>{value===null?"Не подтверждено":value?"Активно":"Не активно"}</span>;
 }
+function Availability({value,onLabel,offLabel}:{value:boolean|null;onLabel:string;offLabel:string}){
+ return <span className="connection-chip" data-status={value===null?"unknown":value?"yes":"no"}>{value===null?"Не подтверждено":value?onLabel:offLabel}</span>;
+}
 function OzonDeliveryStatus(){
- const [status,setStatus]=useState<{points:boolean;quote:boolean}|null>(null),[busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
+ const [status,setStatus]=useState<{points:boolean;quote:boolean}|null>(null),[busy,setBusy]=useState(false),[problem,setProblem]=useState<string|null>(null);
  const lock=useRef(false);
  async function check(){
-  if(lock.current)return;lock.current=true;setBusy(true);setFailed(false);
-  try{const r=await fetch("/api/ozon-delivery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"status"}),cache:"no-store"});
-   const d=await r.json();if(!r.ok||d.ok!==true||typeof d.pointsEnabled!=="boolean"||typeof d.quoteEnabled!=="boolean")throw Error("Не подтверждено");
-   setStatus({points:d.pointsEnabled,quote:d.quoteEnabled});
-  }catch{setStatus(null);setFailed(true)}finally{lock.current=false;setBusy(false)}
+  if(lock.current)return;lock.current=true;setBusy(true);setProblem(null);setStatus(null);
+  try{
+   const r=await fetch("/api/ozon-delivery",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"status"}),cache:"no-store",signal:AbortSignal.timeout(12000)});
+   const data=await r.json().catch(()=>null);
+   if(!r.ok){setProblem(r.status===503&&data?.code==="delivery_pending"
+    ?"Публичная доставка на сайте отключена или её прокси не настроен."
+    :"Не удалось получить настройки доставки на сайте.");return;}
+   setStatus(parseOzonDeliveryFlags(data));
+  }catch{setProblem("Не удалось получить настройки доставки на сайте.");}finally{lock.current=false;setBusy(false)}
  }
- return <div className="connection-inner"><h3>Ozon Доставка</h3><p>Проверка доступности пунктов выдачи и расчёта. Напрямую состояние токена не показывает.</p><div className="connection-status-row"><span>Пункты выдачи</span><Status value={status?.points??null}/></div><div className="connection-status-row"><span>Расчёт доставки</span><Status value={status?.quote??null}/></div><button className="connection-button" type="button" disabled={busy} onClick={()=>void check()}>{busy?"Проверяем…":"Проверить доступность"}</button>{failed&&<small role="status">Ответ сервиса не подтверждён.</small>}</div>;
+ return <div className="connection-inner">
+  <h3>Ozon Доставка · сайт</h3>
+  <p>Это настройки сайта, а не проверка OAuth или ответов Ozon. Запросы карты ПВЗ и тарифа здесь не выполняются.</p>
+  <div className="connection-status-row"><span>Показ пунктов выдачи</span><Availability value={status?.points??null} onLabel="Включён на сайте" offLabel="Выключен на сайте"/></div>
+  <div className="connection-status-row"><span>Расчёт доставки</span><Availability value={status?.quote??null} onLabel="Включён на сайте" offLabel="Выключен на сайте"/></div>
+  {status?.quote===true&&status.points===false&&<small role="status">Для публичного расчёта нужно также включить показ ПВЗ.</small>}
+  <button className="connection-button" type="button" disabled={busy} onClick={()=>void check()}>{busy?"Проверяем…":"Проверить настройки сайта"}</button>
+  {problem&&<small role="status">{problem}</small>}
+ </div>;
 }
 function YandexConnection({onOpen}:{onOpen:()=>void}){
- const [status,setStatus]=useState<{sync:boolean;publish:boolean}|null>(null),[busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
+ const [status,setStatus]=useState<{sync:boolean;publish:boolean}|null>(null),[readOnly,setReadOnly]=useState<boolean|null>(null),[busy,setBusy]=useState(false),[problems,setProblems]=useState<string[]>([]);
  const seq=useRef(0);
- async function check(){const id=++seq.current;setBusy(true);setFailed(false);try{
-  const {data,error}=await supabase.functions.invoke("yandex-badge-control",{body:{action:"status"}});
-  if(error||data?.ok!==true||typeof data.state?.effectiveSync!=="boolean"||typeof data.state?.effectivePublish!=="boolean")throw Error("Не подтверждено");
-  if(id===seq.current)setStatus({sync:data.state.effectiveSync,publish:data.state.effectivePublish});
- }catch{if(id===seq.current){setStatus(null);setFailed(true)}}finally{if(id===seq.current)setBusy(false)}}
+ async function check(){
+  const id=++seq.current;setBusy(true);setProblems([]);setStatus(null);setReadOnly(null);
+  const [read,control]=await Promise.allSettled([
+   supabase.functions.invoke("yandex-market-readonly",{body:{action:"status"}}),
+   supabase.functions.invoke("yandex-badge-control",{body:{action:"status"}})
+  ]);
+  if(id!==seq.current)return;
+  const errors:string[]=[];
+  try{
+   if(read.status!=="fulfilled"||read.value.error)throw Error("Не подтверждено");
+   setReadOnly(parseYandexReadOnlyStatus(read.value.data));
+  }catch{errors.push("Настройку чтения подтвердить не удалось.");}
+  if(control.status==="fulfilled"&&!control.value.error&&control.value.data?.ok===true&&
+   typeof control.value.data.state?.effectiveSync==="boolean"&&typeof control.value.data.state?.effectivePublish==="boolean"){
+   setStatus({sync:control.value.data.state.effectiveSync,publish:control.value.data.state.effectivePublish});
+  }else errors.push("Состояние автоматического обмена не подтверждено.");
+  setProblems(errors);setBusy(false);
+ }
  useEffect(()=>{void check();return()=>{seq.current++}},[]);
- return <div className="connection-inner"><p>Рабочие переключатели и полная сверка остаются в существующем разделе Яндекс Маркета. Здесь только проверка состояния обмена; ключи не отображаются.</p>
-  <div className="connection-status-row"><span>Обмен заказами</span><Status value={status?.sync??null}/></div>
-  <div className="connection-status-row"><span>Передача остатков</span><Status value={status?.publish??null}/></div>
-  <div className="connection-actions"><button type="button" className="connection-button" disabled={busy} onClick={()=>void check()}>{busy?"Проверяем…":"Обновить статус"}</button><button type="button" className="connection-button primary" onClick={onOpen}>Открыть настройки Яндекс Маркета</button></div>
-  {failed&&<small role="status">Состояние обмена не подтверждено.</small>}
-  <small>Отдельное добавление API-ключа через этот экран пока не поддерживается сервером.</small>
+ return <div className="connection-inner">
+  <div className="connection-status-row"><span>Доступ только на чтение</span><Availability value={readOnly} onLabel="Ключ настроен" offLabel="Ключ не настроен"/></div>
+  <p>Работоспособность чтения проверяется в списке заказов Яндекс Маркета. Статус настройки не проверяет ответ Маркета.</p>
+  <div className="connection-status-row"><span>Автоматический обмен заказами</span><Availability value={status?.sync??null} onLabel="Включён" offLabel="Выключен"/></div>
+  <div className="connection-status-row"><span>Публикация остатков</span><Availability value={status?.publish??null} onLabel="Включена" offLabel="Выключена"/></div>
+  <div className="connection-actions"><button type="button" className="connection-button" disabled={busy} onClick={()=>void check()}>{busy?"Проверяем…":"Обновить статус"}</button><button type="button" className="connection-button primary" onClick={onOpen}>Открыть Яндекс Маркет</button></div>
+  {problems.map(problem=><small key={problem} role="status">{problem}</small>)}
  </div>;
 }
 export function EdoConnection({authEnabled,onOpen,onRenewed,compact=false,disabled=false,refreshRequest=0,onBusyChange}:{authEnabled:boolean|null;onOpen?:()=>void;onRenewed:()=>Promise<unknown>;compact?:boolean;disabled?:boolean;refreshRequest?:number;onBusyChange?:(busy:boolean)=>void}){

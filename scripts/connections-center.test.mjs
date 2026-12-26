@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import {canOpenConnections,previousConnectionScreen,integrationChildScreen,edoAuthorizationGate,parseAuthorizationStatus} from "../src/pages/connectionsNavigation.mjs";
+import {canOpenConnections,previousConnectionScreen,integrationChildScreen,edoAuthorizationGate,parseAuthorizationStatus,parseOzonDeliveryFlags,parseYandexReadOnlyStatus} from "../src/pages/connectionsNavigation.mjs";
 test("only active admin can enter; old page is kept when opening or returning from child",()=>{
  assert.equal(canOpenConnections("admin",true),true);
  assert.equal(canOpenConnections("admin",false),false);
@@ -37,4 +37,20 @@ test("new profile entry is admin guarded; no side menu entry or new key storage"
  assert.doesNotMatch(center,/type="password"|localStorage|sessionStorage|signing_payload|auto_prepare|call\("send"/);
  assert.match(ozon,/type="password"/);
  assert.match(ozon,/Статус не подтверждён/);
+});
+
+test("site flags and Market read-only configuration stay separate from authentication or publication",()=>{
+ assert.deepEqual(parseOzonDeliveryFlags({ok:true,pointsEnabled:true,quoteEnabled:false}),{points:true,quote:false});
+ assert.deepEqual(parseOzonDeliveryFlags({ok:true,pointsEnabled:false,quoteEnabled:true}),{points:false,quote:true});
+ assert.throws(()=>parseOzonDeliveryFlags({ok:false,pointsEnabled:false,quoteEnabled:false}));
+ assert.throws(()=>parseOzonDeliveryFlags({ok:true,pointsEnabled:"true",quoteEnabled:true}));
+ assert.equal(parseYandexReadOnlyStatus({ok:true,readOnly:true,configured:true}),true);
+ assert.equal(parseYandexReadOnlyStatus({ok:true,readOnly:true,configured:false}),false);
+ assert.throws(()=>parseYandexReadOnlyStatus({ok:true,readOnly:false,configured:true}));
+ assert.throws(()=>parseYandexReadOnlyStatus({ok:true,readOnly:true,configured:null}));
+ const center=fs.readFileSync("src/pages/ConnectionsCenter.tsx","utf8");
+ const checks=center.slice(center.indexOf("function OzonDeliveryStatus"),center.indexOf("function EdoConnection"));
+ assert.deepEqual([...checks.matchAll(/action:"([^"]+)"/g)].map(x=>x[1]),["status","status","status"]);
+ assert.match(checks,/invoke\("yandex-market-readonly"/);
+ assert.match(checks,/invoke\("yandex-badge-control"/);
 });
