@@ -5,6 +5,8 @@ import {useTaskDisclosure} from "./useTaskDisclosure";
 import { supabase } from "../supabase";
 import DashboardFbsPicking from "./DashboardFbsPicking";
 import { openFbsLabelPreview } from "./ozonFbsLabelPreview";
+import {useFbsLabelLookup} from "./useFbsLabelLookup";
+import {fbsPackDescription} from "./fbsLabelLookup.mjs";
 
 type Posting = { postingNumber: string; status: string; substatus: string; shipmentDate: string; products: { name: string; offerId: string; quantity: number }[] };
 type Mirror = { rows: { posting_number: string; status: string; substatus: string; shipment_at: string; products: { name?: string; offer_id?: string; quantity?: number }[] }[]; total: number; refreshedAt: string | null; fresh: boolean };
@@ -51,6 +53,7 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
     postingNumber: row.posting_number, status: row.status, substatus: row.substatus, shipmentDate: row.shipment_at,
     products: (row.products || []).map(p => ({ name: p.name ?? "", offerId: p.offer_id ?? "", quantity: Number(p.quantity || 0) })),
   }));
+  const labelLookup=useFbsLabelLookup(rows,known&&open,state.data?.refreshedAt);
   const {tasks,loading:markingLoading,refresh:refreshMarking}=useFbsMarkingTasks(rows.map(row=>row.postingNumber),known);
   const currentTasks={...tasks,...sessionProof};
   for(const [id,task] of Object.entries(tasks))if(task.state==="required"||task.state==="ordinary")currentTasks[id]=task;
@@ -112,7 +115,12 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
               const checked = event.target.checked;
               setSelected(previous => checked ? [...previous, row.postingNumber] : previous.filter(number => number !== row.postingNumber));
             }} />}
-          <div><strong>{row.products.map(p => `${p.name || p.offerId} × ${p.quantity}`).join(", ") || row.postingNumber}</strong><small>{row.postingNumber}</small></div>
+          <div>
+            {labelLookup[row.postingNumber]?.labelCode&&<strong style={{fontSize:24,lineHeight:1.1,fontVariantNumeric:"tabular-nums"}} aria-label={`Короткий номер этикетки Ozon ${labelLookup[row.postingNumber].labelCode}`}>{labelLookup[row.postingNumber].labelCode}</strong>}
+            {labelLookup[row.postingNumber]?.collision&&<small style={{color:"#9a3412",fontWeight:800}}>Номер совпадает · сверить полный номер</small>}
+            {labelLookup[row.postingNumber]?.status==="changed"&&<small style={{color:"#9a3412"}}>Состав изменился · открыть заказ</small>}
+            <strong>{row.products.map(p => fbsPackDescription(p.offerId,p.name,p.quantity)).join(", ") || row.postingNumber}</strong><small>{row.postingNumber}</small>{labelLookup[row.postingNumber]?.products&&<small>SKU: {labelLookup[row.postingNumber].products!.map(p=>`${p.sku} × ${p.quantity}`).join(", ")}</small>}
+          </div>
         </div>
         <div>
           <strong>{row.status === "awaiting_packaging" ? "Собрать" : row.substatus === "posting_transferring_to_delivery" ? "Передаётся в доставку" : "Передать в доставку"}</strong>

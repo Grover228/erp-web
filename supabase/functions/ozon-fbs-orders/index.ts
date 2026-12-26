@@ -1,7 +1,8 @@
 import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.104.0";
-import { prepareFbsLabels } from "./labels.ts";
+import { prepareFbsLabels, pickingLabelCode } from "./labels.ts";
+import {lookupFbsLabelCodes} from "./label-lookup.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -68,7 +69,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json().catch(() => ({}));
-    if (body?.action === "print_labels") {
+    if (body?.action === "print_labels" || body?.action === "lookup_label_codes") {
       try {
         const ozon = async (path: string, payload: Record<string, unknown>) => {
           const response = await fetch("https://api-seller.ozon.ru" + path, {
@@ -80,6 +81,7 @@ Deno.serve(async (req: Request) => {
           if (!response.ok || !data) throw new Error("Ozon API: " + response.status + ". " + text(data?.message).slice(0,200));
           return data;
         };
+        if(body.action==="lookup_label_codes")return json(await lookupFbsLabelCodes(ozon,body.postingNumbers,pickingLabelCode));
         return json(await prepareFbsLabels(userClient, ozon, body.postingNumbers));
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : "Не удалось подготовить комплект." }, 422);
