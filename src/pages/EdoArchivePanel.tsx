@@ -1,5 +1,6 @@
 import {historicalManualProfile} from './edoNightReview.mjs';
-import {useEffect,useRef,useState} from "react";
+import {lazy,Suspense,useEffect,useRef,useState} from "react";
+const EdoHistoricalOutgoingReview=lazy(()=>import("./EdoHistoricalOutgoingReview"));
 import {supabase} from "../supabase";
 import {edoInvokeErrorMessage} from "./edoInvokeError.mjs";
 import {archiveCompleteness,nextArchiveOffsets,validArchiveReport} from "./edoArchiveView.mjs";
@@ -111,6 +112,7 @@ export default function EdoArchivePanel({autoLoad=false,authEnabled=null}:{autoL
  return <section className="edo-archive" aria-label="Архив ЭДО Лайт">
   <div className="edo-archive__head"><div><h2>Архив ЭДО Лайт</h2><p>Входящие и исходящие документы. Подпись доступна после сверки оригинала.</p></div>
    <button type="button" disabled={busy||authBusy} onClick={()=>void load()}>{busy?"Загрузка…":report?"Обновить историю":"Загрузить историю"}</button></div>
+  <Suspense fallback={null}><EdoHistoricalOutgoingReview disabled={busy||authBusy||signatureBusy||batchOpen||!!opened}/></Suspense>
   <EdoConnection compact authEnabled={authEnabled} disabled={busy||signatureBusy||batchOpen||!!opened} refreshRequest={authStatusRequest} onBusyChange={setAuthBusy} onRenewed={reloadAfterAuth}/>
   {err&&<p role="alert" className="edo-archive__warn">{err}{report?" · На экране предыдущий результат.":""}</p>}
   {!report&&<p role="status">{busy?"Получаем историю из ЭДО Лайт…":"Нажмите «Загрузить историю», чтобы получить список."}</p>}
