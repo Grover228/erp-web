@@ -67,6 +67,16 @@ export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,
   try{const r=await invoke('dispatch',{confirmed:true,confirmMode:b.confirmMode,buyerHash:b.buyerHash,sellerHash:b.sellerHash,signature:sig,buyerLocalVerificationAttested:true});applyStatus(r);if(!successful(r.status)){setStage('Сверяем фактический статус оператора…');await refreshStatus()}}
   catch{setStatus('uncertain');setError('Ответ отправки не подтверждён. Не подписывайте повторно. Проверить статус можно безопасно.')}
  }
+ async function observeUncertain(){
+  if(status!=='uncertain'||exactHistorical?.route!=='historical_2'||!attempt.current)throw Error('Сверка недоступна');
+  setStage('Сверяем историю и неподписанные события оператора…');
+  const {data,error:e}=await supabase.functions.invoke('edo-historical-uncertain-readonly',{body:{action:'observe_uncertain',documentKey}});
+  if(e)throw Error(await edoInvokeErrorMessage(e));
+  if(!data||data.readOnly!==true||data.repeatForbidden!==true||!Number.isInteger(data.upstreamStatus)||typeof data.titleSigned!=='boolean'||!Number.isSafeInteger(data.pendingBuyerTitleCount)||data.pendingBuyerTitleCount<0||data.pendingBuyerTitleCount>10000||!Number.isSafeInteger(data.otherUnsignedEventCount)||data.otherUnsignedEventCount<0||data.otherUnsignedEventCount>10000||![true,false,null].includes(data.exactBuyerHashMatch)||(data.pendingBuyerTitleCount===1)!==(typeof data.exactBuyerHashMatch==='boolean'))throw Error('Ответ точной сверки не подтверждён');
+  const state=data.titleSigned?'Титул подписан по данным архива':data.upstreamStatus===3||data.upstreamStatus===13?'Архив всё ещё ожидает подпись':'Титул не подтверждён как подписанный';
+  const title=data.pendingBuyerTitleCount===1?(data.exactBuyerHashMatch?'Найден неподписанный титул, его хэш совпадает.':'Найден неподписанный титул, хэш отличается.'):data.pendingBuyerTitleCount===0?'Неподписанный титул не найден (это не доказывает отказ в отправке).':'Найдено несколько титулов, нужна отдельная сверка.';
+  setNotice(state+' (статус '+data.upstreamStatus+'). '+title+' Другие неподписанные события: '+data.otherUnsignedEventCount+'. Повторная подпись и отправка запрещены.');
+ }
  async function refreshStatus(){const r=await invoke('status');applyStatus(r);if(['sending','uncertain','needs_review'].includes(r.status)&&r.eventKnown){const x=await invoke('reconcile');applyStatus(x)}return r}
  async function oneClick(){
   if(!historyAllowed||!PILOT_PREPARE_ENABLED||(!historical&&!PILOT_SEND_ENABLED)||attempt.current)return;
@@ -94,6 +104,7 @@ export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,
   {!attempted&&!buyer&&<button className="edo-archive__primary" type="button" disabled={disabled||busy||!historyAllowed||(!historical&&!PILOT_SEND_ENABLED)} onClick={()=>void oneClick()}>{historical?'Проверить и подготовить':'Подписать и отправить Рутокеном'}</button>}
   {buyer&&!attempted&&certs.length>1&&<><label>Сертификат владельца<select value={thumb} onChange={e=>setThumb(e.target.value)} disabled={busy}><option value="">Выберите УКЭП</option>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName} · до {new Date(c.validTo).toLocaleDateString('ru-RU')}</option>)}</select></label><button className="edo-archive__primary" disabled={disabled||busy||!thumb||!source} onClick={()=>void work(async()=>{const cert=certs.find(c=>c.thumbprint===thumb);if(source&&cert&&(!historical||window.confirm('Подписать и отправить именно этот проверенный исторический УПД?')))await signAndDispatch(source,buyer,cert)})}>Подписать выбранным сертификатом</button></>}
   {buyer&&!attempted&&certs.length===1&&!busy&&<button className="edo-archive__primary" disabled={disabled||!source} onClick={()=>void work(async()=>{if(source&&certs[0]&&window.confirm('Подписать подготовленный титул покупателя и отправить в ЭДО?'))await signAndDispatch(source,buyer,certs[0])})}>Подтвердить подпись Рутокеном</button>}
+  {status==='uncertain'&&exactHistorical?.route==='historical_2'&&attempted&&<button type="button" disabled={disabled||busy} onClick={()=>void work(observeUncertain)}>Проверить состояние отправки (только чтение)</button>}
   {terminal(status)&&!successful(status)&&<button type="button" disabled={disabled||busy} onClick={()=>void work(async()=>{await refreshStatus()})}>Проверить статус</button>}
   <details><summary>Оригинал и детали проверки</summary>
    {source?<><p>УПД № {source.number} · исходные байты и хэши совпали.</p><div className="edo-archive__review-actions"><a href={urls[0]} download={source.sellerFilename}>Скачать XML</a><a href={urls[1]} download={source.sellerFilename+'.sig'}>Скачать ЭП продавца</a></div></>:!attempted&&<button disabled={disabled||busy||!historyAllowed} onClick={()=>void work(async()=>{await loadOriginal()})}>Получить оригинал</button>}
