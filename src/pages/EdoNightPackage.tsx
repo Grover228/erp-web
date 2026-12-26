@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../supabase';
 import EdoNightSourceReview from './EdoNightSourceReview';
+import EdoOctoberReportReview from './EdoOctoberReportReview';
 import {ACT_CABINET_URL} from './edoNightReview.mjs';
 import {buildNightPackage,economicState,remainingReview,selectReviewKeys,checkNightPackageSource,packageKinds,packageNames,expectedNightPackage} from './edoNightPackage.mjs';
 type Result={state:'checking'|'verified'|'unconfirmed';message?:string};
@@ -45,6 +46,7 @@ export default function EdoNightPackage({report,feed,disabled,onOpenArchive,sign
  return <section className="edo-package" aria-label="Пакет старых входящих">
   <header className="edo-package__head"><div><h3>Пакет старых входящих · {pkg.total}</h3><small>Сверка на {pkg.asOf}. Точное совпадение с архивом: {pkg.exact} из {pkg.total}.</small></div><strong className="edo-package__legal">{availableSigningKeys.length?`Маршрут подписи доступен для ${availableSigningKeys.length} УПД`:'Подпись из этого пакета не включена'}</strong></header>
   {pkg.counts.act>0&&<div className="edo-package__result edo-package__result--warning"><b>Акты сверки ({pkg.counts.act})</b> · отдельный маршрут оператора. Проверка и список доступны здесь; подпись PDF в официальном кабинете. <a href={ACT_CABINET_URL} target="_blank" rel="noopener noreferrer">Открыть кабинет</a></div>}
+  <EdoOctoberReportReview disabled={disabled||busy}/>
   <div className="edo-package__summary">{packageKinds.map(kind=><span key={kind}><b>{pkg.counts[kind]}</b> {packageNames[kind]}</span>)}</div>
   {!pkg.expected&&<p role="alert" className="edo-archive__warn">Пакет отличается от ожидаемых {expectedNightPackage.service} / {expectedNightPackage.act} / {expectedNightPackage.return}. Показаны только фактически полученные строки; недостающие не подставляются.</p>}
   {pkg.unattached>0&&<small role="alert">В текущем архиве ещё {pkg.unattached} входящих без однозначной принадлежности этому пакету.</small>}
