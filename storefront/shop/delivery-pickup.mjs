@@ -7,7 +7,7 @@ const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.te
 function safePoint(p){return p&&typeof p.id==='string'&&/^\d+$/.test(p.id)&&typeof p.address==='string'&&Number.isFinite(p.lat)&&Number.isFinite(p.long)&&Number.isFinite(p.distanceKm)}
 export function initDeliveryPickup({message,cart,getSession,sendOtp,verifyOtp,saveDraft}){
  const $=id=>document.getElementById(id),dialog=$('delivery-dialog'),list=$('delivery-points'),mapEl=$('delivery-map'),mapStatus=$('delivery-map-status'),cityInput=$('delivery-city'),address=$('delivery-address'),choices=$('delivery-city-results');
- let map=null,tileLayer=null,markers=null,cities=[],cityPromise=null,points=[],clusters=[],draft=null,selected=null,quote=null,quoteSig='',previousCart='',apiState={pointsEnabled:false,quoteEnabled:false,phoneVerificationEnabled:false,draftEnabled:false},ownerPilot=false,statusPromise=null,reqGeneration=0,quoteGeneration=0,searchTimer=null,didDefault=false,activeController=null,verifiedSession=null,otpPhone=null,tileFailed=false;const cache=new Map();
+ let map=null,tileLayer=null,markers=null,cities=[],cityPromise=null,points=[],clusters=[],draft=null,selected=null,quote=null,quoteSig='',previousCart='',apiState={pointsEnabled:false,quoteEnabled:false,phoneVerificationEnabled:false,draftEnabled:false},ownerPilot=false,statusPromise=null,statusAt=0,reqGeneration=0,quoteGeneration=0,searchTimer=null,didDefault=false,activeController=null,verifiedSession=null,otpPhone=null,tileFailed=false;const cache=new Map();
  async function api(body,{token,signal}={}){
   const h={'Content-Type':'application/json'};if(token)h.Authorization='Bearer '+token;
   const r=await fetch(API,{method:'POST',headers:h,body:JSON.stringify(body),signal});let d;try{d=await r.json()}catch{throw Error('delivery_unavailable')}if(!r.ok||!d.ok)throw Error(d.code||'delivery_unavailable');return d;
@@ -41,6 +41,7 @@ export function initDeliveryPickup({message,cart,getSession,sendOtp,verifyOtp,sa
   if(!canCalculate()||!cartLines().length)return;
   const mySig=sig(),id=++quoteGeneration;quote=null;$('delivery-draft').hidden=true;$('delivery-draft-status').textContent='';$('delivery-quote').textContent='Получаем точную предварительную стоимость Ozon…';
   try{const session=await getSession();if(!session?.access_token||(!ownerPilot&&!session.user?.phone_confirmed_at))throw Error('verified_phone_required');
+   if(quoteGeneration!==id||sig()!==mySig||!canCalculate())return;
    const data=await api({action:ownerPilot?'owner-quote':'quote',pointId:selected.id,lines:cartLines(),phoneConsent:true,...(ownerPilot?{pilotPhone:ownerPhone()}: {})},{token:session.access_token});
    if(quoteGeneration!==id||sig()!==mySig)return;
    const q=data.quote;if(!q||q.estimated!==true||q.currency!=='RUB'||![q.goodsKopecks,q.deliveryKopecks,q.totalKopecks].every(Number.isSafeInteger)||q.totalKopecks!==q.goodsKopecks+q.deliveryKopecks||!Array.isArray(q.deliveries)||!q.deliveries.length)throw Error('quote_unavailable');
@@ -49,10 +50,12 @@ export function initDeliveryPickup({message,cart,getSession,sendOtp,verifyOtp,sa
  }
  async function refreshStatus(){
   if(statusPromise)return statusPromise;
-  statusPromise=api({action:'status'}).then(d=>{apiState={pointsEnabled:d.pointsEnabled===true,quoteEnabled:d.quoteEnabled===true,phoneVerificationEnabled:d.phoneVerificationEnabled===true,draftEnabled:d.draftEnabled===true};return apiState}).catch(()=>apiState);return statusPromise;
+  if(statusAt&&Date.now()-statusAt<30000)return apiState;
+  const request=api({action:'status'}).then(d=>{apiState={pointsEnabled:d.pointsEnabled===true,quoteEnabled:d.quoteEnabled===true,phoneVerificationEnabled:d.phoneVerificationEnabled===true,draftEnabled:d.draftEnabled===true};statusAt=Date.now();return apiState}).catch(()=>{apiState={pointsEnabled:false,quoteEnabled:false,phoneVerificationEnabled:false,draftEnabled:false};statusAt=0;ownerPilot=false;clearQuote();return apiState}).finally(()=>{if(statusPromise===request)statusPromise=null});
+  statusPromise=request;return request;
  }
  async function loadCities(){
-  if(!cityPromise)cityPromise=fetch('/shop/cities-ru.json',{cache:'force-cache'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(c=>{cities=c;return c}).catch(()=>[]);
+  if(!cityPromise)cityPromise=fetch('/shop/cities-ru.json',{cache:'force-cache'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(c=>{cities=c;return c}).catch(()=>{cityPromise=null;return []});
   return cityPromise;
  }
  function citySuggestions(){
