@@ -54,7 +54,7 @@ const server=http.createServer((req,res)=>{let p=path.join(base,new URL(req.url,
   assert.equal(new Set(await page.locator('.gc-parts svg').evaluateAll(nodes=>nodes.map(e=>e.getAttribute('viewBox')))).size,1);
   assert.ok(await page.getByText(/узкий рукав V2/).first().isVisible());
   const toggle=page.getByRole('checkbox',{name:'Показывать линию шва'});await toggle.uncheck();assert.equal(await page.locator('.gc-parts path[stroke-dasharray]').count(),0);await toggle.check();assert.equal(await page.locator('.gc-parts path[stroke-dasharray]').count(),4);
-  const dl=page.waitForEvent('download');await page.getByRole('button',{name:'Скачать лекала А4 · 1:1'}).click();const download=await dl;assert.match(download.suggestedFilename(),/122-v2-draft-A4-1to1.pdf$/);const bytes=fs.readFileSync(await download.path());assert.ok(bytes.length>10000);assert.match(bytes.toString(),/^%PDF-1.4/);
+  const dl=page.waitForEvent('download');await page.getByRole('button',{name:'Скачать лекала А4 · 1:1'}).click();const download=await dl;assert.match(download.suggestedFilename(),/122-v2-draft-v3-A4-1to1.pdf$/);const bytes=fs.readFileSync(await download.path());assert.ok(bytes.length>10000);assert.match(bytes.toString(),/^%PDF-1.4/);
   assert.equal(await page.getByRole('button',{name:'Подключить закрытый набор V1'}).count(),0);
   if(process.env.GC_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.GC_SCREENSHOT_DIR,'patterns-'+scenario.width+'.png')});
 
@@ -63,11 +63,16 @@ const server=http.createServer((req,res)=>{let p=path.join(base,new URL(req.url,
   let gl=await page.locator('.gc-canvas').evaluate(c=>{const gl=c.getContext('webgl');return {w:c.width,h:c.height,error:gl?.getError()??-1};});assert.equal(gl.error,0);assert.ok(gl.w>100);
   await page.getByRole('button',{name:'Сзади',exact:true}).click();
   await page.getByRole('button',{name:'Раскладка стола',exact:true}).click();
-  assert.equal(await page.locator('.gc-layout').count(),1);await page.locator('.gc-layout').evaluate(async img=>{await img.decode()});
-  assert.ok(await page.getByText('238,8 см',{exact:true}).isVisible());
-  await page.getByRole('button',{name:'Увеличить схему'}).click();const layoutScroll=await page.locator('.gc-layout-scroll').evaluate(e=>({width:e.clientWidth,scroll:e.scrollWidth,body:document.documentElement.scrollWidth,viewport:innerWidth}));assert.ok(layoutScroll.scroll>layoutScroll.width);assert.equal(layoutScroll.body,layoutScroll.viewport);
+  assert.equal(await page.locator('.gc-marker').count(),1);
+  assert.ok(await page.getByText('228 см',{exact:true}).isVisible());
+  assert.ok(await page.getByText('12,0 мм',{exact:true}).isVisible());
+  await page.getByRole('button',{name:'Увеличить схему'}).click();
+  const layoutScroll=await page.locator('.gc-layout-scroll').evaluate(e=>({width:e.clientWidth,scroll:e.scrollWidth,body:document.documentElement.scrollWidth,viewport:innerWidth}));assert.ok(layoutScroll.scroll>layoutScroll.width);assert.equal(layoutScroll.body,layoutScroll.viewport);
   await page.getByRole('button',{name:'Свернуть схему'}).click();
-
+  const markerDl=page.waitForEvent('download');await page.getByRole('button',{name:'Скачать схему 1:1 для плоттера (SVG)'}).click();const markerFile=await markerDl;assert.match(markerFile.suggestedFilename(),/marker-122-trial-v3-1to1.svg$/);assert.match(fs.readFileSync(await markerFile.path(),"utf8"),/width="230cm" height="112cm"/);
+  const measured=page.getByRole('spinbutton',{name:'Фактически доступная ширина полотна, см'});await measured.fill('99');assert.ok(await page.getByText(/Расход и выпуск не подтверждены/).isVisible());assert.equal(await page.locator('.gc-marker').count(),0);await measured.fill('100');assert.equal(await page.locator('.gc-marker').count(),1);
+  if(process.env.GC_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.GC_SCREENSHOT_DIR,'layout-'+scenario.width+'.png')});
+  await page.getByRole('button',{name:'Широкий V1 · архив'}).click();assert.ok(await page.getByText('238,8 см',{exact:true}).isVisible());assert.equal(await page.locator('.gc-layout').count(),1);await page.locator('.gc-layout').evaluate(async img=>{await img.decode()});
   await page.locator('.gc select').nth(1).selectOption('110');assert.ok(await page.getByText('208 см',{exact:true}).isVisible());
   await page.getByRole('button',{name:'3D-примерка',exact:true}).click();assert.ok(await page.getByText(/физическая симуляция ещё не подтверждена/).isVisible());
   await page.locator('.gc select').nth(0).selectOption('shorts');assert.ok(await page.getByText(/Шорты 110: черновик/).isVisible());

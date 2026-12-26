@@ -2,6 +2,7 @@ import ChzSoldReportCompare from './ChzSoldReportCompare';
 import { summarizeRegistryRows } from './chzRegistrySummary.mjs';
 import {lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react';
 const ChzBiniOwners=lazy(()=>import('./ChzBiniOwners'));
+const ChzBlack58Cohort=lazy(()=>import('./ChzBlack58Cohort'));
 import {supabase} from '../supabase';
 import {edoInvokeErrorMessage} from './edoInvokeError.mjs';
 import './chzRegistry.css';
@@ -35,6 +36,7 @@ export default function ChzRegistryPanel(){
  const visible=rows.filter(x=>view==='all'||view==='old'&&x.ageAlert||view==='gis_only'&&x.local.kind==='gis_only'||matchesCategory(x,view));const localView=view==='erp_only';const count=localView?(comparable?erpOnly.length:local?.rows.length||0):visible.length;
  return <section className="chz-registry" aria-label="Реестр кодов маркировки"><header><div><h2>Реестр кодов</h2><p>Честный знак · Лёгкая промышленность · только просмотр</p></div><button type="button" disabled={busy} onClick={()=>{setFilter({status:'',gtin:''});void load(false,true,true)}}>Обновить весь реестр</button></header>
  <Suspense fallback={null}><ChzBiniOwners/></Suspense>
+ <Suspense fallback={null}><ChzBlack58Cohort/></Suspense>
  <p className="chz-registry__note">ГИС МТ показывает коды, числящиеся на участнике. Некоторые старые списанные или переданные коды могут отсутствовать. Статус ERP не означает ввод в оборот. Данные не меняются.</p>
  <div className="chz-registry__filters"><label>Статус<select value={filter.status} onChange={e=>setFilter({...filter,status:e.target.value})} disabled={busy}><option value="">Все</option>{['INTRODUCED','APPLIED','EMITTED','WRITTEN_OFF','RETIRED','DISAGGREGATION'].map(x=><option key={x} value={x}>{labels[x]}</option>)}</select></label><label>GTIN<input inputMode="numeric" maxLength={14} value={filter.gtin} onChange={e=>setFilter({...filter,gtin:e.target.value})} disabled={busy}/></label><button disabled={busy} type="button" onClick={()=>void load(false,true)}>Применить</button></div>
  <div className="chz-registry__lookup"><h3>Проверить конкретный код</h3><form onSubmit={e=>{e.preventDefault();void checkCode()}}><textarea aria-label="КИ или Data Matrix" value={code} onChange={e=>setCode(e.target.value)} placeholder="Вставьте до трёх точных кодов, по одному на строке" autoComplete="off" spellCheck={false} maxLength={1540} disabled={busy}/><label><input type="checkbox" checked={history} onChange={e=>setHistory(e.target.checked)} disabled={busy}/> Найти документ ввода</label><button disabled={busy||!code.trim()} type="submit">Проверить</button></form>{lookup&&lookup.map((x:any,i:number)=><article key={i}>{x.error?<div role="alert">Код {i+1}: {x.error}</div>:<><b>{x.metadata.maskedCis} · {display(x.metadata.status)}</b><div>Владелец: {x.metadata.own?'Наш код':'Не подтверждено'} · Ввод: {date(x.metadata.introducedDate)}</div><div>{localLabels[x.local.kind]} {x.local.reason||''}</div>{x.metadata.historyStatus!=='not_requested'&&<div>Документ ввода: {x.metadata.historyStatus==='matched'?x.metadata.introductionDocument:'Не подтверждён'}</div>}</>}</article>)}</div>

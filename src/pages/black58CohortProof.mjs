@@ -1,0 +1,19 @@
+export const dateBuckets=['beforeOct1','octNov','dec1to23','dec24OrLater','unknown'];
+export const dateSources=['both','exactOnly','searchOnly','unknown','conflict'];
+export const dates=['emission','application','introduction'];
+const counts=['discovery','searchAttempts','exactAttempted','exactRequested','exactValid','ownIntroduced','recipient','other','unconfirmed','changedStatus','groupUnrecognized','localBaselineOverlap','localOtherOverlap','notInCurrentLocal','localOverlapUnconfirmed','preDecNotInLocalConfirmed','preOctNotInLocalConfirmed','dateConflict','datesMissingOrInvalid','applicationMissingOrInvalid','historicalDateExact','fullDateExact','preDecNotInLocalWithSearchEvidence','preOctNotInLocalWithSearchEvidence','specialStateWarning'];
+const bools=['baselineRemoteCountMatches','searchComplete','exactComplete','complete','historicalDateProofComplete','fullDateProofComplete'];
+const nat=v=>Number.isSafeInteger(v)&&v>=0&&v<=3000;
+const record=(o,keys,total)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>nat(o[k]))&&keys.reduce((s,k)=>s+o[k],0)===total;
+const safeError=e=>e===null||typeof e==='string'&&/^(?:page_format|gtin_scope|identity_format|status_scope|cursor_format|duplicate_or_cursor|package_scope|bounded_partial|provider_unconfirmed|provider_timeout|provider_response|provider_rate|provider_http_[1-5]\d{2}|unconfirmed)$/.test(e);
+export function validateBlack58(v){
+ if(!v||v.readOnly!==true||v.article!=='bini-black-58'||typeof v.gtin!=='string'||!/^\d{14}$/.test(v.gtin)||!counts.every(k=>nat(v[k]))||!bools.every(k=>typeof v[k]==='boolean'))return false;
+ if(!['baselineLocal','baselineRemote','localCurrentCount','localBaselineCount','pages','batches'].every(k=>nat(v[k]))||v.localBaselineCount!==v.baselineLocal||v.localBaselineCount>v.localCurrentCount||v.pages>5||v.searchAttempts>5||v.pages>v.searchAttempts||v.batches>6||!safeError(v.searchError)||!safeError(v.exactError))return false;
+ const start=Date.parse(v.startedAt),end=Date.parse(v.checkedAt);if(!Number.isFinite(start)||!Number.isFinite(end)||end<start||end-start>120000)return false;
+ if(v.baselineRemoteCountMatches!==(v.discovery===v.baselineRemote)||v.exactValid>v.exactRequested||v.exactRequested>v.exactAttempted||v.exactAttempted>v.discovery||v.groupUnrecognized>v.unconfirmed||v.localOverlapUnconfirmed!==v.unconfirmed)return false;
+ if(v.ownIntroduced+v.recipient+v.other+v.changedStatus!==v.exactValid||v.exactValid+v.unconfirmed!==v.discovery||v.localBaselineOverlap+v.localOtherOverlap+v.notInCurrentLocal!==v.ownIntroduced||v.localBaselineOverlap>v.localBaselineCount||v.localOtherOverlap>v.localCurrentCount-v.localBaselineCount)return false;
+ if(!record(v.localBaselineStatus,['printed','received','applied','other'],v.localBaselineCount)||!record(v.producer,['own','other','unknown'],v.ownIntroduced)||!v.dateSources||Object.keys(v.dateSources).length!==3||!dates.every(k=>record(v[k],dateBuckets,v.ownIntroduced)&&record(v.dateSources[k],dateSources,v.ownIntroduced)))return false;
+ if(v.fullDateExact>v.historicalDateExact||v.historicalDateExact>v.ownIntroduced||v.preOctNotInLocalConfirmed>v.preDecNotInLocalConfirmed||v.preOctNotInLocalWithSearchEvidence>v.preDecNotInLocalWithSearchEvidence||v.preDecNotInLocalConfirmed+v.preDecNotInLocalWithSearchEvidence>v.notInCurrentLocal||['dateConflict','datesMissingOrInvalid','applicationMissingOrInvalid','specialStateWarning'].some(k=>v[k]>v.ownIntroduced))return false;
+ const complete=v.searchComplete&&!v.searchError&&!v.exactError&&v.ownIntroduced===v.discovery&&v.unconfirmed===0;
+ return v.exactComplete===(v.exactRequested===v.discovery&&v.exactValid===v.discovery&&v.unconfirmed===0)&&v.complete===complete&&v.historicalDateProofComplete===(complete&&v.ownIntroduced>0&&v.historicalDateExact===v.ownIntroduced)&&v.fullDateProofComplete===(complete&&v.ownIntroduced>0&&v.fullDateExact===v.ownIntroduced);
+}

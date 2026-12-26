@@ -9,4 +9,4 @@ export type TilePlan={originX:number;originY:number;width:number;height:number;c
 export function patternBounds(part:Part):Bounds;
 export function deriveCollar(pattern:Pattern):{neckCm:number;part:Part};
 export function tilePlan(part:Part):TilePlan;
-export function buildPatternPdf(pattern:Pattern,height:string):{bytes:Uint8Array<ArrayBuffer>;pageCount:number;plans:Record<string,TilePlan>};
+export function buildPatternPdf(pattern:Pattern,height:string,revision?:string):{bytes:Uint8Array<ArrayBuffer>;pageCount:number;plans:Record<string,TilePlan>};

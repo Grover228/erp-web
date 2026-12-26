@@ -50,7 +50,7 @@ function pdfPath(points,plan,tile){
   return points.map(([x,y],i)=>`${pt(PAGE.left+x*10-plan.originX-tile.x)} ${pt(PAGE.h-(PAGE.top+y*10-plan.originY-tile.y))} ${i?"l":"m"}`).join("\n")+"\nh S\n";
 }
 function cross(x,y){return line(x-1.5,y,x+1.5,y)+line(x,y-1.5,x,y+1.5);}
-function calibration(height){
+function calibration(height,revision){
  return "0.15 0.2 0.27 RG 0.15 0.2 0.27 rg\n"+text(10,10,`STREETSTREAM / CHILD T-SHIRT ${height} / DRAFT 1:1`,14)+
  text(10,22,"CALIBRATION PAGE - print A4 at 100% / actual size; never fit to page.",10)+
  text(10,29,"Measure both sides of this square. Must be exactly 100 x 100 mm.",10)+
@@ -60,6 +60,7 @@ function calibration(height){
  text(10,182,"FRONT x1 / BACK x1 / SLEEVE x2 (mirror pair) / COLLAR x1.")+
  text(10,190,"Trial sewing only. Check fit, fabric shrinkage and seam allowances.")+
  (height==="122"?text(10,198,"122 narrow-sleeve V2 draft - NOT the simulated wide-sleeve V1."):text(10,198,"Draft based on recovered original vector contours."))+
+ (revision==="neckline-trim-v3"?text(10,206,"V3 correction: two tiny back-neck cut loops trimmed; seam unchanged."): "")+
  text(10,285,"If calibration fails: stop, disable scaling and print again.");
 }
 function tileContent(part,plan,tile,height,label,qty){
@@ -95,9 +96,9 @@ function serializePdf(contents){
   pdf+=`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return new TextEncoder().encode(pdf);
 }
-export function buildPatternPdf(pattern,height){
+export function buildPatternPdf(pattern,height,revision="source-draft"){
   if(!["110","116","122"].includes(height))throw Error("Unknown verified draft height");
-  const pages=[calibration(height)],plans={},parts={...pattern,collar:deriveCollar(pattern).part};
+  const pages=[calibration(height,revision)],plans={},parts={...pattern,collar:deriveCollar(pattern).part};
   for(const [key,label,,qty] of PDF_PARTS){
     const part=parts[key],plan=tilePlan(part);plans[key]=plan;
     for(const tile of plan.tiles)pages.push(tileContent(part,plan,tile,height,label,qty));

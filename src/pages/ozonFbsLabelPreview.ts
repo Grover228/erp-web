@@ -1,4 +1,5 @@
 import { supabase } from "../supabase";
+import {recordPreparedFbs} from "./printShadowPreview.mjs";
 
 const articlePreferenceKey="erp-fbs-transport-article";
 export function readFbsArticlePreference():boolean {
@@ -15,6 +16,8 @@ export async function openFbsLabelPreview(numbers: string[],includeArticle=readF
   if (!popup) throw new Error("Разрешите открытие окна предпросмотра.");
   popup.document.body.textContent = "Подготовка этикеток…";
   try {
+    // Optional runtime-only accounting metadata. Never delays the existing PDF request.
+    const previewOwner = Promise.resolve().then(()=>supabase.auth.getSession()).then(r=>r.data.session?.user.id??null).catch(()=>null);
     const { data, error } = await supabase.functions.invoke("ozon-fbs-orders", {
       body: { action: "print_labels", postingNumbers: numbers, includeArticle },
     });
@@ -30,6 +33,8 @@ export async function openFbsLabelPreview(numbers: string[],includeArticle=readF
       throw new Error("Окно предпросмотра закрыто.");
     }
     popup.location.replace(url);
+    // PDF sent to the preview window, not proof of download or printing.
+    void previewOwner.then(owner=>{if(owner)recordPreparedFbs(owner,{productCount:data.productCount,shipmentCount:data.shipmentCount,annotatedCount:data.annotatedCount});}).catch(()=>{});
     const cleanup = window.setInterval(() => {
       if (popup.closed) {
         window.clearInterval(cleanup);

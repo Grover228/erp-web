@@ -1,0 +1,15 @@
+import type {Point,Pattern} from "./constructorData.mjs";
+export type Crossing={i:number;j:number;point:Point};
+export type Repair=Crossing&{loopArea:number;maxDeviation:number;allowance:number};
+export type MarkerPiece={key:"front"|"back"|"sleeve";halfTurn:boolean;points:Point[]};
+export type Marker={status:"verified-draft"|"blocked";height:string;tableLength:number;widthCm:number;strip:number;blocks:number;used:number;remainder:number;count:number;perShirt:number;minimumGap:number;edgeGap:number;utilization:number;pieces:MarkerPiece[];repairs:Repair[]};
+export function polygonBounds(points:Point[]):{minX:number;minY:number;maxX:number;maxY:number};
+export function selfCrossings(points:Point[]):Crossing[];
+export function prepareTrialPattern(pattern:Pattern):{pattern:Pattern;repairs:Repair[];revision:string};
+export function polygonGap(a:Point[],b:Point[]):number;
+export function gradeAudit(pattern:Pattern):{armFront:number;armBack:number;capR:number;capL:number;armMismatch:number;shoulderMismatch:number;sideMismatch:number;sleeveSideMismatch:number};
+export const TABLE_LENGTH_CM:number;
+export const MIN_GAP_CM:number;
+export const TUBE_LAYERS:number;
+export function planMarker(pattern:Pattern,height:string,widthCm?:number):Marker;
+export function markerSvg(marker:Marker):string;

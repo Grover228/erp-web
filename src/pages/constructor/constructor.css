@@ -18,3 +18,15 @@
 html[data-erp-theme=dark] .gc-pattern-part{background:#1e2c3b}
 html[data-erp-theme=dark] .gc button.gc-primary{background:#175d90;border-color:#5894ca;color:#fff}
 @media(max-width:390px){.gc-pattern-controls{align-items:stretch}.gc-pattern-controls .gc-primary{width:100%}.gc-parts{grid-template-columns:repeat(auto-fit,minmax(105px,1fr))}}
+.gc-width-label input{width:100%;max-width:170px;min-height:42px;border:1px solid #9ab0c6;border-radius:8px;background:#f5f9fc;color:inherit;padding:7px 10px;font:inherit}
+.gc-width-label{margin:10px 0}
+.gc-marker{min-width:0;display:block}
+.gc-layout-scroll.gc-layout-zoom .gc-marker{width:max(100%,800px);max-width:none}
+.gc-marker-legend{display:flex;flex-wrap:wrap;gap:8px;font-size:12px;margin:7px 0}
+.gc-marker-legend span:nth-child(1){color:#347a9f}.gc-marker-legend span:nth-child(2){color:#367c54}.gc-marker-legend span:nth-child(3){color:#98631d}
+.gc-layout-version button{flex:1 1 115px}
+.gc-layout-version button[aria-pressed=true]{background:#175d90;border-color:#175d90;color:#fff}
+html[data-erp-theme=dark] .gc-width-label input{background:#24364b;color:#e2e8f0}
+html[data-erp-theme=dark] .gc-marker-legend span:nth-child(1){color:#acd4ef}
+html[data-erp-theme=dark] .gc-marker-legend span:nth-child(2){color:#c6e8c5}
+html[data-erp-theme=dark] .gc-marker-legend span:nth-child(3){color:#f6d69a}

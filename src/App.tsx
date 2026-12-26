@@ -107,7 +107,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.26-304";
+const APP_BUILD = "2026.12.26-305";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -1006,6 +1006,7 @@ function App() {
           showBatchLabels={false}
           showWebsiteOrders={isAdmin}
           showSignatureQueue={isAdmin}
+          showPrintConsumption={canManageBusiness&&currentEmployee?.is_active===true}
           signaturePriority={signaturePriority}
           signatureOpenRequest={signatureOpenRequest}
           onOpenIncomingEdo={isAdmin?()=>{setIncomingEdoRequest(v=>v+1);setCurrentScreen("chestny-znak")}:undefined}

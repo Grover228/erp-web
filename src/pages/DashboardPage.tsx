@@ -10,6 +10,7 @@ import WebsiteOrdersReadOnly from "./warehouse/WebsiteOrdersReadOnly";
 import DashboardActiveOperation from "./DashboardActiveOperation";
 import type {ActiveOperationTarget} from "./activeOperationTarget";
 import DashboardBatchLabels from "./DashboardBatchLabels";
+import DashboardPrintConsumption from "./DashboardPrintConsumption";
 
 type Employee = {
   id: string;
@@ -33,6 +34,7 @@ type DashboardPageProps = {
   onOpenShift?: (target?:ActiveOperationTarget)=>void;
   dashboardUserId?:string|null;
   showSignatureQueue?:boolean;
+  showPrintConsumption?:boolean;
   signaturePriority?:SignaturePriorityFeed;
   signatureOpenRequest?:number;
   onOpenIncomingEdo?:()=>void;
@@ -355,6 +357,7 @@ export default function DashboardPage({
   onOpenShift,
   dashboardUserId,
   showSignatureQueue=false,
+  showPrintConsumption=false,
   signaturePriority,signatureOpenRequest=0,onOpenIncomingEdo,
   onOpenDashboardScanner,
   onStartDashboardCutting,
@@ -1057,6 +1060,7 @@ export default function DashboardPage({
           ...(showWebsiteOrders?[{id:"website-orders",label:"Заказы с сайта",content:<WebsiteOrdersReadOnly compact />}]:[]),
           ...(onOpenShift?[{id:"active",label:"Моя операция",content:<DashboardActiveOperation openShift={onOpenShift} openScanner={onOpenDashboardScanner??(()=>onOpenShift())} startCutting={onStartDashboardCutting??(()=>onOpenShift())} />}]:[]),
           ...(showBatchLabels?[{id:"labels",label:"Пачки",content:<DashboardBatchLabels />}]:[]),
+          ...(showPrintConsumption&&dashboardUserId?[{id:"print-consumption",label:"Расход этикеток",content:<DashboardPrintConsumption key={dashboardUserId} ownerId={dashboardUserId} />}]:[]),
           {id:"overview",label:"Производство",content:<Panel title="Дашборд производства" action={
           <button type="button" onClick={() => void loadDashboardData()} disabled={loading} style={secondaryButtonStyle}>
             {loading ? "Обновляю…" : "Обновить"}
