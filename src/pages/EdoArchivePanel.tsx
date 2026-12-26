@@ -1,3 +1,4 @@
+import {historicalManualProfile} from './edoNightReview.mjs';
 import {useEffect,useRef,useState} from "react";
 import {supabase} from "../supabase";
 import {edoInvokeErrorMessage} from "./edoInvokeError.mjs";
@@ -61,7 +62,7 @@ export default function EdoArchivePanel({autoLoad=false,authEnabled=null}:{autoL
  const show=(x:Doc)=>(filter==="all"||x.party===filter)&&(direction==="all"||x.direction===direction);
  const pending=(report?.documents||[]).filter(available).sort((a,b)=>Number(b.party==="Ozon")-Number(a.party==="Ozon"));
  const groups=classifyPending(report?.documents||[],triage);
- const signable=signableCandidates(groups);
+ const signable=signableCandidates(groups,report?.wholeHistory?report.documents:[],nightFeed);
  const triageRows=new Map([...groups.reconciled,...groups.hold].map(x=>[x.doc.documentKey,x]));
  const signableKeys=new Set(signable.map(x=>x.documentKey));
  const numberOf=(d:Doc)=>reviews[d.documentKey||""]?.content?.number||signable.find(c=>c.documentKey===d.documentKey)?.number||triageRows.get(d.documentKey)?.reason.match(/УПД (\d+)/)?.[1]||d.number||"";
@@ -71,7 +72,7 @@ export default function EdoArchivePanel({autoLoad=false,authEnabled=null}:{autoL
  const sortHead=(key:string,title:string)=><button type="button" className="edo-archive__sort" onClick={()=>sortBy(key)}>{title}{sort.key===key?(sort.asc?" ↑":" ↓"):""}</button>;
  const selectedReady=signable.filter(c=>selected.includes(c.documentKey));
  function openBatch(keys:string[]){if(authBusy)return;setBatchKeys(keys);setBatchOpen(true)}
- function statusText(d:Doc){const audit=report?.wholeHistory?nightMatch(d,report.documents,nightFeed):null;return signableKeys.has(d.documentKey||"")?"Готов к ручной подписи":audit?.group==="history"?"Исторический источник сверён":audit?.group==="matched"?"Оборот сверён · отдельный маршрут":audit?.group==="receipt"?"Нужна сверка приёмки":audit?"Нужно уточнение":groups.reconciled.some(x=>x.doc.documentKey===d.documentKey)?"Начисления сверены":d.needsOurSignature?"Нужна проверка":d.statusLabel}
+ function statusText(d:Doc){const audit=report?.wholeHistory?nightMatch(d,report.documents,nightFeed):null;return signableKeys.has(d.documentKey||"")?(signable.find(c=>c.documentKey===d.documentKey)?.historical?"Доступна ручная проверка и подпись":"Готов к ручной подписи"):audit?.group==="history"?"Исторический источник сверён":audit?.group==="matched"?"Оборот сверён · отдельный маршрут":audit?.group==="receipt"?"Нужна сверка приёмки":audit?"Нужно уточнение":groups.reconciled.some(x=>x.doc.documentKey===d.documentKey)?"Начисления сверены":d.needsOurSignature?"Нужна проверка":d.statusLabel}
 
  const closeDocument=()=>{if(!signatureBusy)setOpened(null)};
  useEffect(()=>{const d=dialogRef.current;if(opened&&d&&!d.open)d.showModal();else if(!opened&&d?.open)d.close();},[opened]);
@@ -116,7 +117,7 @@ export default function EdoArchivePanel({autoLoad=false,authEnabled=null}:{autoL
   {report&&<>
    <p role="status" className={report.wholeHistory?"":"edo-archive__warn"}>{archiveCompleteness(report)}. {report.wholeHistory?"Всего":"В этой части"}: {report.total}, Ozon: {report.ozon}. Входящие со статусом «требуется подпись»: {report.needsOurSignature}. Это не проверка готовности к подписи.</p>
    {nightIssue&&<small>{nightIssue}</small>}
-   <EdoNightPackage report={report} feed={nightFeed} disabled={busy||authBusy||signatureBusy||batchOpen||!!opened||stop} onOpenArchive={openDocument}/>
+   <EdoNightPackage report={report} feed={nightFeed} disabled={busy||authBusy||signatureBusy||batchOpen||!!opened||stop} onOpenArchive={openDocument} signableKeys={signable.map(c=>c.documentKey)} onOpenSigning={openBatch}/>
    {confirmedTitle&&<p role="status" className="edo-archive__signed-confirmation">✓ {confirmedTitle}</p>}
    {Object.entries(report.results).map(([d,p])=><small key={d}>{dir(d)}: {p.chains} цепочек · {p.complete?"конец списка":p.issue||"есть ещё страницы"}</small>)}
    <div className="edo-archive__filters"><label>Контрагент<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="Ozon">Ozon</option><option value="all">Все контрагенты</option><option value="Другой контрагент">Другие</option><option value="Не определён">Не определён</option></select></label>
@@ -131,6 +132,7 @@ export default function EdoArchivePanel({autoLoad=false,authEnabled=null}:{autoL
    {current.metadata.documentKey&&current.content?.number==="149406170"&&signable.some(x=>x.documentKey===current.metadata.documentKey&&x.profile==="shop_november")&&<EdoExactSourceReview flow="shop_november" key={"source-shop-nov-"+current.metadata.documentKey} documentKey={current.metadata.documentKey} disabled={busy||stop} onBusyChange={setSignatureBusy}/>}
    {current.metadata.documentKey&&current.content?.number==="126840101"&&signable.some(x=>x.documentKey===current.metadata.documentKey&&x.profile==="shop_october")&&<EdoExactSourceReview flow="shop_october" key={"source-shop-oct-"+current.metadata.documentKey} documentKey={current.metadata.documentKey} disabled={busy||stop} onBusyChange={setSignatureBusy}/>}
    {current.metadata.documentKey&&current.content?.number&&["149406170","126840101"].includes(current.content.number)&&groups.reconciled.some(x=>x.doc.documentKey===current.metadata.documentKey&&x.signatureFlow==="ozon_shop_joy")&&<EdoFineFitSourceReview key={"shop-joy-"+current.metadata.documentKey} number={current.content.number} documentKey={current.metadata.documentKey} disabled={busy||stop}/>}
+   {night&&historicalManualProfile(night)&&current.metadata.documentKey&&<EdoExactSourceReview key={'historical-'+current.metadata.documentKey} documentKey={current.metadata.documentKey} historicalProfile={historicalManualProfile(night)!} disabled={busy||stop} onBusyChange={setSignatureBusy}/>}
    {night&&current.metadata.documentKey&&<EdoNightSourceReview key={"night-"+current.metadata.documentKey} row={night} documentKey={current.metadata.documentKey} disabled={busy||stop}/>}
    <small>Разбор не означает согласие с поставкой и не подтверждает юридическую готовность к подписи.</small>{current.metadata.documentKey&&<EdoPdfReview key={"pdf-"+current.metadata.documentKey} documentKey={current.metadata.documentKey} disabled={busy||stop} begin={()=>{if(lock.current||stop)return false;lock.current=true;setBusy(true);return true}} end={()=>{lock.current=false;setBusy(false)}} onIntegrityStop={message=>{setStop(true);setErr(message)}}/>}</section>}</div><footer className="edo-archive__modal-footer"><small>{signatureBusy?"Действие с электронной подписью выполняется…":"Подпись — только после подтверждения владельцем."}</small><button type="button" disabled={signatureBusy} onClick={closeDocument}>Закрыть</button></footer></div></dialog>}
    <div className="edo-archive__list-head"><b>Документы ({visible.length} из {report.total})</b><small>Нажмите заголовок столбца для сортировки.</small></div>

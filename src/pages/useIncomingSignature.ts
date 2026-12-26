@@ -7,9 +7,9 @@ export function useIncomingSignature(enabled:boolean){
  const reload=useCallback(async()=>{
   if(!enabled||busy.current)return;busy.current=true;const n=++serial.current;setLoading(true);
   try{const r=await supabase.functions.invoke('edo-lite-archive',{body:{action:'metadata',offsets:{incoming:0}}});if(r.error)throw Error('archive');
-   let triage=null;const base=incomingSignatureSummary(r.data,null);if(!base)throw Error('archive');
-   if(base.count>0){const t=await supabase.functions.invoke('edo-crpt-november-review',{body:{action:'triage'}});if(!t.error)triage=t.data;}
-   const next=incomingSignatureSummary(r.data,triage);if(n===serial.current)setData(next);
+   let triage=null,nightFeed=null;const base=incomingSignatureSummary(r.data,null);if(!base)throw Error('archive');
+   if(base.count>0){const t=await supabase.functions.invoke('edo-crpt-november-review',{body:{action:'triage'}});if(!t.error)triage=t.data;const f=await supabase.functions.invoke('edo-audit-review-feed',{body:{action:'audit_feed'}});if(!f.error)nightFeed=f.data;}
+   const next=incomingSignatureSummary(r.data,triage,nightFeed);if(n===serial.current)setData(next);
   }catch{if(n===serial.current)setData(null)}finally{if(n===serial.current){setLoading(false);busy.current=false}}
  },[enabled]);
  useEffect(()=>{if(!enabled){++serial.current;setData(null);setLoading(false);return}

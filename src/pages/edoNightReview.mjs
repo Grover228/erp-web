@@ -23,3 +23,6 @@ export function nightMatch(d,docs,feed,number){
 export function verifyNightSource(s,row,key){
  return !!s&&s.readOnly===true&&s.localOnly===true&&s.exactSource===true&&s.receiptsUnchanged===true&&s.legalReady===false&&s.sendEnabled===false&&s.documentKey===key&&hex(s.sellerSignatureHash)&&(row.sourceKind==='act'?s.actKey===row.sourceSelector&&hex(s.sellerPdfHash):s.number===row.number&&s.date===row.date&&s.facts?.totalMinor===row.totalMinor&&hex(s.sellerXmlHash))&&typeof s.sellerFilename==='string'&&/^[^\\/\x00-\x1f]{1,250}\.(xml|pdf)$/i.test(s.sellerFilename);
 }
+
+// Protected runtime historical route only; no business facts or private IDs in bundle.
+export function historicalManualProfile(row){const x=row?.historicalManualProfile;if(!x||row.group!=='history'||row.sourceKind!=='service'||!['historical_1','historical_2'].includes(x.route)||x.documentKey!==row.documentKey||x.number!==row.number||x.amountMinor!==row.totalMinor||x.date!==row.date||!short(x.name,180)||typeof x.prepareEnabled!=='boolean'||typeof x.sendEnabled!=='boolean')return null;return x;}
