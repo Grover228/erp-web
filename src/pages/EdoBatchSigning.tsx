@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {supabase} from '../supabase';
 import {getCryptoProCertificates,getCryptoProVerificationApi,signDocumentBytesWithCryptoPro} from '../integrations/cryptoproTest';
 import type {CryptoProCertificateInfo} from '../integrations/cryptopro';
-import {verifyExactPersonalSignature,personalInnHash,decodeBytes,hashBytes,runCryptoStep,cryptoErrorMessage} from '../integrations/edoRepresentativeCryptoReview.mjs';
+import {verifyExactPersonalSignature,personalInnHash,decodeBytes,hashBytes,runCryptoStep,cryptoErrorMessage,verifyOwnerCertificateChain,ownerCertificateLabel} from '../integrations/edoRepresentativeCryptoReview.mjs';
 import {edoInvokeErrorDetails} from './edoInvokeError.mjs';
 import {batchConsent,formatMoney,formatBatchTotals,normalizeBatchSelection,type SigningCandidate} from './edoSigningProfiles.mjs';
 import {preflightSelected,dispatchSelected,diagnoseSources,retryBuyerPayload,type EdoSourceDiagnosticResult} from './edoBatchFlow.mjs';
@@ -45,6 +45,7 @@ export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSel
   if(items.some(x=>x.candidate.garmentDocumentary)&&!caveatAccepted)throw Error('Подтвердите оговорку по маркировке');
   if(!window.confirm(batchConsent(items.map(x=>x.candidate),date)))return;
   const {api:plugin}=await runCryptoStep('подключение КриптоПро',getCryptoProVerificationApi,25000);
+  await verifyOwnerCertificateChain({plugin,info:cert,expectedInnHash:items[0].ownerHash,onStage:setStage});
   const returns=items.filter(x=>x.candidate.returnGoods);
   const returnBatches=new Map<string,any>();
   for(const id of new Set(returns.map(x=>x.candidate.batchId))){
@@ -87,8 +88,9 @@ export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSel
    async dispatchOne({item,b}){
     const {candidate:c,ownerHash}=item;activeKey.current=c.documentKey;if(b.expiresAt<=Date.now()||date!==msk())throw Error('Титул истёк: №'+c.number);setStage('Подпись владельца · №'+c.number);
     legalStarted.current=true;
-    const signature=await runCryptoStep('подпись Рутокеном',()=>signDocumentBytesWithCryptoPro(b.xmlBase64,cert.thumbprint),120000);
-    await verifyExactPersonalSignature({plugin,contentBase64:b.xmlBase64,signatureBase64:signature,expectedXmlHash:b.buyerHash,expectedInnHash:ownerHash,expectedThumbprint:cert.thumbprint,onStage:x=>setStage(x+' · №'+c.number)});
+    let signature:string;
+    try{signature=await runCryptoStep('подпись Рутокеном',()=>signDocumentBytesWithCryptoPro(b.xmlBase64,cert.thumbprint),120000);
+    await verifyExactPersonalSignature({plugin,contentBase64:b.xmlBase64,signatureBase64:signature,expectedXmlHash:b.buyerHash,expectedInnHash:ownerHash,expectedThumbprint:cert.thumbprint,onStage:x=>setStage('Ваша УКЭП: '+x+' · №'+c.number)});}catch(e){throw Error('Ваша УКЭП ('+ownerCertificateLabel(cert)+'): '+(e instanceof Error?e.message:cryptoErrorMessage(e,plugin)));}
     setStage('Отправляем №'+c.number);
     try{let result=await invoke(c,'dispatch',c.returnGoods?gated(c,{finalBatchConfirmed:true,batchId:c.batchId,buyerHash:b.buyerHash,sellerHash:b.sellerHash,signature,buyerLocalVerificationAttested:true}):{confirmed:true,confirmMode:b.confirmMode,buyerHash:b.buyerHash,sellerHash:b.sellerHash,signature,buyerLocalVerificationAttested:true});if(!signed(result.status)){result=await invoke(c,'status');if(!signed(result.status)&&!archiveOnly(result.status)&&result.eventKnown)result=await invoke(c,'reconcile')}if(!signed(result.status))throw Error('Статус требует сверки');return result;}
     catch{throw Error('Ответ отправки №'+c.number+' не подтверждён. Повторная отправка запрещена; проверьте статус в карточке. Остальные документы не подписаны.')}
@@ -106,16 +108,20 @@ export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSel
  })}
  async function verify(){await work(async()=>{
   setPrepared([]);setCerts([]);setThumb('');setVerifiedKeys([]);const list=actual.slice();if(!list.length)return;if(list.some(c=>c.garmentDocumentary)&&!caveatAccepted)throw Error('Подтвердите оговорку по маркировке');const {api:plugin}=await runCryptoStep('подключение КриптоПро',getCryptoProVerificationApi,25000);let items:Prepared[]=[];
-  for(const c of list){activeKey.current=c.documentKey;setStage('Проверяем оригинал №'+c.number);const status=await invoke(c,'status');if(archiveOnly(status.status))throw Error('ЭДО уже показывает подпись №'+c.number+', но точный титул ещё не подтверждён. Повторять нельзя.');if(signed(status.status)){rememberDone(c.documentKey);continue}if(!['not_started','review','pinned_for_manual_review'].includes(status.status)||!hex(status.expectedBuyerInnHash)||((c.historical||c.returnGoods)&&(status.prepareEnabled!==true||status.sendEnabled!==true)))throw Error('Сначала уточните статус №'+c.number);
+  // Verify the owner's exact eligible certificate chain before reading every seller archive.
+  activeKey.current=null;setStage('Ищем ваш личный сертификат');
+  const firstStatus=await invoke(list[0],'status'),ownerHash=firstStatus.expectedBuyerInnHash;if(!hex(ownerHash))throw Error('Сертификат владельца не подтверждён');
+  const all=await runCryptoStep('чтение сертификатов',getCryptoProCertificates,30000),eligible:CryptoProCertificateInfo[]=[],problems:string[]=[];
+  for(const cert of all)if(cert.hasPrivateKey&&Date.parse(cert.validFrom)<=Date.now()&&Date.parse(cert.validTo)>Date.now()&&await personalInnHash(cert.subjectName)===ownerHash){try{await verifyOwnerCertificateChain({plugin,info:cert,expectedInnHash:ownerHash,onStage:setStage});eligible.push(cert)}catch(e){problems.push(e instanceof Error?e.message:cryptoErrorMessage(e,plugin));}}
+  if(!eligible.length)throw Error(problems[0]||'Не найден действующий сертификат владельца с закрытым ключом.');
+  for(const c of list){activeKey.current=c.documentKey;setStage('Проверяем оригинал №'+c.number);const status=c===list[0]?firstStatus:await invoke(c,'status');if(status.expectedBuyerInnHash!==ownerHash)throw Error('Сертификат владельца не совпал');if(archiveOnly(status.status))throw Error('ЭДО уже показывает подпись №'+c.number+', но точный титул ещё не подтверждён. Повторять нельзя.');if(signed(status.status)){rememberDone(c.documentKey);continue}if(!['not_started','review','pinned_for_manual_review'].includes(status.status)||!hex(status.expectedBuyerInnHash)||((c.historical||c.returnGoods)&&(status.prepareEnabled!==true||status.sendEnabled!==true)))throw Error('Сначала уточните статус №'+c.number);
    const source=await invoke(c,'source');validateSource(c,source);if(c.returnGoods&&(!uuid(status.ownerId)||status.batchId!==c.batchId||source.batchId!==c.batchId||source.receiptDate!==c.receiptDate||source.sourceFormat!=='cades-bes'))throw Error('Возвратный пакет не подтверждён: №'+c.number);const k=status.status==='pinned_for_manual_review'?null:await invoke(c,'begin_review',gated(c));
    const checked=k||source;validateSource(c,checked);if(k&&(!uuid(k.nonce)||k.expiresAt<=Date.now()||k.expectedXmlHash!==source.expectedXmlHash||k.expectedSignatureHash!==source.expectedSignatureHash||k.operatorPdfHash!==source.operatorPdfHash||k.expectedRepresentativeInnHash!==source.expectedRepresentativeInnHash||k.expectedCertificateThumbprint!==source.expectedCertificateThumbprint||(c.returnGoods&&(k.batchId!==c.batchId||k.receiptDate!==c.receiptDate))))throw Error('Повторная сверка не совпала: №'+c.number);
-   const proof=await verifyExactPersonalSignature({plugin,contentBase64:checked.contentBase64,signatureBase64:checked.signatureBase64,expectedXmlHash:checked.expectedXmlHash,expectedSignatureHash:checked.expectedSignatureHash,expectedInnHash:checked.expectedRepresentativeInnHash,expectedThumbprint:checked.expectedCertificateThumbprint,sourceFormat:'cades-bes',onStage:x=>setStage(x+' · №'+c.number)});
+   let proof:Proof;try{proof=await verifyExactPersonalSignature({plugin,contentBase64:checked.contentBase64,signatureBase64:checked.signatureBase64,expectedXmlHash:checked.expectedXmlHash,expectedSignatureHash:checked.expectedSignatureHash,expectedInnHash:checked.expectedRepresentativeInnHash,expectedThumbprint:checked.expectedCertificateThumbprint,sourceFormat:'cades-bes',onStage:x=>setStage('УКЭП продавца: '+x+' · №'+c.number)});}catch(e){throw Error('УКЭП продавца: '+(e instanceof Error?e.message:cryptoErrorMessage(e,plugin)));}
    items.push({candidate:c,source,proof,challenge:k,ownerHash:status.expectedBuyerInnHash,ownerId:c.returnGoods?status.ownerId:undefined});setVerifiedKeys(prev=>prev.includes(c.documentKey)?prev:[...prev,c.documentKey]);
   }
   if(!items.length){setFinished(true);return}if(new Set(items.map(x=>x.ownerHash)).size!==1)throw Error('Сертификат владельца не совпал');
-  activeKey.current=null;setStage('Ищем сертификат владельца');const all=await runCryptoStep('чтение сертификатов',getCryptoProCertificates,30000),eligible:CryptoProCertificateInfo[]=[];
-  for(const c of all)if(c.hasPrivateKey&&Date.parse(c.validFrom)<=Date.now()&&Date.parse(c.validTo)>Date.now()&&await personalInnHash(c.subjectName)===items[0].ownerHash)eligible.push(c);
-  if(!eligible.length)throw Error('Не найден действующий сертификат владельца с закрытым ключом.');
+  activeKey.current=null;
   setPrepared(items);setCerts(eligible);setThumb('');
   // Distinct user click and explicit confirmation are required for legal signature.
  })}
@@ -136,7 +142,7 @@ export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSel
  {finished&&<p role="status" className="edo-archive__batch-result edo-archive__batch-result--success">Выбранные документы проверены и подтверждены в ЭДО. Повторная отправка не нужна.</p>}
  {busy&&<p role="status">{stage||'Проверяем…'}</p>}
  {error&&<div role="alert" className="edo-archive__batch-result edo-archive__batch-result--error"><b>{error}</b><small>{sendStopped?'Повторно не подписывайте. Закройте окно, обновите архив и проверьте статус указанного документа. Уже подтверждённые документы повторять нельзя.':prepared.length?'Ни одна новая подпись не началась. После устранения причины можно снова нажать «Подписать и отправить»; сохранённые титулы сверятся заново.':'Ничего нового не подписано. Устраните причину и повторите проверку.'}</small></div>}
- {!!prepared.length&&!busy&&!finished&&!sendStopped&&<><div role="status" className="edo-archive__batch-result edo-archive__batch-result--success"><b>✓ Проверено документов: {prepared.length}</b><small>Доверенность подтверждена оператором на дату подписи. Независимая проверка реестра ФНС не выполнена. Подпись пока не выполнялась.</small></div><label>Сертификат УКЭП<select value={thumb} onChange={e=>setThumb(e.target.value)}><option value="">Выберите сертификат</option>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName}</option>)}</select></label><button type="button" onClick={cancelPreparation}>Отменить подготовку</button></>}
+ {!!prepared.length&&!busy&&!finished&&!sendStopped&&<><div role="status" className="edo-archive__batch-result edo-archive__batch-result--success"><b>✓ Проверено документов: {prepared.length}</b><small>Доверенность подтверждена оператором на дату подписи. Независимая проверка реестра ФНС не выполнена. Подпись пока не выполнялась.</small></div><label>Сертификат УКЭП<select value={thumb} onChange={e=>setThumb(e.target.value)}><option value="">Выберите сертификат</option>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName} · {ownerCertificateLabel(c)}</option>)}</select></label><button type="button" onClick={cancelPreparation}>Отменить подготовку</button></>}
  </div><footer className="edo-archive__modal-footer"><b>{finished||sendStopped?signedRows.length+' подтверждено · '+formatBatchTotals(signedRows):actual.length+' док. · '+formatBatchTotals(actual)}</b>
  {!finished&&!sendStopped&&!prepared.length&&<button type="button" disabled={busy||!actual.length} onClick={()=>void checkSources()}>Проверить исходники</button>}
  {finished||sendStopped?<button type="button" className="edo-archive__primary" disabled={busy} onClick={close}>Закрыть</button>:prepared.length?<button type="button" className="edo-archive__primary" disabled={busy||!thumb||(needsCaveat&&!caveatAccepted)} onClick={()=>void work(async()=>{const c=certs.find(x=>x.thumbprint===thumb);if(c)await finish(prepared,c)},true)}>Подписать и отправить {prepared.length}</button>:<button type="button" className="edo-archive__primary" disabled={busy||!actual.length||(needsCaveat&&!caveatAccepted)} onClick={()=>void verify()}>Проверить выбранные</button>}

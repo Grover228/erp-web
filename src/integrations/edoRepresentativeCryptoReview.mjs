@@ -29,3 +29,30 @@ export async function verifyExactPersonalSignature({plugin,contentBase64,signatu
  else{const [c,verified]=await runCryptoStep('сведения о подписанте',async()=>{const signers=await sd.Signers;if(Number(await signers.Count)!==1)throw Error('Неоднозначное число подписантов');const signer=await signers.Item(1);const status=await signer.SignatureStatus;return [await signer.Certificate,await status.IsValid]});if(verified!==true)throw Error('Подпись не подтверждена');cert=c;}
  onStage('Проверяем доверенную цепочку…');const chainOk=await runCryptoStep('цепочка сертификата',async()=>{const chain=await cert.IsValid();return await chain.Result},40000);if(chainOk!==true)throw Error('КриптоПро не подтвердил доверенную цепочку сертификата');const [thumb,innHash]=await runCryptoStep('личность подписанта',async()=>[String(await cert.Thumbprint||'').replace(/\s+/g,'').toLowerCase(),await personalInnHash(await cert.SubjectName)]);if(thumb!==expectedThumbprint.toLowerCase()||innHash!==expectedInnHash)throw Error('Подписант не совпал');return {localOwnerReview:true,cryptographicBytesMatch:true,chainValidatedLocally:true,personalInnMatch:true,xmlHash,signatureHash,certThumbprint:thumb,serverTrustConfirmed:false};
 }
+
+// Read-only preflight. CryptoPro's Certificate.IsValid().Result checks the chain using its configured defaults.
+ // It is not a substitute for VerifyCades on the eventual exact buyer signature.
+export function ownerCertificateLabel(info){
+ const dn=typeof info?.issuerName==='string'?info.issuerName:'';
+ const name=dn.match(/(?:^|[,;])\s*(?:CN|O)\s*=\s*(?:"([^"]+)"|([^,;]+))/i);
+ const issuer=(name?.[1]||name?.[2]||dn||'УЦ не указан').replace(/[\r\n]+/g,' ').trim().slice(0,160);
+ const date=typeof info?.validFrom==='string'&&/^\d{4}-\d{2}-\d{2}/.test(info.validFrom)?info.validFrom.slice(0,10):'дата не указана';
+ return issuer+' · выдан '+date;
+}
+export async function verifyOwnerCertificateChain({plugin,info,expectedInnHash,now=Date.now(),onStage=()=>{}}){
+ const thumb=String(info?.thumbprint||'').replace(/\s+/g,'').toUpperCase();
+ if(!plugin?.CreateObjectAsync||!hex(expectedInnHash)||!(/^[a-f0-9]{40}$/i.test(thumb))||info.hasPrivateKey!==true||!Number.isFinite(Date.parse(info.validFrom))||Date.parse(info.validFrom)>now||!(Date.parse(info.validTo)>now)||await personalInnHash(info.subjectName)!==expectedInnHash)throw Error('Личный сертификат не соответствует владельцу или сроку действия');
+ let store;
+ try{
+  onStage('Проверяем цепочку вашего сертификата');
+  store=await runCryptoStep('открытие хранилища сертификатов',()=>plugin.CreateObjectAsync('CAdESCOM.Store'));
+  await runCryptoStep('чтение личного хранилища',()=>store.Open(plugin.CAPICOM_CURRENT_USER_STORE,plugin.CAPICOM_MY_STORE,plugin.CAPICOM_STORE_OPEN_MAXIMUM_ALLOWED));
+  const cert=await runCryptoStep('поиск выбранного сертификата',async()=>{const all=await store.Certificates;const found=await all.Find(plugin.CAPICOM_CERTIFICATE_FIND_SHA1_HASH,thumb);if(Number(await found.Count)!==1)throw Error('Сертификат не найден однозначно');return found.Item(1)});
+  const [actualThumb,actualInn,hasKey,validFrom,validTo]=await runCryptoStep('личность и срок вашего сертификата',async()=>[String(await cert.Thumbprint||'').replace(/\s+/g,'').toUpperCase(),await personalInnHash(await cert.SubjectName),await cert.HasPrivateKey(),new Date(await cert.ValidFromDate).getTime(),new Date(await cert.ValidToDate).getTime()]);
+  if(actualThumb!==thumb||actualInn!==expectedInnHash||hasKey!==true||!Number.isFinite(validFrom)||validFrom>now||!(validTo>now))throw Error('Выбранный личный сертификат изменился или истёк');
+  const ok=await runCryptoStep('доверенная цепочка вашего сертификата',async()=>{const status=await cert.IsValid();return await status.Result},40000);
+  if(ok!==true)throw Error('КриптоПро не подтвердил цепочку вашего сертификата. Проверьте актуальные списки отзыва УЦ.');
+  return true;
+ }catch(e){throw Error('Ваш сертификат ('+ownerCertificateLabel(info)+'): '+(e instanceof Error?e.message:cryptoErrorMessage(e,plugin)))}
+ finally{if(store)try{await store.Close()}catch{}}
+}
