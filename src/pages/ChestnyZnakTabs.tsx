@@ -1,6 +1,7 @@
 import {useEffect,useState,type ReactNode} from "react";
 import EdoArchivePanel from "./EdoArchivePanel";
 import ChzRegistryPanel from "./ChzRegistryPanel";
+import ChzDefectDraftPanel from "./ChzDefectDraftPanel";
 export default function ChestnyZnakTabs({children,edoRequest=0,authEnabled=null,serviceTools}:{children:(serviceMode:boolean)=>ReactNode;edoRequest?:number;authEnabled?:boolean|null;serviceTools?:ReactNode}){
  const [tab,setTab]=useState<"marking"|"edo"|"registry"|"service">(edoRequest>0?"edo":"marking");
  useEffect(()=>{if(edoRequest>0)setTab("edo")},[edoRequest]);
@@ -13,7 +14,7 @@ export default function ChestnyZnakTabs({children,edoRequest=0,authEnabled=null,
   </nav>
   <div style={{display:tab==="edo"||tab==="registry"?"none":"grid",gap:16}}>{children(tab==="service")}</div>
   {tab==="service"&&<div className="chz-service-tools">{serviceTools}</div>}
-  {tab==="registry"&&<ChzRegistryPanel/>}
+  {tab==="registry"&&<><ChzDefectDraftPanel/><ChzRegistryPanel/></>}
   {tab==="edo"&&<div className="edo-archive-surface"><EdoArchivePanel autoLoad={true} authEnabled={authEnabled}/></div>}
  </div>
 }
