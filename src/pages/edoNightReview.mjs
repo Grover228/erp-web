@@ -30,3 +30,9 @@ export function historicalManualProfile(row){const x=row?.historicalManualProfil
 // Read-only handoff of PDF acts to the documented official cabinet; never a legal route.
 export const ACT_CABINET_URL='https://markirovka.crpt.ru/';
 export function actManualReview(row){if(row?.sourceKind!=='act'||!hex(row.documentKey)||!short(row.sourceSelector,120)||row.legalReady!==false||row.sendEnabled!==false)return null;const evidence=row.actOwnerReview;const verified=evidence?.mathematicalSignatureVerified===true&&evidence?.independentAuthorityVerified===false;const owner=evidence?.ownerBalanceAccepted===true&&evidence?.independentBalanceVerified===false;return {cabinet:row.sourceSelector.startsWith('cp_')?'Профиль → Документы от оператора → Закрывающие документы':'ЭДО Лайт → Входящие',signatureMathVerified:verified,ownerBalanceAccepted:owner,legalReady:false,sendEnabled:false,apiSupported:false};}
+// Runtime owner-only return group profile. The source itself stays read-only.
+export function unmarkedReturnManualProfile(row){
+ const x=row?.unmarkedReturnManualProfile;
+ if(!x||row.group!=='receipt'||row.sourceKind!=='return'||x.route!=='ozon_unmarked_return_batch'||x.documentKey!==row.documentKey||x.number!==row.number||x.amountMinor!==row.totalMinor||x.date!==row.date||x.receiptDate!==row.date||!short(x.name,180)||!/^\d{1,20}$/.test(x.pilotNumber||'')||!(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x.batchId||''))||typeof x.prepareEnabled!=='boolean'||typeof x.sendEnabled!=='boolean')return null;
+ return x;
+}
