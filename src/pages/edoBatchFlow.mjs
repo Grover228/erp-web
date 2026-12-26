@@ -22,3 +22,8 @@ export async function diagnoseSources(items,{readSource,validate,onProgress=()=>
  }
  return result;
 }
+
+// A buyer payload is an idempotent read; retry only the explicit pre-download upstream failure.
+export async function retryBuyerPayload(read,{wait=ms=>new Promise(r=>setTimeout(r,ms)),onRetry=()=>{}}={}){
+ try{return await read()}catch(e){if(e?.readRetryAllowed!==true)throw e;await onRetry();await wait(1800);return await read();}
+}

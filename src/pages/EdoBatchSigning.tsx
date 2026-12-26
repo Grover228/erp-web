@@ -3,9 +3,9 @@ import {supabase} from '../supabase';
 import {getCryptoProCertificates,getCryptoProVerificationApi,signDocumentBytesWithCryptoPro} from '../integrations/cryptoproTest';
 import type {CryptoProCertificateInfo} from '../integrations/cryptopro';
 import {verifyExactPersonalSignature,personalInnHash,decodeBytes,hashBytes,runCryptoStep,cryptoErrorMessage} from '../integrations/edoRepresentativeCryptoReview.mjs';
-import {edoInvokeErrorMessage} from './edoInvokeError.mjs';
+import {edoInvokeErrorDetails} from './edoInvokeError.mjs';
 import {batchConsent,formatMoney,formatBatchTotals,normalizeBatchSelection,type SigningCandidate} from './edoSigningProfiles.mjs';
-import {preflightSelected,dispatchSelected,diagnoseSources,type EdoSourceDiagnosticResult} from './edoBatchFlow.mjs';
+import {preflightSelected,dispatchSelected,diagnoseSources,retryBuyerPayload,type EdoSourceDiagnosticResult} from './edoBatchFlow.mjs';
 import './edo-archive.css';
 type Proof=Awaited<ReturnType<typeof verifyExactPersonalSignature>>;
 type Prepared={candidate:SigningCandidate;source:any;proof:Proof;challenge:any|null;ownerHash:string;ownerId?:string};
@@ -19,14 +19,14 @@ const archiveOnly=(s:string)=>s==='provider_signed_archive';
 const msk=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 async function invoke(c:SigningCandidate,action:string,extra:Record<string,unknown>={}){
  const {data,error}=await supabase.functions.invoke(c.endpoint,{body:{action,documentKey:c.documentKey,...extra}});
- if(error)throw Error(await edoInvokeErrorMessage(error));if(!data||data.error)throw Error(data?.error||'Ответ ЭДО не подтверждён');return data;
+ if(error){const details=await edoInvokeErrorDetails(error);throw Object.assign(Error(details.message),{readRetryAllowed:details.readRetryAllowed});}if(!data||data.error)throw Error(data?.error||'Ответ ЭДО не подтверждён');return data;
 }
 function validateSource(c:SigningCandidate,s:any){
  if(c.garmentDocumentary&&(s?.caveatVersion!==CAVEAT_VERSION||s.markingMovementConfirmed!==false||s.caveatText!==CAVEAT_TEXT))throw Error('Оговорка по маркировке не совпала');
  if(s?.documentKey!==c.documentKey||s.number!==c.number||s.localOnly!==true||s.serverSellerSignatureVerified!==false||!hex(s.expectedXmlHash)||!hex(s.expectedSignatureHash)||!hex(s.expectedRepresentativeInnHash)||!hex(s.operatorPdfHash)||!(/^[a-f0-9]{40}$/i.test(s.expectedCertificateThumbprint||''))||s.operatorAttestedValidAtSignature!==true||s.independentRegistryVerified!==false||s.authorityMode!=='operator_mchd_valid_at_signing'||s.sourceDateMismatchAcknowledgmentRequired!==false||!/^ON_NSCHFDOPPR_[A-Za-z0-9_.-]+\.xml$/i.test(s.sellerFilename))throw Error('Документ № '+c.number+': исходные данные не подтверждены');
 }
 export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSelected=[]}:{candidates:SigningCandidate[];onClose:()=>void;onUpdated?:()=>void;initialSelected?:string[]}){
- const dialog=useRef<HTMLDialogElement|null>(null),lock=useRef(false),activeKey=useRef<string|null>(null);
+ const dialog=useRef<HTMLDialogElement|null>(null),lock=useRef(false),activeKey=useRef<string|null>(null),legalStarted=useRef(false);
  // Freeze the original list for this modal session. Live archive refresh may remove signed rows.
  const [rows]=useState(()=>candidates.map(c=>({...c})));
  const [selected,setSelected]=useState<string[]>(()=>normalizeBatchSelection(rows,initialSelected)),[busy,setBusy]=useState(false),[stage,setStage]=useState(''),[error,setError]=useState(''),[done,setDone]=useState<string[]>([]),[prepared,setPrepared]=useState<Prepared[]>([]),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState(''),[failedKey,setFailedKey]=useState<string|null>(null),[verifiedKeys,setVerifiedKeys]=useState<string[]>([]),[finished,setFinished]=useState(false),[sendStopped,setSendStopped]=useState(false);
@@ -39,9 +39,9 @@ export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSel
  const close=()=>{if(!lock.current)onClose()};
  const rememberDone=(key:string)=>setDone(prev=>prev.includes(key)?prev:[...prev,key]);
  const cancelPreparation=()=>{setPrepared([]);setCerts([]);setThumb('');setVerifiedKeys([]);setFailedKey(null);setError('')};
- async function work(fn:()=>Promise<void>,sending=false){if(lock.current)return;lock.current=true;setBusy(true);setError('');setFailedKey(null);activeKey.current=null;try{await fn()}catch(e){setError(e instanceof Error?e.message:cryptoErrorMessage(e,window.cadesplugin));setFailedKey(activeKey.current);if(sending)setSendStopped(true)}finally{activeKey.current=null;lock.current=false;setBusy(false);setStage('')}}
+ async function work(fn:()=>Promise<void>,sending=false){if(lock.current)return;lock.current=true;setBusy(true);setError('');setFailedKey(null);activeKey.current=null;legalStarted.current=false;try{await fn()}catch(e){const number=rows.find(c=>c.documentKey===activeKey.current)?.number;setError((number?'№ '+number+': ':'')+(e instanceof Error?e.message:cryptoErrorMessage(e,window.cadesplugin)));setFailedKey(activeKey.current);if(sending&&legalStarted.current)setSendStopped(true)}finally{activeKey.current=null;lock.current=false;setBusy(false);setStage('')}}
  async function finish(items:Prepared[],cert:CryptoProCertificateInfo){
-  const date=msk();if(!items.length||items.some(x=>x.challenge&&x.challenge.expiresAt<=Date.now()))throw Error('Время проверки истекло, проверьте документы заново.');
+  const date=msk();if(!items.length)throw Error('Нет выбранных документов.');
   if(items.some(x=>x.candidate.garmentDocumentary)&&!caveatAccepted)throw Error('Подтвердите оговорку по маркировке');
   if(!window.confirm(batchConsent(items.map(x=>x.candidate),date)))return;
   const {api:plugin}=await runCryptoStep('подключение КриптоПро',getCryptoProVerificationApi,25000);
@@ -57,22 +57,27 @@ export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSel
   const titles=await preflightSelected<Prepared,any>(items,{
    async prepareOne(item){
     const {candidate:c,source:s,proof:r,challenge:k}=item;const returnBatch=c.batchId?returnBatches.get(c.batchId):null;activeKey.current=c.documentKey;setStage('Готовим титул '+(++prepIndex)+' из '+items.length+' · №'+c.number);
-    if(date!==msk()||(k&&k.expiresAt<=Date.now()))throw Error('Истекло время проверки. Уже подтверждённые документы повторять не нужно.');
+    if(date!==msk())throw Error('Истекло время проверки. Уже подтверждённые документы повторять не нужно.');
     const status=await invoke(c,'status');if(archiveOnly(status.status))throw Error('ЭДО уже показывает подпись №'+c.number+', но точный титул ещё не подтверждён. Повторять нельзя.');
     if(signed(status.status)){if(c.returnGoods)throw Error('Состояние возвратного пакета изменилось. Обновите архив.');rememberDone(c.documentKey);return false}
     if(c.returnGoods&&(!returnBatch||status.batchId!==c.batchId||status.ownerId!==returnBatch.ownerId||status.prepareEnabled!==true||status.sendEnabled!==true))throw Error('Возвратный маршрут изменился: №'+c.number);
-    if(k){
-     if(!['review','not_started'].includes(status.status))throw Error('Статус документа изменился: №'+c.number);
+    if(status.status==='pinned_for_manual_review'){
+     // A previous preflight may have pinned this exact source. Recheck the payload below; never prepare it again.
+     if(!hex(status.buyerHash)||status.sourceHash!==s.expectedXmlHash||status.eventKnown!==false)throw Error('Сохранённый титул или исходник изменился: №'+c.number);
+     setPrepared(prev=>prev.map(x=>x.candidate.documentKey===c.documentKey?{...x,challenge:null}:x));
+    }else if(k){
+     if(k.expiresAt<=Date.now()||!['review','not_started'].includes(status.status))throw Error('Проверка истекла или статус документа изменился: №'+c.number);
      let p:any;
      if(c.returnGoods){const attestation=returnBatch?.items.find((x:any)=>x.documentKey===c.documentKey);if(!attestation||!returnBatch)throw Error('Приёмка не подтверждена');p=await invoke(c,'prepare',gated(c,{nonce:k.nonce,proof:r,batch:returnBatch,attestation}));}
      else{const review={nonce:k.nonce,explicitOwnerAttestation:true,localCryptoProExactBytesValid:true,localCryptoProChainValid:true,localCryptoProRepresentativeInnMatch:true,operatorPdfHash:s.operatorPdfHash,operatorAuthorityAttestationAccepted:true,sourceDateMismatchAcknowledged:false,sellerHash:r.xmlHash,sellerSignatureHash:r.signatureHash,certThumbprint:r.certThumbprint,authorityConfirmed:true,acceptanceBasis:c.historical?'historical_external_act_verified_erp_period_unavailable':'actual_services_without_discrepancy',acceptanceDate:date};p=await invoke(c,'prepare',{review});}
      if(p.status!=='pinned_for_manual_review')throw Error('Титул не подготовлен: №'+c.number);
+     setPrepared(prev=>prev.map(x=>x.candidate.documentKey===c.documentKey?{...x,challenge:null}:x));
     }else if(status.status!=='pinned_for_manual_review')throw Error('Статус изменился: №'+c.number);
     return true;
    },
    async payloadOne(item){
     const {candidate:c,source:s,ownerHash}=item;activeKey.current=c.documentKey;setStage('Сверяем готовый титул №'+c.number);
-    const b=await invoke(c,'buyer_payload',c.returnGoods?gated(c,{confirmed:true,batchId:c.batchId}):{confirmed:true});
+    const b=await retryBuyerPayload(()=>invoke(c,'buyer_payload',c.returnGoods?gated(c,{confirmed:true,batchId:c.batchId}):{confirmed:true}),{onRetry:()=>setStage('Повторная безопасная сверка титула №'+c.number)});
     if(b.sendEnabled!==true||(c.returnGoods?b.batchId!==c.batchId:b.confirmMode!=='operator_mchd_valid_at_signing')||!hex(b.buyerHash)||b.sellerHash!==s.expectedXmlHash||b.expectedBuyerInnHash!==ownerHash||!Number.isFinite(b.expiresAt)||b.expiresAt<=Date.now()||await hashBytes(decodeBytes(b.xmlBase64,256*1024))!==b.buyerHash)throw Error('Титул покупателя не подтверждён: №'+c.number);
     return b;
    }
@@ -81,6 +86,7 @@ export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSel
   await dispatchSelected(titles,{
    async dispatchOne({item,b}){
     const {candidate:c,ownerHash}=item;activeKey.current=c.documentKey;if(b.expiresAt<=Date.now()||date!==msk())throw Error('Титул истёк: №'+c.number);setStage('Подпись владельца · №'+c.number);
+    legalStarted.current=true;
     const signature=await runCryptoStep('подпись Рутокеном',()=>signDocumentBytesWithCryptoPro(b.xmlBase64,cert.thumbprint),120000);
     await verifyExactPersonalSignature({plugin,contentBase64:b.xmlBase64,signatureBase64:signature,expectedXmlHash:b.buyerHash,expectedInnHash:ownerHash,expectedThumbprint:cert.thumbprint,onStage:x=>setStage(x+' · №'+c.number)});
     setStage('Отправляем №'+c.number);
@@ -129,7 +135,7 @@ export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSel
  {signedRows.length>0&&<div role="status" className="edo-archive__batch-result edo-archive__batch-result--success"><b>✓ Подписано и подтверждено: {signedRows.length} из {selectedRows.length||signedRows.length}</b><span>{formatBatchTotals(signedRows)}</span></div>}
  {finished&&<p role="status" className="edo-archive__batch-result edo-archive__batch-result--success">Выбранные документы проверены и подтверждены в ЭДО. Повторная отправка не нужна.</p>}
  {busy&&<p role="status">{stage||'Проверяем…'}</p>}
- {error&&<div role="alert" className="edo-archive__batch-result edo-archive__batch-result--error"><b>{error}</b><small>{sendStopped?'Повторно не подписывайте. Закройте окно, обновите архив и проверьте статус указанного документа. Уже подтверждённые документы повторять нельзя.':'Ничего нового не подписано. Устраните причину и повторите проверку.'}</small></div>}
+ {error&&<div role="alert" className="edo-archive__batch-result edo-archive__batch-result--error"><b>{error}</b><small>{sendStopped?'Повторно не подписывайте. Закройте окно, обновите архив и проверьте статус указанного документа. Уже подтверждённые документы повторять нельзя.':prepared.length?'Ни одна новая подпись не началась. После устранения причины можно снова нажать «Подписать и отправить»; сохранённые титулы сверятся заново.':'Ничего нового не подписано. Устраните причину и повторите проверку.'}</small></div>}
  {!!prepared.length&&!busy&&!finished&&!sendStopped&&<><div role="status" className="edo-archive__batch-result edo-archive__batch-result--success"><b>✓ Проверено документов: {prepared.length}</b><small>Доверенность подтверждена оператором на дату подписи. Независимая проверка реестра ФНС не выполнена. Подпись пока не выполнялась.</small></div><label>Сертификат УКЭП<select value={thumb} onChange={e=>setThumb(e.target.value)}><option value="">Выберите сертификат</option>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName}</option>)}</select></label><button type="button" onClick={cancelPreparation}>Отменить подготовку</button></>}
  </div><footer className="edo-archive__modal-footer"><b>{finished||sendStopped?signedRows.length+' подтверждено · '+formatBatchTotals(signedRows):actual.length+' док. · '+formatBatchTotals(actual)}</b>
  {!finished&&!sendStopped&&!prepared.length&&<button type="button" disabled={busy||!actual.length} onClick={()=>void checkSources()}>Проверить исходники</button>}
