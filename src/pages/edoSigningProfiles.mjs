@@ -57,5 +57,13 @@ export function batchConsent(candidates,date){
  if(!Array.isArray(candidates)||!candidates.length||new Set(candidates.map(x=>x.documentKey)).size!==candidates.length)throw Error('Список документов не подтверждён');
  const goods=candidates.filter(x=>x.returnGoods),services=candidates.filter(x=>!x.returnGoods);
  for(const id of new Set(goods.map(x=>x.batchId))){const g=goods.filter(x=>x.batchId===id),n=g[0].garmentDocumentary?8:3;if(g.length!==n||new Set(g.map(x=>x.pilotNumber)).size!==n||g.some(x=>!!x.garmentDocumentary!==!!g[0].garmentDocumentary))throw Error('Состав возвратного пакета не подтверждён');}
- return 'Подписать и отправить '+candidates.length+' документ(а/ов)?\n\n'+candidates.map(x=>'№ '+x.number+' · '+x.name+' · '+formatMoney(x.amountMinor)+(x.returnGoods?' — возврат товаров, дата приёмки '+x.receiptDate+'; стоимость товара, не долг.':x.historical?' — историческая услуга: внешний первичный акт совпал, ERP не содержит период до мая, текущая задолженность не подтверждена.':'')).join('\n')+'\n\n'+formatBatchTotals(candidates)+'.\n'+(services.length?(services.some(x=>x.historical)?'Подтверждаю принятие каждой перечисленной услуги '+date+' с указанной оговоркой у каждого исторического документа. ':'Подтверждаю принятие услуг без расхождений '+date+'. '):'')+(goods.length?'Подтверждаю фактическое получение всех перечисленных возвратов по указанным датам, без расхождений. Это не платёж и не признание долга. ':'')+(goods.some(x=>x.garmentDocumentary)?'КИЗ в исходных УПД не указаны; их переход не подтверждаю. Оператор ЭДО может автоматически передать документ в ГИС МТ; маркировка требует отдельной проверки. ':'')+'Принимаю подтверждение доверенности оператором ЭДО на дату подписи (независимая проверка реестра ФНС не выполнена). Каждый титул подписывается УКЭП владельца.';
+ // The complete checked list (number, amount, receipt date and caveats) remains visible in the batch modal. Native confirmations must stay short, independent of row names or count.
+ const n=candidates.length,word=n%100>=11&&n%100<=14?'документов':n%10===1?'документ':n%10>=2&&n%10<=4?'документа':'документов';
+ const historical=services.filter(x=>x.historical).length;
+ const lines=['Подписать и отправить '+n+' '+word+' УКЭП?',formatBatchTotals(candidates)+'.'];
+ if(services.length)lines.push('Подтверждаю принятие услуг '+date+(historical?'; исторические ('+historical+'): акт совпал, ERP до мая нет, текущий долг не подтверждён.':' без расхождений.'));
+ if(goods.length)lines.push('Подтверждаю фактическое получение возвратов по датам в списке, без расхождений.');
+ if(goods.some(x=>x.garmentDocumentary))lines.push('КИЗ в исходных УПД не указаны; переход не подтверждаю. Оператор может автоматически передать документ в ГИС МТ.');
+ lines.push('Принимаю подтверждение доверенности оператором на дату подписи; реестр ФНС не проверен.');
+ return lines.join('\n');
 }
