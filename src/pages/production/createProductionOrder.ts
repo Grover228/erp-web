@@ -1,3 +1,4 @@
+import {isVerifiedHatScope,planHatTariff,UNVERIFIED_HAT_TARIFF_NOTE,EXISTING_HAT_MARKING_CONSUMABLE} from "../../integrations/chzPlannedHatTariff";
 import { supabase } from "../../supabase";
 import type {
   ConsumablePrice,
@@ -269,6 +270,27 @@ export async function createProductionOrder({
     return sum + totalPurchaseQuantity * price;
   }, 0);
 
+  // Freeze the verified planned tariff on the already-existing consumable row.
+  // The reservation quantity, parent creation, and all existing writes stay unchanged.
+  let markingPlanNote: string|null=null;
+  let markingConsumableId: string|null=null;
+  if (isVerifiedHatScope(product,techCard,techConsumables)) {
+    const row=techConsumables.find(x=>x.consumable_id===EXISTING_HAT_MARKING_CONSUMABLE);
+    if (row) {
+      markingConsumableId=row.consumable_id;
+      markingPlanNote=UNVERIFIED_HAT_TARIFF_NOTE;
+      try {
+        const {data,error}=await supabase.functions.invoke("chz-planned-hat-tariff",{body:{productId:product.id,techCardId:techCard.id}});
+        if(!error){
+          const plan=planHatTariff(product,techCard,techConsumables,data,orderQuantity);
+          if(plan&&plan.consumableId===markingConsumableId&&consumablePriceMap.has(plan.consumableId)){
+            consumablePriceMap.set(plan.consumableId,plan.unitKopecks/100);
+            markingPlanNote=plan.sourceNote;
+          }
+        }
+      } catch { /* planned tariff is not verified; retain the ordinary catalog price */ }
+    }
+  }
   const plannedConsumablesCost = techConsumables.reduce((sum, item) => {
     const price = consumablePriceMap.get(item.consumable_id) || 0;
     return sum + Number(item.quantity || 0) * orderQuantity * price;
@@ -344,7 +366,8 @@ export async function createProductionOrder({
       total_quantity: totalQuantity,
       planned_price: price,
       planned_total: totalQuantity * price,
-      comment: item.comment,
+      comment: item.consumable_id===markingConsumableId
+        ? [item.comment,markingPlanNote].filter(Boolean).join("\n") : item.comment,
     };
   });
 

@@ -1,3 +1,4 @@
+import ChzWalletPanel from "./ChzWalletPanel";
 import {useEffect,useState} from "react";
 import {supabase} from "../supabase";
 import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
@@ -28,6 +29,7 @@ function AccessCard({title,subtitle,value,label,disabled,onClick}:{title:string;
 }
 export default function ChestnyZnakConnectionPanel({onRenewed}:{onRenewed:()=>Promise<void>}){
  const [info,setInfo]=useState<Status|null>(null),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState(""),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState(""),[balances,setBalances]=useState<Balance[]|null>(null),[count,setCount]=useState<number|null>(null),[inn,setInn]=useState("");
+ const [balanceCheckedAt,setBalanceCheckedAt]=useState<string|null>(null);
  const activeCert=certs.find(c=>c.thumbprint===thumb);
  async function reload(){
   try{setInfo(await call({action:"status"}));}catch(e){setError(e instanceof Error?e.message:"Не удалось прочитать статус.");}
@@ -52,7 +54,7 @@ export default function ChestnyZnakConnectionPanel({onRenewed}:{onRenewed:()=>Pr
    const r=await call({action:"signin",kind,uuid:ch.uuid,signature,...(inn.trim()?{inn:inn.trim()}:{})});
    if(r.connected!==true||r.kind!==kind)throw new Error("Подключение не подтверждено.");
    if(kind==="suz")await rememberSuzCertificate(activeCert.thumbprint);
-   if(kind==="gis"){setBalances(Array.isArray(r.balances)?r.balances:null);setCount(typeof r.catalogTotal==="number"?r.catalogTotal:null);}
+   if(kind==="gis"){setBalances(Array.isArray(r.balances)?r.balances:null);setBalanceCheckedAt(new Date().toISOString());setCount(typeof r.catalogTotal==="number"?r.catalogTotal:null);}
    setMessage(kind==="gis"?"ГИС МТ подключён: баланс и каталог проверены.":"СУЗ подключён: существующее устройство и доступ проверены.");
    await reload();await onRenewed();
   }catch(e){setMessage("");setError(e instanceof Error?e.message:"Не удалось обновить подключение.");await reload();}
@@ -60,12 +62,10 @@ export default function ChestnyZnakConnectionPanel({onRenewed}:{onRenewed:()=>Pr
  }
  async function getBalance(){
   if(busy||!info?.gis.active)return;setBusy(true);setError("");setMessage("Читаю лицевые счета…");
-  try{const r=await call({action:"balance"});if(!Array.isArray(r.balances))throw new Error("Баланс не подтверждён.");setBalances(r.balances);setMessage("Баланс обновлён.");}
+  try{const r=await call({action:"balance"});if(!Array.isArray(r.balances))throw new Error("Баланс не подтверждён.");setBalances(r.balances);setBalanceCheckedAt(new Date().toISOString());setMessage("Баланс обновлён.");}
   catch(e){setMessage("");setError(e instanceof Error?e.message:"Баланс не получен.");}
   finally{setBusy(false);}
  }
- const completeBalance=balances!==null&&balances.length>0&&balances.every(x=>Number.isSafeInteger(x.balanceKopecks));
- const total=completeBalance?balances!.reduce((sum,b)=>sum+b.balanceKopecks!,0)/100:null;
  return <section style={{...card,background:"#f8fafc"}}>
   <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:10}}>
    <div><div style={{fontSize:20,fontWeight:900}}>Подключение к Честному знаку</div><div style={{fontSize:14,color:"#64748b"}}>Статус показывает срок сохранённой сессии. Вход и обновление выполняются через УКЭП.</div></div>
@@ -83,7 +83,7 @@ export default function ChestnyZnakConnectionPanel({onRenewed}:{onRenewed:()=>Pr
    <AccessCard title="СУЗ · устройство ERP" subtitle="Заказ и получение кодов маркировки" value={info?.suz} label="Обновить подключение СУЗ" disabled={busy||!activeCert||!info?.configured} onClick={()=>void renew("suz")}/>
   </div>
   <div style={{...card,gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",alignItems:"center"}}>
-   <div><div style={{fontSize:13,color:"#64748b"}}>Баланс Честного знака</div><div style={{fontSize:30,fontWeight:950}}>{total===null?"—":total.toLocaleString("ru-RU",{style:"currency",currency:"RUB"})}</div><button type="button" disabled={busy||!info?.gis.active} style={{...btn,opacity:busy||!info?.gis.active?0.5:1}} onClick={()=>void getBalance()}>Обновить баланс</button></div>
+   <ChzWalletPanel external={{rows:balances,checkedAt:balanceCheckedAt,busy,disabled:!info?.gis.active,refresh:()=>void getBalance()}} />
    <div><div style={{fontSize:13,color:"#64748b"}}>Национальный каталог</div><div style={{fontSize:22,fontWeight:850}}>{count===null?"—":count+" карточек"}</div><div style={{fontSize:12,color:"#64748b"}}>Число карточек при проверке авторизации</div></div>
    {balances&&<details><summary>Лицевые счета по товарным группам</summary>{balances.length===0?<div>Нет счетов в ответе ЧЗ.</div>:balances.map((x,i)=><div key={i}>Группа {x.productGroupId}: {x.balanceKopecks===null?"не указано":(x.balanceKopecks/100).toLocaleString("ru-RU",{style:"currency",currency:"RUB"})}</div>)}</details>}
   </div>
