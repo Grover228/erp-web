@@ -1,6 +1,5 @@
-import { isPackageLabelCandidate, type PackageLabelData } from "./pages/production/packageLabelPrint.mjs";
-import { preparePackageLabelData, reservePackageLabelPopup } from "./pages/production/packageLabelPrintData";
-import { printUnifiedChzLabels, showPackageLabelGroup } from "./pages/production/chzLabelPrint";
+import {queuePackageLabels,type PackageLabelQueueState} from "./pages/production/packageLabelQueue";
+import { printUnifiedChzLabels } from "./pages/production/chzLabelPrint";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import QRCode from "qrcode";
@@ -206,7 +205,7 @@ export default function Production({
 
   const [generatedQr, setGeneratedQr] = useState<GeneratedQr | null>(null);
   const finishingCuttingRef=useRef(false);
-  const [generatedProductLabel,setGeneratedProductLabel]=useState<{data:PackageLabelData;opened:boolean}|null>(null);
+  const [generatedProductLabel,setGeneratedProductLabel]=useState<PackageLabelQueueState|null>(null);
   const [generatedBatchChz, setGeneratedBatchChz] = useState<{
     gtin: string | null;
     allocated: number;
@@ -1660,8 +1659,6 @@ export default function Production({
     }
 
     finishingCuttingRef.current=true;
-    const packagePopup=finishOperation.sort_order===1?reservePackageLabelPopup(order.product):null;
-    let packageOpened=false;
     setGeneratedProductLabel(null);
     try {
       setActionLoading(true);
@@ -1865,16 +1862,14 @@ export default function Production({
             } else chzAllocationNote+=" Полное количество кодов не подтверждено, автопечать остановлена.";
           } else {
             setGeneratedBatchChz(null);
-            // Product-only browser print for approved non-marked pack categories.
+            // Product-only remote queue for approved non-marked pack categories.
             // The CHZ RPC must have returned a known empty array, not errored.
-            if(Array.isArray(allocatedCodes)&&isPackageLabelCandidate(order.product)){
+            if(Array.isArray(allocatedCodes)&&allocatedCodes.length===0){
               try{
-                const data=await preparePackageLabelData(order,batchNumber,addedQuantity,0,true);
-                if(data){
-                  try{packageOpened=showPackageLabelGroup(packagePopup,data,true)}catch{packageOpened=false;}
-                  setGeneratedProductLabel({data,opened:packageOpened});
-                  chzAllocationNote+=packageOpened?` Открыта печать товарных этикеток: ${addedQuantity} шт.`:` Товарные этикетки готовы: ${addedQuantity} шт. Нажмите кнопку печати.`;
-                }
+                setGeneratedProductLabel({batchId:createdBatch.id,quantity:addedQuantity,status:"checking",message:"Проверяю товарные этикетки"});
+                const state=await queuePackageLabels(createdBatch.id,addedQuantity);
+                setGeneratedProductLabel(state);
+                chzAllocationNote+=` ${state.message}: ${addedQuantity} шт.`;
               }catch(cause){
                 chzAllocationNote+=" Товарные этикетки не готовы: "+(cause instanceof Error?cause.message:"проверьте данные товара и техкарту")+".";
               }
@@ -1913,18 +1908,17 @@ export default function Production({
         error instanceof Error ? error.message : "Не удалось завершить операцию"
       );
     } finally {
-      if(!packageOpened&&packagePopup&&!packagePopup.closed)packagePopup.close();
       finishingCuttingRef.current=false;
       setActionLoading(false);
     }
   }
 
-  function printGeneratedProductLabels(){
-    if(!generatedProductLabel)return;
-    if(generatedProductLabel.opened&&!window.confirm("Повторить печать? Проверьте уже напечатанные этикетки."))return;
-    const popup=window.open("","_blank","width=900,height=700");
-    if(!showPackageLabelGroup(popup,generatedProductLabel.data,true)){setError("Разрешите открыть окно печати.");return;}
-    setGeneratedProductLabel({...generatedProductLabel,opened:true});
+  async function printGeneratedProductLabels(){
+    if(!generatedProductLabel||actionLoading)return;
+    setActionLoading(true);setError("");
+    try{setGeneratedProductLabel(await queuePackageLabels(generatedProductLabel.batchId,generatedProductLabel.quantity));}
+    catch(cause){setError(cause instanceof Error?cause.message:"Не удалось проверить очередь товарных этикеток.");}
+    finally{setActionLoading(false);}
   }
 
   async function handleFinishBatch(e: React.FormEvent) {
@@ -2449,7 +2443,7 @@ export default function Production({
           </div>
 
           <QrCard item={generatedQr} onPrint={printQrLabel} />
-          {generatedProductLabel&&<button type="button" style={primaryBlueButtonStyle} disabled={actionLoading} onClick={printGeneratedProductLabels}>{generatedProductLabel.opened?"Повторить товарные этикетки":"Печать товарных этикеток"} · {generatedProductLabel.data.quantity} шт.</button>}
+          {generatedProductLabel&&<button type="button" style={primaryBlueButtonStyle} disabled={actionLoading} onClick={()=>void printGeneratedProductLabels()}>{generatedProductLabel.jobId?generatedProductLabel.message:"Печать товарных этикеток"} · {generatedProductLabel.quantity} шт.</button>}
 
           {generatedBatchChz && (
             <div

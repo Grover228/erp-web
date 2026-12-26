@@ -49,11 +49,16 @@ test("actual SVG barcode modules decode both EANs with correct quiet space",()=>
   assert.equal(digits,code);
  }
 });
-test("both production paths share existing browser label module; no new queue or print agent",()=>{
+test("both production paths queue the same guarded profile RPC; no browser popup in cutting",()=>{
  const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
- const mobile=read("src/pages/production/CuttingQuickStart.tsx"),desktop=read("src/Production.tsx"),common=read("src/pages/production/chzLabelPrint.ts");
- assert.match(mobile,/reservePackageLabelPopup\(job\.order\.product\)/);assert.match(mobile,/allocationConfirmed&&allocatedCount===0/);assert.match(mobile,/queueCompletedCuttingPrint\(completedBatch,ordinaryPackage\)/);
- assert.match(desktop,/Array\.isArray\(allocatedCodes\)&&isPackageLabelCandidate/);
- for(const source of [mobile,desktop]){assert.match(source,/showPackageLabelGroup\(packagePopup,data,true\)/);assert.doesNotMatch(source,/job_type:\s*"product_labels"/)}
- assert.match(common,/showPackageLabelGroup/);assert.match(common,/writeLabelDocument\(popup,/);assert.match(common,/renderDataMatrixDataUrl\(code\)/);
+ const mobile=read("src/pages/production/CuttingQuickStart.tsx"),desktop=read("src/Production.tsx"),common=read("src/pages/production/packageLabelQueue.ts");
+ const start=mobile.slice(mobile.indexOf("async function startCutting"),mobile.indexOf("async function queueCompletedCuttingPrint"));
+ const finish=mobile.slice(mobile.indexOf("async function finishCutting"),mobile.indexOf("async function printPackagePreview"));
+ assert.doesNotMatch(start,/finishSubmittingRef\.current=true/);assert.match(finish,/finishSubmittingRef\.current=true/);assert.match(finish,/finally\s*\{[\s\S]*finishSubmittingRef\.current=false/);
+ assert.match(mobile,/allocationConfirmed&&allocatedCount===0/);assert.match(mobile,/queueCompletedCuttingPrint\(completedBatch,ordinaryPackage\)/);
+ assert.match(desktop,/Array\.isArray\(allocatedCodes\)&&allocatedCodes.length===0/);
+ assert.match(mobile,/queuePackageLabels\(batch.id,qty\)/);assert.match(desktop,/queuePackageLabels\(createdBatch.id,addedQuantity\)/);
+ for(const source of [mobile,desktop]){assert.doesNotMatch(source,/packagePopup|packageOpened|job_type:\s*"product_labels"/);assert.match(source,/chz_labels/)}
+ assert.match(common,/rpc\('enqueue_batch_product_labels',\{p_batch_id:batchId\}\)/);
+ assert.match(read("src/pages/production/chzLabelPrint.ts"),/renderDataMatrixDataUrl\(code\)/);
 });

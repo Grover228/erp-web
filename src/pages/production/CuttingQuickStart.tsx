@@ -4,9 +4,8 @@ import type { CSSProperties } from "react";
 import QRCode from "qrcode";
 import { supabase } from "../../supabase";
 import type { FabricSource } from "./createProductionOrder";
-import { isPackageLabelCandidate, type PackageLabelData, type PackageLabelProduct } from "./packageLabelPrint.mjs";
-import { showPackageLabelGroup } from "./chzLabelPrint";
-import { preparePackageLabelData, reservePackageLabelPopup } from "./packageLabelPrintData";
+import type {PackageLabelProduct} from "./packageLabelPrint.mjs";
+import {queuePackageLabels,type PackageLabelQueueState} from "./packageLabelQueue";
 
 type QuickOrder = {
   id: string;
@@ -181,7 +180,7 @@ export default function CuttingQuickStart({
   const [printStatusError, setPrintStatusError] = useState("");
   const printSubmittingRef = useRef(false);
   const finishSubmittingRef = useRef(false);
-  const [packageLabelPreview,setPackageLabelPreview]=useState<{data:PackageLabelData;opened:boolean}|null>(null);
+  const [packageLabelPreview,setPackageLabelPreview]=useState<PackageLabelQueueState|null>(null);
   const createdBatchId = createdBatch?.id ?? null;
 
   const loadJobs = useCallback(async () => {
@@ -340,12 +339,6 @@ export default function CuttingQuickStart({
       setError("Сначала заверши текущую операцию или пачку. Одновременно можно работать только над одним заданием.");
       return;
     }
-    finishSubmittingRef.current=true;
-    // Reserve a browser print window in the user's actual click gesture.
-    // Marked products do not open extra windows; no Windows printer changes.
-    const packagePopup=reservePackageLabelPopup(job.order.product);
-    let packageOpened=false;
-    setPackageLabelPreview(null);
     try {
       setBusy(true);
       setError("");
@@ -506,6 +499,8 @@ export default function CuttingQuickStart({
       setError("Укажи целое количество от 1 до " + job.available + " шт.");
       return;
     }
+    finishSubmittingRef.current=true;
+    setPackageLabelPreview(null);
     try {
       setBusy(true);
       setError("");
@@ -625,17 +620,15 @@ export default function CuttingQuickStart({
       setExpandedId(null);
       // Printing must not turn a successfully saved cutting operation into a retryable failure.
       const completedBatch: CreatedBatch = { id: batch.id, productionOrderId: job.order.id, number: batchNumber, quantity: qty, payload, qrDataUrl };
-      const ordinaryPackage=isPackageLabelCandidate(job.order.product)&&allocationConfirmed&&allocatedCount===0;
+      const ordinaryPackage=allocationConfirmed&&allocatedCount===0;
       const printResult = await queueCompletedCuttingPrint(completedBatch,ordinaryPackage);
       let packageNote="";
       if(ordinaryPackage){
         try{
-          const data=await preparePackageLabelData(job.order,batchNumber,qty,allocatedCount,allocationConfirmed);
-          if(data){
-            try{packageOpened=showPackageLabelGroup(packagePopup,data,true)}catch{packageOpened=false;}
-            setPackageLabelPreview({data,opened:packageOpened});
-            packageNote=packageOpened?` Товарные этикетки: открыта печать ${qty} шт.`:` Товарные этикетки готовы: ${qty} шт. Нажмите «Печать товарных этикеток».`;
-          }
+          setPackageLabelPreview({batchId:batch.id,quantity:qty,status:"checking",message:"Проверяю товарные этикетки"});
+          const state=await queuePackageLabels(batch.id,qty);
+          setPackageLabelPreview(state);
+          packageNote=` ${state.message}: ${qty} шт.`;
         }catch(cause){
           packageNote=" Товарные этикетки не готовы: "+(cause instanceof Error?cause.message:"проверьте данные товара и техкарту")+".";
         }
@@ -646,19 +639,18 @@ export default function CuttingQuickStart({
       setError((cause instanceof Error ? cause.message : "Ошибка завершения раскроя") +
         " Если сохранение прервалось, проверь данные перед повтором.");
     } finally {
-      if(!packageOpened && packagePopup && !packagePopup.closed)packagePopup.close();
       await Promise.allSettled([loadJobs(), onRefreshShift()]);
       finishSubmittingRef.current=false;
       setBusy(false);
     }
   }
 
-  function printPackagePreview(){
-    if(!packageLabelPreview)return;
-    if(packageLabelPreview.opened&&!window.confirm("Повторить печать? Проверьте уже напечатанные этикетки."))return;
-    const popup=window.open("","_blank","width=900,height=700");
-    if(!showPackageLabelGroup(popup,packageLabelPreview.data,true)){setError("Разрешите открыть окно печати.");return;}
-    setPackageLabelPreview({...packageLabelPreview,opened:true});
+  async function printPackagePreview(){
+    if(!packageLabelPreview||busy||printSubmittingRef.current)return;
+    printSubmittingRef.current=true;setBusy(true);setError("");
+    try{setPackageLabelPreview(await queuePackageLabels(packageLabelPreview.batchId,packageLabelPreview.quantity));}
+    catch(cause){setError(cause instanceof Error?cause.message:"Не удалось проверить очередь товарных этикеток.");}
+    finally{printSubmittingRef.current=false;setBusy(false);}
   }
 
   async function printBatchQr(forceReprint = false) {
@@ -757,7 +749,7 @@ export default function CuttingQuickStart({
               printJob.status === "printed" ? "Локальный сервер подтвердил отправку этикетки на принтер." :
                 "Ошибка печати: " + (printJob.error || "причина не указана")}
         </div>}
-        {packageLabelPreview && <button type="button" disabled={busy} style={{...secondary,display:"block",width:"100%",marginTop:10}} onClick={printPackagePreview}>{packageLabelPreview.opened?"Повторить товарные этикетки":"Печать товарных этикеток"} · {packageLabelPreview.data.quantity} шт.</button>}
+        {packageLabelPreview && <button type="button" disabled={busy} style={{...secondary,display:"block",width:"100%",marginTop:10}} onClick={()=>void printPackagePreview()}>{packageLabelPreview.jobId?packageLabelPreview.message:"Печать товарных этикеток"} · {packageLabelPreview.quantity} шт.</button>}
         {printStatusError && <div role="alert" style={{ ...muted, marginTop: 8, color: "#991b1b" }}>
           Не удалось проверить статус печати: {printStatusError}
         </div>}
