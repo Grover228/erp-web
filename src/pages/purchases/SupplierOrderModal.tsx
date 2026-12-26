@@ -5,6 +5,7 @@ import RelatedDocumentModal from "./RelatedDocumentModal";
 import LinkedDocumentsModal from "./LinkedDocumentsModal";
 import ReceiptModal, { type SupplierReceipt } from "../warehouse/ReceiptModal";
 import SupplierPaymentModal from "./SupplierPaymentModal";
+import SupplierPaymentBadge from "./SupplierPaymentBadge";
 
 export type PurchaseItemType = "material" | "consumable" | "product" | "resale_product";
 
@@ -238,6 +239,7 @@ export default function SupplierOrderModal({
   const [supplierReceipts, setSupplierReceipts] = useState<SupplierReceiptStatus[]>([]);
   const [currentOrderStatus, setCurrentOrderStatus] = useState(order?.status || "draft");
   const [statusUpdating, setStatusUpdating] = useState(false);
+  const [linkedPaymentsOrderId,setLinkedPaymentsOrderId]=useState<string|null>(null);
   const [financeLoading, setFinanceLoading] = useState(false);
   const [financeSaving, setFinanceSaving] = useState(false);
   const [paymentAccountId, setPaymentAccountId] = useState("");
@@ -424,6 +426,7 @@ export default function SupplierOrderModal({
   async function loadFinanceData() {
     try {
       setFinanceLoading(true);
+      setLinkedPaymentsOrderId(null);
 
       const accountsQuery = supabase
         .from("finance_accounts")
@@ -447,6 +450,7 @@ export default function SupplierOrderModal({
             .from("supplier_payments")
             .select(
               "id, supplier_order_id, finance_account_id, finance_transaction_id, payment_number, payment_date, amount, comment, created_at, finance_accounts(name)",
+              {count:"exact"},
             )
             .eq("supplier_order_id", order.id)
             .order("created_at", { ascending: false })
@@ -486,6 +490,7 @@ export default function SupplierOrderModal({
       setFinanceAccounts(nextAccounts);
       setFinanceTransactions(nextTransactions);
       setSupplierPayments(nextPayments);
+      if(order?.id&&"count" in paymentsResult&&paymentsResult.count===nextPayments.length)setLinkedPaymentsOrderId(order.id);
       setSupplierReceipts(nextReceipts);
 
       await syncSupplierOrderStatus({
@@ -2199,6 +2204,7 @@ export default function SupplierOrderModal({
               </div>
             </div>
 
+            <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><b>Оплата</b><SupplierPaymentBadge total={order?.total_amount} rows={!financeLoading&&order?.id&&linkedPaymentsOrderId===order.id?supplierPayments:null}/></div>
             {getPaymentDebt() > 0 && (
               <div style={paymentWarningStyle}>
                 <div>

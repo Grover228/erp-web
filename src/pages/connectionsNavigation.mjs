@@ -16,3 +16,12 @@ export function parseAuthorizationStatus(response){
  if(!response||typeof response.authorized!=="boolean")throw Error("Статус авторизации не подтверждён.");
  return {authorized:response.authorized,expiresAt:typeof response.expiresAt==="string"&&Number.isFinite(Date.parse(response.expiresAt))?response.expiresAt:null};
 }
+
+export function parseOzonDeliveryFlags(response){
+ if(response?.ok!==true||typeof response.pointsEnabled!=="boolean"||typeof response.quoteEnabled!=="boolean")throw Error("Настройки доставки на сайте не подтверждены.");
+ return {points:response.pointsEnabled,quote:response.quoteEnabled};
+}
+export function parseYandexReadOnlyStatus(response){
+ if(response?.ok!==true||response.readOnly!==true||typeof response.configured!=="boolean")throw Error("Настройка чтения не подтверждена.");
+ return response.configured;
+}

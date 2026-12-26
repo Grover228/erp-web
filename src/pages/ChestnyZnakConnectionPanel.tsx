@@ -17,11 +17,13 @@ async function call(body:Record<string,unknown>){
  if(error){let message=String(error.message||"Не удалось выполнить запрос.");try{const p=await (error as any).context?.json?.();if(typeof p?.error==="string")message=p.error;}catch{/* fallback */}throw new Error(message);}
  if(data?.error)throw new Error(String(data.error));return data;
 }
-function AccessCard({title,subtitle,value,label,disabled,onClick}:{title:string;subtitle:string;value?:Access;label:string;disabled:boolean;onClick:()=>void}){
+function AccessCard({title,subtitle,value,label,disabled,onClick}:{title:string;subtitle:string;value?:Access&{lastPingOk?:boolean|null};label:string;disabled:boolean;onClick:()=>void}){
  const live=Boolean(value?.active);
- return <div style={card}><div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}><b>{title}</b><span style={{padding:"4px 9px",borderRadius:20,fontSize:12,fontWeight:800,color:live?"#166534":"#9a3412",background:live?"#dcfce7":"#ffedd5"}}>{value?(live?"Подключено":value.expiresAt?"Сессия истекла":"Не подключено"):"Проверяю…"}</span></div>
+ return <div style={card}><div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}><b>{title}</b><span style={{padding:"4px 9px",borderRadius:20,fontSize:12,fontWeight:800,color:live?"#166534":"#9a3412",background:live?"#dcfce7":"#ffedd5"}}>{value?(live?"Сессия действует":value.expiresAt&&Date.parse(value.expiresAt)<=Date.now()?"Сессия истекла":"Нет действующей сессии"):"Статус не подтверждён"}</span></div>
  <div style={{fontSize:14,color:"#64748b"}}>{subtitle}</div>
  {value?.expiresAt&&<div style={{fontSize:13}}>Срок действия: {date(value.expiresAt)}</div>}
+ {value?.lastPingOk===true&&<small>Последняя проверка СУЗ прошла.</small>}
+ {value?.lastPingOk===false&&<small>Последняя проверка СУЗ не подтверждена.</small>}
  <button type="button" style={{...btn,opacity:disabled||live?0.5:1,justifySelf:"start"}} disabled={disabled||live} onClick={onClick}>{live?"Подключение действует":label}</button></div>;
 }
 export default function ChestnyZnakConnectionPanel({onRenewed}:{onRenewed:()=>Promise<void>}){
@@ -66,7 +68,7 @@ export default function ChestnyZnakConnectionPanel({onRenewed}:{onRenewed:()=>Pr
  const total=completeBalance?balances!.reduce((sum,b)=>sum+b.balanceKopecks!,0)/100:null;
  return <section style={{...card,background:"#f8fafc"}}>
   <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:10}}>
-   <div><div style={{fontSize:20,fontWeight:900}}>Подключение к Честному знаку</div><div style={{fontSize:14,color:"#64748b"}}>Вход и обновление существующего устройства через УКЭП.</div></div>
+   <div><div style={{fontSize:20,fontWeight:900}}>Подключение к Честному знаку</div><div style={{fontSize:14,color:"#64748b"}}>Статус показывает срок сохранённой сессии. Вход и обновление выполняются через УКЭП.</div></div>
    <button type="button" disabled={busy} style={{...btn,background:"#475569"}} onClick={()=>void reload()}>Обновить статус</button>
   </div>
   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(215px,1fr))",gap:12}}>

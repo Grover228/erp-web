@@ -3,7 +3,7 @@ import EdoOperatorAuthorityReview from './EdoOperatorAuthorityReview';
 import {supabase} from '../supabase';
 import {decodeBytes,hashBytes} from '../integrations/edoRepresentativeCryptoReview.mjs';
 import {edoInvokeErrorMessage} from './edoInvokeError.mjs';
-import {verifyNightSource,sourceRoutes} from './edoNightReview.mjs';
+import {verifyNightSource,sourceRoutes,actManualReview,ACT_CABINET_URL} from './edoNightReview.mjs';
 export default function EdoNightSourceReview({row,documentKey,disabled}:{row:any;documentKey:string;disabled:boolean}){
  const [busy,setBusy]=useState(false),[err,setErr]=useState(''),[download,setDownload]=useState<{url:string;name:string;sig:string}|null>(null);
  const live=useRef(true),lock=useRef(false),urls=useRef<string[]>([]);
@@ -23,6 +23,7 @@ export default function EdoNightSourceReview({row,documentKey,disabled}:{row:any
    setDownload({url:urls.current[0],name:data.sellerFilename,sig:urls.current[1]});
   }catch(e){if(live.current)setErr(e instanceof Error?e.message:'Оригинал недоступен')}finally{lock.current=false;if(live.current)setBusy(false)}
  }
+ const manualAct=actManualReview(row);
  return <div className="edo-archive__detail">
   <b>{row.label}</b><p>{row.sourceKind==='act'?'Сальдо на дату акта':row.sourceKind==='return'?'Оценка возвращаемого товара':'Стоимость услуги'}: {(row.totalMinor/100).toLocaleString('ru-RU',{minimumFractionDigits:2})} ₽</p>
   <p>{row.evidence}</p><p><b>Сверка:</b> {row.difference}</p><small>Снимок аудита: {row.asOf}. Не юридическая готовность.</small>
@@ -30,6 +31,12 @@ export default function EdoNightSourceReview({row,documentKey,disabled}:{row:any
   {err&&<p role="alert" className="edo-archive__warn">{err}</p>}
   {download&&<><p role="status">Оригинал и ЭП получены; контроль хэшей совпал. Подпись продавца и полномочия ещё проверяются.</p><div className="edo-archive__review-actions"><a href={download.url} download={download.name}>Скачать оригинал</a><a href={download.sig} download={download.name+'.sig'}>Скачать подпись продавца</a></div></>}
   <EdoOperatorAuthorityReview row={row} documentKey={documentKey} disabled={disabled||busy}/>
-  <small>Нет юридических действий. {row.sourceKind==='act'?'Для акта требуется отдельный маршрут, не титул УПД.':'Подписание здесь отключено.'}</small>
+  {manualAct?<section className="edo-archive__detail"><b>Акт сверки · отдельный маршрут</b>
+   {manualAct.signatureMathVerified&&<p>Математическая подпись исходного PDF проверена. Независимые полномочия подписанта не подтверждены.</p>}
+   {manualAct.ownerBalanceAccepted&&<p>Владелец признал сальдо своим. Это не независимая сверка и не оплата.</p>}
+   <p>Подписание PDF через опубликованный API не поддерживается. В официальном кабинете: {manualAct.cabinet}. Сверьте этот точный акт; подпись только вашим Рутокеном.</p>
+   <a className="edo-archive__primary" href={ACT_CABINET_URL} target="_blank" rel="noopener noreferrer">Открыть официальный кабинет</a>
+   <small>После самостоятельного подписания обновите архив ЭДО. В ERP статус меняется только по подтверждению оператора.</small>
+  </section>:<small>Нет юридических действий. Подписание здесь отключено.</small>}
  </div>
 }

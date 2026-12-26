@@ -1,0 +1,12 @@
+import type {Part,Pattern} from "./constructorData.mjs";
+export const MM_TO_PT:number;
+export const GEOMETRY_SOURCE:string;
+export const PDF_PARTS:ReadonlyArray<readonly [keyof Pick<Pattern,"front"|"back"|"sleeve">|"collar",string,string,string]>;
+type Rect={minX:number;minY:number;maxX:number;maxY:number};
+export type Bounds=Rect&{width:number;height:number;view:Rect};
+export type Tile={row:number;col:number;x:number;y:number};
+export type TilePlan={originX:number;originY:number;width:number;height:number;cols:number;rows:number;tiles:Tile[]};
+export function patternBounds(part:Part):Bounds;
+export function deriveCollar(pattern:Pattern):{neckCm:number;part:Part};
+export function tilePlan(part:Part):TilePlan;
+export function buildPatternPdf(pattern:Pattern,height:string):{bytes:Uint8Array<ArrayBuffer>;pageCount:number;plans:Record<string,TilePlan>};
