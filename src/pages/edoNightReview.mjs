@@ -26,3 +26,7 @@ export function verifyNightSource(s,row,key){
 
 // Protected runtime historical route only; no business facts or private IDs in bundle.
 export function historicalManualProfile(row){const x=row?.historicalManualProfile;if(!x||row.group!=='history'||row.sourceKind!=='service'||!['historical_1','historical_2'].includes(x.route)||x.documentKey!==row.documentKey||x.number!==row.number||x.amountMinor!==row.totalMinor||x.date!==row.date||!short(x.name,180)||typeof x.prepareEnabled!=='boolean'||typeof x.sendEnabled!=='boolean')return null;return x;}
+
+// Read-only handoff of PDF acts to the documented official cabinet; never a legal route.
+export const ACT_CABINET_URL='https://markirovka.crpt.ru/';
+export function actManualReview(row){if(row?.sourceKind!=='act'||!hex(row.documentKey)||!short(row.sourceSelector,120)||row.legalReady!==false||row.sendEnabled!==false)return null;const evidence=row.actOwnerReview;const verified=evidence?.mathematicalSignatureVerified===true&&evidence?.independentAuthorityVerified===false;const owner=evidence?.ownerBalanceAccepted===true&&evidence?.independentBalanceVerified===false;return {cabinet:row.sourceSelector.startsWith('cp_')?'Профиль → Документы от оператора → Закрывающие документы':'ЭДО Лайт → Входящие',signatureMathVerified:verified,ownerBalanceAccepted:owner,legalReady:false,sendEnabled:false,apiSupported:false};}
