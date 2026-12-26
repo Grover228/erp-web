@@ -3,7 +3,7 @@ import "./fboDocuments.css";
 import {FBO_DOCUMENTS_STAGE,getUpdPresentation,countFboDocuments,getOzonObservation,getWizardStep,getFboBoardStage,usesFboWizard} from "./fboDocumentsStage.mjs";
 import OzonFboChzPilot,{invokeChzFbo,printFboLabels,downloadFboLabels,type QrSelection} from "./OzonFboChzPilot";
 import {quantityByArticle,qrAllocations} from "./ozonFboQrBridge.mjs";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "../supabase";
 import OzonFbsOrders from "./OzonFbsOrders";
 import OzonOrderSync from "./OzonOrderSync";
@@ -28,6 +28,8 @@ import OzonBankStatement,{type StatementPreview} from "../components/OzonBankSta
 import OzonLocality from "./OzonLocality";
 import OzonCatalogPilot from "./OzonCatalogPilot";
 import OzonAutoAddOptOut from "./OzonAutoAddOptOut";
+
+const OzonSharedFbsCoverage=lazy(()=>import("./OzonSharedFbsCoverage"));
 
 const ozonSections = [
   {
@@ -2544,7 +2546,7 @@ export default function OzonPage({ openFbsRequest = 0,openReturnsRequest=0,fbsPi
           <SummaryCard title="FBS в резерве" value={String(stockSummary?.fbsReserved || 0)} />
           <SummaryCard title="Позиций с остатком" value={String(stockSummary?.products || 0)} />
         </div>
-
+        <Suspense fallback={<div style={{...panelStyle,padding:12}}>Загрузка проверки FBS…</div>}><OzonSharedFbsCoverage /></Suspense>
 
         <section style={{ ...panelStyle, padding: 18 }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
