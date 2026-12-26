@@ -1,3 +1,4 @@
+import {loadChzPlanQuote} from "../../integrations/chzWalletPricing";
 import { supabase } from "../../supabase";
 import type {
   ConsumablePrice,
@@ -74,6 +75,7 @@ export async function createProductionOrder({
   if (techConsumablesResult.error) throw techConsumablesResult.error;
   if (techOperationsResult.error) throw techOperationsResult.error;
 
+  const markingQuote = await loadChzPlanQuote(product.id, techCard.id, orderQuantity);
   const techMaterials = (techMaterialsResult.data as TechCardMaterial[]) || [];
 
   // The tech card remains unchanged. Material selection affects only this
@@ -269,7 +271,21 @@ export async function createProductionOrder({
     return sum + totalPurchaseQuantity * price;
   }, 0);
 
-  const plannedConsumablesCost = techConsumables.reduce((sum, item) => {
+  // For new cutover PR only, replace the already included nominal line; no duplicate cost.
+  // A verified policy with no reusable line adds virtual marking cost without stock reservation.
+  let markingExtra = 0;
+  if (markingQuote?.kind === "marked") {
+    if (markingQuote.consumableId) {
+      const rows = techConsumables.filter(x => x.consumable_id === markingQuote.consumableId);
+      if (rows.length !== 1 || Number(rows[0].quantity) * orderQuantity !== markingQuote.qty) {
+        throw new Error("Строка КМ не соответствует подтверждённому числу кодов.");
+      }
+      consumablePriceMap.set(markingQuote.consumableId, markingQuote.unitKopecks / 100);
+    } else {
+      markingExtra = markingQuote.plannedKopecks / 100;
+    }
+  }
+  const plannedConsumablesCost = markingExtra + techConsumables.reduce((sum, item) => {
     const price = consumablePriceMap.get(item.consumable_id) || 0;
     return sum + Number(item.quantity || 0) * orderQuantity * price;
   }, 0);
@@ -285,9 +301,7 @@ export async function createProductionOrder({
   const plannedTotalCost =
     plannedMaterialsCost + plannedConsumablesCost + plannedOperationsCost;
 
-  const { data: createdOrder, error: createOrderError } = await supabase
-    .from("production_orders")
-    .insert({
+  const orderInsert = {
       product_id: product.id,
       tech_card_id: techCard.id,
       production_plan_item_id: productionPlanItemId,
@@ -302,9 +316,12 @@ export async function createProductionOrder({
       planned_operations_cost: plannedOperationsCost,
       planned_total_cost: plannedTotalCost,
       planned_time_min: plannedTimeMin,
-    })
-    .select()
-    .single();
+    };
+  // Server recomputes the quote and writes order+marking snapshot together.
+  // Existing disabled path retains the original insert and all stock operations.
+  const { data: createdOrder, error: createOrderError } = markingQuote?.kind === "marked"
+    ? await supabase.rpc("chz_wallet_create_order_v1", {p_order:orderInsert,p_quote:markingQuote})
+    : await supabase.from("production_orders").insert(orderInsert).select().single();
 
   if (createOrderError) throw createOrderError;
 

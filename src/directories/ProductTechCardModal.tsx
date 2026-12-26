@@ -1,3 +1,4 @@
+import {loadChzPlanQuote,CHZ_DYNAMIC_PR_ENABLED,type ChzPlanQuote} from "../integrations/chzWalletPricing";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import OperationsCatalogModal from "./OperationsCatalogModal";
@@ -154,14 +155,23 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
     loadOperationCatalog();
   }, [product.id]);
 
+  const [markingQuote,setMarkingQuote]=useState<ChzPlanQuote|null>(null);
+  const [markingQuoteError,setMarkingQuoteError]=useState("");
+  useEffect(()=>{
+    let active=true;setMarkingQuote(null);setMarkingQuoteError("");
+    if(CHZ_DYNAMIC_PR_ENABLED&&techCard?.id)void loadChzPlanQuote(product.id,techCard.id,1).then(x=>{if(active)setMarkingQuote(x)}).catch(()=>{if(active)setMarkingQuoteError("Тариф маркировки не подтверждён")});
+    return ()=>{active=false};
+  },[product.id,techCard?.id]);
   const totals = useMemo(() => {
     const materialsTotal = materials.reduce((sum, row) => {
       return sum + row.quantity * getMaterialPrice(row.material_id);
     }, 0);
 
-    const consumablesTotal = consumables.reduce((sum, row) => {
+    const virtualMarking = markingQuote?.kind==="marked"&&!markingQuote.consumableId ? markingQuote.plannedKopecks/100 : 0;
+    const consumablesTotal = virtualMarking + consumables.reduce((sum, row) => {
       const consumable = consumableCatalog.find((item) => item.id === row.consumable_id);
-      return sum + row.quantity * (consumable?.default_price || 0);
+      const price = markingQuote?.kind==="marked"&&markingQuote.consumableId===row.consumable_id ? markingQuote.unitKopecks/100 : consumable?.default_price || 0;
+      return sum + row.quantity * price;
     }, 0);
 
     const operationsTotal = operations.reduce((sum, row) => {
@@ -179,7 +189,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
       totalCost: materialsTotal + consumablesTotal + operationsTotal,
       totalTimeSec,
     };
-  }, [materials, consumables, operations, materialCatalog, consumableCatalog]);
+  }, [materials, consumables, operations, materialCatalog, consumableCatalog,markingQuote]);
 
   async function loadTechCard() {
     try {
@@ -802,6 +812,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
   }
 
   function getConsumablePrice(consumableId: string) {
+    if(markingQuote?.kind==="marked"&&markingQuote.consumableId===consumableId)return markingQuote.unitKopecks/100;
     const consumable = consumableCatalog.find((item) => item.id === consumableId);
     return consumable?.default_price || 0;
   }
@@ -867,6 +878,8 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <div style={sectionStyle}>
               <div style={sectionTitleStyle}>{techCard.name}</div>
+              {markingQuote?.kind==="marked"&&<div style={{fontSize:13,marginTop:6}}>Коды маркировки: {markingQuote.qty} × {formatMoney(markingQuote.unitKopecks/100)} = {formatMoney(markingQuote.plannedKopecks/100)} · {markingQuote.status==="confirmed"?"Подтверждённый тариф":"Плановая оценка — тариф не подтверждён"}</div>}
+              {markingQuoteError&&<div role="status" style={{fontSize:13,color:"#9a3412"}}>{markingQuoteError}</div>}
 
               <div style={summaryGridStyle}>
                 <Info label="Версия" value={String(techCard.version)} />
