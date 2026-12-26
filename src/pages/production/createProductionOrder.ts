@@ -1,3 +1,4 @@
+import {loadChzPlanQuote,CHZ_DYNAMIC_PR_ENABLED,type ChzPlanQuote} from "../../integrations/chzWalletPricing";
 import { supabase } from "../../supabase";
 import type {
   ConsumablePrice,
@@ -32,7 +33,35 @@ export type CreateProductionOrderResult = {
   orderNumber: string;
 };
 
-export async function createProductionOrder({
+type AtomicPrRequest={key:string;requestId:string;order:Record<string,unknown>;quote:ChzPlanQuote;fabricSource:FabricSource};
+// Only active during a future explicit pilot. Never store private form data in localStorage.
+// If transport outcome is unclear, same form retries the same UUID and unchanged payload.
+let pendingAtomicPr:AtomicPrRequest|null=null;
+let atomicCreateInFlight=false;
+async function createAtomicPilot(request:AtomicPrRequest):Promise<CreateProductionOrderResult>{
+  pendingAtomicPr=request;
+  const uncertain=()=>new Error(`Результат создания ${request.order.order_number} не подтверждён. Повторите ту же форму для проверки; перед перезагрузкой проверьте список нарядов.`);
+  let reply;
+  try{reply=await supabase.rpc("chz_wallet_create_order_atomic_v2",{
+    p_order:request.order,p_quote:request.quote,p_request_id:request.requestId,p_fabric_source:request.fabricSource,
+  });}catch{throw uncertain()}
+  const {data,error}=reply;
+  if(error){
+    const definite=/^(P0001|22[0-9A-Z]{3}|23[0-9A-Z]{3}|42501|40[0-9A-Z]{3})$/.test(String(error.code||""));
+    if(definite)pendingAtomicPr=null;
+    throw definite?new Error(String(error.message)):uncertain();
+  }
+  if(!data?.id||data.order_number!==request.order.order_number)throw new Error(`Не получено подтверждение наряда ${request.order.order_number}. Повторите ту же форму.`);
+  pendingAtomicPr=null;
+  return {orderId:String(data.id),orderNumber:String(data.order_number)};
+}
+export async function createProductionOrder(input:CreateProductionOrderInput):Promise<CreateProductionOrderResult>{
+  if(!CHZ_DYNAMIC_PR_ENABLED)return createProductionOrderInternal(input);
+  if(atomicCreateInFlight)throw new Error("Предыдущий запрос создания наряда ещё выполняется.");
+  atomicCreateInFlight=true;
+  try{return await createProductionOrderInternal(input)}finally{atomicCreateInFlight=false}
+}
+async function createProductionOrderInternal({
   product,
   techCard,
   quantity,
@@ -41,6 +70,11 @@ export async function createProductionOrder({
   fabricSource = "sleeve",
 }: CreateProductionOrderInput): Promise<CreateProductionOrderResult> {
   const orderQuantity = Number(quantity);
+  const atomicKey=JSON.stringify([product.id,techCard.id,orderQuantity,comment?.trim()||"",productionPlanItemId,fabricSource]);
+  if(CHZ_DYNAMIC_PR_ENABLED&&pendingAtomicPr){
+    if(pendingAtomicPr.key!==atomicKey)throw new Error(`Сначала проверьте результат предыдущего наряда ${pendingAtomicPr.order.order_number}; не создавайте новый до сверки.`);
+    return createAtomicPilot(pendingAtomicPr);
+  }
 
   if (!Number.isFinite(orderQuantity) || orderQuantity <= 0) {
     throw new Error("Укажи количество больше 0");
@@ -74,6 +108,7 @@ export async function createProductionOrder({
   if (techConsumablesResult.error) throw techConsumablesResult.error;
   if (techOperationsResult.error) throw techOperationsResult.error;
 
+  const markingQuote = await loadChzPlanQuote(product.id, techCard.id, orderQuantity);
   const techMaterials = (techMaterialsResult.data as TechCardMaterial[]) || [];
 
   // The tech card remains unchanged. Material selection affects only this
@@ -269,7 +304,21 @@ export async function createProductionOrder({
     return sum + totalPurchaseQuantity * price;
   }, 0);
 
-  const plannedConsumablesCost = techConsumables.reduce((sum, item) => {
+  // For new cutover PR only, replace the already included nominal line; no duplicate cost.
+  // A verified policy with no reusable line adds virtual marking cost without stock reservation.
+  let markingExtra = 0;
+  if (markingQuote?.kind === "marked") {
+    if (markingQuote.consumableId) {
+      const rows = techConsumables.filter(x => x.consumable_id === markingQuote.consumableId);
+      if (rows.length !== 1 || Number(rows[0].quantity) * orderQuantity !== markingQuote.qty) {
+        throw new Error("Строка КМ не соответствует подтверждённому числу кодов.");
+      }
+      consumablePriceMap.set(markingQuote.consumableId, markingQuote.unitKopecks / 100);
+    } else {
+      markingExtra = markingQuote.plannedKopecks / 100;
+    }
+  }
+  const plannedConsumablesCost = markingExtra + techConsumables.reduce((sum, item) => {
     const price = consumablePriceMap.get(item.consumable_id) || 0;
     return sum + Number(item.quantity || 0) * orderQuantity * price;
   }, 0);
@@ -285,9 +334,7 @@ export async function createProductionOrder({
   const plannedTotalCost =
     plannedMaterialsCost + plannedConsumablesCost + plannedOperationsCost;
 
-  const { data: createdOrder, error: createOrderError } = await supabase
-    .from("production_orders")
-    .insert({
+  const orderInsert = {
       product_id: product.id,
       tech_card_id: techCard.id,
       production_plan_item_id: productionPlanItemId,
@@ -302,9 +349,16 @@ export async function createProductionOrder({
       planned_operations_cost: plannedOperationsCost,
       planned_total_cost: plannedTotalCost,
       planned_time_min: plannedTimeMin,
-    })
-    .select()
-    .single();
+    };
+  // Pilot-only: the atomic server command writes PR, snapshot, children and reservations;
+  // never follow it with legacy child inserts. Virtual cost routing is not admitted in the pilot.
+  if(markingQuote?.kind==="marked"){
+    if(!markingQuote.consumableId)throw new Error("Виртуальная строка маркировки ещё не подключена к пилоту сохранения себестоимости.");
+    return createAtomicPilot({key:atomicKey,requestId:crypto.randomUUID(),order:orderInsert,quote:markingQuote,fabricSource});
+  }
+  // Disabled/outside-pilot: keep original create sequence unchanged.
+  const { data: createdOrder, error: createOrderError } =
+    await supabase.from("production_orders").insert(orderInsert).select().single();
 
   if (createOrderError) throw createOrderError;
 

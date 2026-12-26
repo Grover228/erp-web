@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase } from "../supabase";
 import FinanceTransactionDetailsModal from "../components/FinanceTransactionDetailsModal";
 import SupplierPaymentModal from "./purchases/SupplierPaymentModal";
+import ChzWalletPanel from "./ChzWalletPanel";
 import FinanceTaxesPage from "./FinanceTaxesPage";
 
 type FinanceAccount = {
@@ -82,7 +83,7 @@ type TransactionUpdatePayload = {
 };
 
 type ModalType = "account" | "income" | "expense" | "category" | null;
-type FinanceTab = "overview" | "operations" | "payroll" | "categories" | "taxes";
+type FinanceTab = "overview" | "operations" | "payroll" | "categories" | "taxes" | "chz";
 type FinancePeriod = "month" | "quarter" | "year";
 
 const accountTypes = [
@@ -777,6 +778,7 @@ export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
           ...(payroll ? [["payroll", "Выплаты сотрудникам"]] : []),
           ["categories", "Статьи"],
           ["taxes", "Налоги"],
+          ["chz", "Честный знак"],
         ] as [FinanceTab, string][]).map(([tab, title]) => (
           <button key={tab} type="button" aria-pressed={activeTab === tab}
             onClick={() => {
@@ -922,6 +924,7 @@ export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
 
       {activeTab === "payroll" && payroll}
       {activeTab === "taxes" && <FinanceTaxesPage />}
+      {activeTab === "chz" && <ChzWalletPanel />}
 
       {activeTab === "operations" && (
         <nav aria-label="Журнал операций" style={{...cardStyle, ...tabsStyle}}>
