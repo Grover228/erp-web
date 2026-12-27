@@ -10,6 +10,11 @@ export const moscowDay=now=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Mo
 export function hasWorkflowCapability(s,key){return hex(key)&&s?.titleWorkflowVersion===TITLE_WORKFLOW_VERSION&&s.workflowDocumentKey===key&&s.readinessReadOnly===true;}
 // Current release permits preparation ONLY for the exact protected historical_1 pilot.
 export function hasPreparationOnlyProfile(s,key){return hasWorkflowCapability(s,key)&&s.route==='historical_1'&&s.documentKey===key&&s.prepareEnabled===true&&s.sendEnabled===false;}
+// Exact protected signature-only route after owner approval of the immutable title.
+export function signatureScope(s,key){return hex(key)&&s?.signatureScope==='individual'&&s.signatureDocumentKey===key&&hex(s.authorizedBuyerHash);}
+export function hasSignatureOnlyProfile(s,key){return hasWorkflowCapability(s,key)&&signatureScope(s,key)&&s.route==='historical_1'&&s.documentKey===key&&s.prepareEnabled===false&&s.sendEnabled===true;}
+export function hasSignatureOnlyStatus(s,key){return hasCurrentTitleWorkflow(s,key)&&s.prepareEnabled===false&&s.sendEnabled===true&&s.status==='pinned_for_manual_review'&&s.localReviewAttested===true&&hex(s.sourceHash)&&hex(s.buyerHash)&&signatureScope(s,key)&&s.buyerHash===s.authorizedBuyerHash&&s.eventKnown===false&&s.providerStatus===null;}
+export function proofFresh(p,now=Date.now()){return !!p&&instant(now)&&instant(p.checkedAt)&&p.checkedAt<=now+5000&&now-p.checkedAt<=TITLE_PROOF_MAX_AGE_MS&&instant(p.buyerExpiresAt)&&p.buyerExpiresAt>now&&p.buyerIssueDate===moscowDay(now);}
 export function hasPreparationOnlyStatus(s,key){return hasCurrentTitleWorkflow(s,key)&&s.prepareEnabled===true&&s.sendEnabled===false;}
 export function hasCurrentTitleWorkflow(s,key){
  return hasWorkflowCapability(s,key)&&typeof s.prepareEnabled==='boolean'&&typeof s.sendEnabled==='boolean';

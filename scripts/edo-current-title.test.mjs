@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {TITLE_WORKFLOW_VERSION,hasPreparationOnlyProfile,hasPreparationOnlyStatus,hasWorkflowCapability,hasCurrentTitleWorkflow,expiredPinnedStatus,canRenewIndividual,canPrepareIndividual,validateTitleProof,verifiedReadinessReply,sameTitleIdentity,verifiedReadyTitleCandidates,sharedTitleReplies,moscowDay} from '../src/pages/edoCurrentTitle.mjs';
-import {preparationOnlyKeys,CURRENT_HISTORICAL_1_PREPARATION_AVAILABLE,readyTitleCandidates,CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE,CURRENT_INCOMING_TITLE_RENEWAL_AVAILABLE,CURRENT_INCOMING_TITLE_SIGNATURE_AVAILABLE} from '../src/pages/edoSigningProfiles.mjs';
+import {TITLE_WORKFLOW_VERSION,signatureScope,hasSignatureOnlyProfile,hasSignatureOnlyStatus,proofFresh,hasPreparationOnlyProfile,hasPreparationOnlyStatus,hasWorkflowCapability,hasCurrentTitleWorkflow,expiredPinnedStatus,canRenewIndividual,canPrepareIndividual,validateTitleProof,verifiedReadinessReply,sameTitleIdentity,verifiedReadyTitleCandidates,sharedTitleReplies,moscowDay} from '../src/pages/edoCurrentTitle.mjs';
+import {signatureOnlyKeys,CURRENT_HISTORICAL_1_SIGNATURE_AVAILABLE,preparationOnlyKeys,CURRENT_HISTORICAL_1_PREPARATION_AVAILABLE,readyTitleCandidates,CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE,CURRENT_INCOMING_TITLE_RENEWAL_AVAILABLE,CURRENT_INCOMING_TITLE_SIGNATURE_AVAILABLE} from '../src/pages/edoSigningProfiles.mjs';
 const now=Date.parse('2026-12-27T08:00:00Z'),hex=x=>String(x).repeat(64),key=hex('a'),sourceHash=hex('b'),sellerSignatureHash=hex('c'),buyerHash=hex('d'),expectedBuyerInnHash=hex('e');
 const proof=(k=key)=>({version:TITLE_WORKFLOW_VERSION,documentKey:k,sourceHash,sellerSignatureHash,buyerHash,buyerIssueDate:'2026-12-27',buyerExpiresAt:now+60000,checkedAt:now-1000,structuredOwnerFioVerified:true,xsdVerified:true,sourceBuyerNameMismatchRequired:false,sourceBuyerNameMismatchAcknowledged:false,sourceReferencePinned:true,eventAbsent:true,remoteStatus:3,remoteTitleUnsigned:true,unsignedBuyerTitleCount:0,eventsStable:true,readyForOwnerSignature:true,sendEnabled:true,expectedBuyerInnHash});
 const reply=(k=key,p=proof(k))=>({titleWorkflowVersion:TITLE_WORKFLOW_VERSION,workflowDocumentKey:k,readinessReadOnly:true,status:'pinned_for_manual_review',prepareEnabled:true,sendEnabled:true,buyerHash:p.buyerHash,sourceHash:p.sourceHash,expectedBuyerInnHash:p.expectedBuyerInnHash,buyerIssueDate:p.buyerIssueDate,buyerExpiresAt:p.buyerExpiresAt,eventKnown:false,providerStatus:null,localReviewAttested:true,titleProof:p});
@@ -53,10 +53,19 @@ test('one individual workflow: explicit renewal re-reads status+source, prepare 
 
 test('preparation-only pilot requires exact historical_1 profile and server send OFF, batch/sign remain OFF',()=>{
  const p={route:'historical_1',documentKey:key,titleWorkflowVersion:TITLE_WORKFLOW_VERSION,workflowDocumentKey:key,readinessReadOnly:true,prepareEnabled:true,sendEnabled:false};
- assert.equal(CURRENT_HISTORICAL_1_PREPARATION_AVAILABLE,true);assert.equal(hasPreparationOnlyProfile(p,key),true);
+ assert.equal(CURRENT_HISTORICAL_1_PREPARATION_AVAILABLE,false);assert.equal(hasPreparationOnlyProfile(p,key),true);
  for(const patch of [{route:'historical_2'},{documentKey:hex('f')},{workflowDocumentKey:hex('f')},{prepareEnabled:false},{sendEnabled:true},{sendEnabled:undefined},{readinessReadOnly:false},{titleWorkflowVersion:'old'}])assert.equal(hasPreparationOnlyProfile({...p,...patch},key),false);
  assert.equal(hasPreparationOnlyStatus({...reply(),sendEnabled:false},key),true);assert.equal(hasPreparationOnlyStatus(reply(),key),false);
  assert.deepEqual(preparationOnlyKeys([],{rows:[]}),[]);
  assert.equal(CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE,false);assert.equal(CURRENT_INCOMING_TITLE_RENEWAL_AVAILABLE,false);assert.equal(CURRENT_INCOMING_TITLE_SIGNATURE_AVAILABLE,false);
  const ui=readFileSync('src/pages/EdoExactSourceReview.tsx','utf8');assert.match(ui,/preparationScopeAllowed&&hasPreparationOnlyProfile/);assert.match(ui,/preparationOnly&&!hasPreparationOnlyStatus\(workflow.current,documentKey\)/);
+});
+
+test('manual signature-only scope must bind exact protected authorized hash and preparation OFF',()=>{
+ const cap={route:'historical_1',documentKey:key,titleWorkflowVersion:TITLE_WORKFLOW_VERSION,workflowDocumentKey:key,readinessReadOnly:true,prepareEnabled:false,sendEnabled:true,signatureScope:'individual',signatureDocumentKey:key,authorizedBuyerHash:buyerHash};
+ assert.equal(CURRENT_HISTORICAL_1_SIGNATURE_AVAILABLE,true);assert.equal(hasSignatureOnlyProfile(cap,key),true);
+ for(const patch of [{route:'historical_2'},{prepareEnabled:true},{sendEnabled:false},{signatureScope:'group'},{signatureDocumentKey:hex('f')},{authorizedBuyerHash:null},{workflowDocumentKey:hex('f')}])assert.equal(hasSignatureOnlyProfile({...cap,...patch},key),false);
+ const status={...reply(),...cap};assert.equal(hasSignatureOnlyStatus(status,key),true);assert.equal(hasSignatureOnlyStatus({...status,buyerHash:hex('f')},key),false);assert.equal(hasSignatureOnlyStatus({...status,eventKnown:true},key),false);
+ assert.equal(signatureOnlyKeys([],{}).length,0);assert.equal(proofFresh(validateTitleProof(proof(),key,{},now),now),true);assert.equal(proofFresh(validateTitleProof(proof(),key,{},now),now+120001),false);
+ const ui=readFileSync('src/pages/EdoExactSourceReview.tsx','utf8');assert.match(ui,/signatureScopeAllowed&&hasSignatureOnlyProfile/);assert.match(ui,/signatureStateMatches\(r\)/);assert.match(ui,/signatureScope\(b,documentKey\)/);assert.equal(CURRENT_INCOMING_TITLE_SIGNATURE_AVAILABLE,false);
 });

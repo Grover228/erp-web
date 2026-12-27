@@ -16,3 +16,9 @@ export function verifiedReadyTitleCandidates<T extends {documentKey:string;profi
 
 export function hasPreparationOnlyProfile(s:unknown,key:unknown):boolean;
 export function hasPreparationOnlyStatus(s:unknown,key:unknown):boolean;
+
+export function hasSignatureOnlyProfile(s:unknown,key:unknown):boolean;
+export function hasSignatureOnlyStatus(s:unknown,key:unknown):boolean;
+export function proofFresh(p:TitleProof|null,now?:number):boolean;
+
+export function signatureScope(s:unknown,key:unknown):boolean;

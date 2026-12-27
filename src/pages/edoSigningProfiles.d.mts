@@ -14,5 +14,8 @@ export const CURRENT_INCOMING_TITLE_RENEWAL_AVAILABLE:false;
 export const CURRENT_INCOMING_TITLE_SIGNATURE_AVAILABLE:false;
 export function readyTitleCandidates(routeCandidates:SigningCandidate[],authoritativeReplies?:unknown[],now?:number):SigningCandidate[];
 
-export const CURRENT_HISTORICAL_1_PREPARATION_AVAILABLE:true;
+export const CURRENT_HISTORICAL_1_PREPARATION_AVAILABLE:false;
 export function preparationOnlyKeys(docs:unknown[],feed:unknown):string[];
+
+export const CURRENT_HISTORICAL_1_SIGNATURE_AVAILABLE:true;
+export function signatureOnlyKeys(docs:unknown[],feed:unknown):string[];

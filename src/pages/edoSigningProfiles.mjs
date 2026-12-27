@@ -1,4 +1,4 @@
-import {verifiedReadyTitleCandidates,hasPreparationOnlyProfile} from './edoCurrentTitle.mjs';
+import {verifiedReadyTitleCandidates,hasPreparationOnlyProfile,hasSignatureOnlyProfile} from './edoCurrentTitle.mjs';
 import {nightMatch,validNightFeed,historicalManualProfile,unmarkedReturnManualProfile,garmentReturnManualProfile} from './edoNightReview.mjs';
 // Only explicitly enabled, transaction-specific document profiles.
 // Backend still checks exact opaque key and frozen original hash before preparation.
@@ -76,11 +76,18 @@ export function batchConsent(candidates,date){
 export const CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE=false;
 // Individual renewal has a separate release approval; no candidate route may self-enable it.
 export const CURRENT_INCOMING_TITLE_RENEWAL_AVAILABLE=false;
-export const CURRENT_HISTORICAL_1_PREPARATION_AVAILABLE=true;
+export const CURRENT_HISTORICAL_1_PREPARATION_AVAILABLE=false;
 // Separate exact read-only feed route, never added to signableCandidates.
 export function preparationOnlyKeys(docs,feed){
  if(!CURRENT_HISTORICAL_1_PREPARATION_AVAILABLE||!Array.isArray(docs)||!validNightFeed(feed))return [];
  const rows=docs.filter(doc=>[3,13].includes(doc.status)&&doc.closedPackage!==true&&doc.titleSigned!==true&&doc.direction==='incoming'&&doc.type===524&&doc.needsOurSignature===true).filter(doc=>{const x=historicalManualProfile(nightMatch(doc,docs,feed));return hasPreparationOnlyProfile(x,doc.documentKey);});
+ return rows.length===1?[rows[0].documentKey]:[];
+}
+// The individual service pilot is mutually exclusive with preparation and not part of any batch.
+export const CURRENT_HISTORICAL_1_SIGNATURE_AVAILABLE=true;
+export function signatureOnlyKeys(docs,feed){
+ if(!CURRENT_HISTORICAL_1_SIGNATURE_AVAILABLE||!Array.isArray(docs)||!validNightFeed(feed))return [];
+ const rows=docs.filter(doc=>[3,13].includes(doc.status)&&doc.closedPackage!==true&&doc.titleSigned!==true&&doc.direction==='incoming'&&doc.type===524&&doc.needsOurSignature===true).filter(doc=>{const x=historicalManualProfile(nightMatch(doc,docs,feed));return hasSignatureOnlyProfile(x,doc.documentKey);});
  return rows.length===1?[rows[0].documentKey]:[];
 }
 export const CURRENT_INCOMING_TITLE_SIGNATURE_AVAILABLE=false;
