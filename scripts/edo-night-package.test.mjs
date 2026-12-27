@@ -112,3 +112,45 @@ test('exact 11 return preparation verifies all seller sources before any technic
  await assert.rejects(()=>prepareAllGroups(packet,rechecked,consent,invoke,()=>{},()=>now),/Обновление группы не подтверждено/);assert.deepEqual(events.slice(offset).filter(x=>x[1]==='prepare_group'),[[3,'prepare_group']]);
  assert.equal(states.get('return_unmarked').prepared,true);assert.equal(states.get('return_documentary').prepared,false);
 });
+
+test('exact pinned return signature packet requires both groups, one user consent, ordered confirmed dispatch and stops on uncertain',async()=>{
+ const {exactSignaturePacket,verifyGroupReadiness,verifyPacketStatus,verifyPacketOpened,checkSignaturePacket,sendExactSignaturePacket}=await import('../src/pages/edoReturnGroupSign.mjs');
+ const now=Date.parse('2026-07-02T09:00:00Z'),expiry=Date.parse('2026-07-02T20:59:59Z'),day='2026-07-02';
+ const ownerHash='f'.repeat(64),xmlByKey=new Map();
+ const packet=[];
+ for(const [i,count] of [3,8].entries()){
+  const members=Array.from({length:count},(_,j)=>({documentKey:key(200+i*10+j),number:'fake-'+j,receiptDate:'2026-01-01',name:'Fixture',amountMinor:100}));
+  const authorizedTitles=[];for(const m of members){const bytes=new TextEncoder().encode('<fixture>'+m.documentKey+'</fixture>');xmlByKey.set(m.documentKey,Buffer.from(bytes).toString('base64'));authorizedTitles.push({documentKey:m.documentKey,buyerHash:await hashBytes(bytes)});}
+  packet.push({kind:i?'return_documentary':'return_unmarked',count,keys:members.map(x=>x.documentKey),members,authorizedTitles,batchId:i?'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa':'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',projectionKnown:true,preparationAvailable:false,signatureAvailable:true});
+ }
+ assert.ok(exactSignaturePacket(packet));assert.equal(exactSignaturePacket([{...packet[0],signatureAvailable:false},packet[1]]),null);
+ const scope=g=>({version:'current-return-group-v1',readOnly:true,kind:g.kind,batchId:g.batchId,size:g.count,prepareEnabled:false,sendEnabled:true,profileProvisionEnabled:false,profileEnableEnabled:false});
+ const proof=(g,k,at=now)=>({version:'current-title-v1',documentKey:k,sourceHash:key(1000+packet.indexOf(g)*10+g.keys.indexOf(k)),sellerSignatureHash:'e'.repeat(64),buyerHash:g.authorizedTitles.find(x=>x.documentKey===k).buyerHash,buyerIssueDate:day,buyerExpiresAt:expiry,checkedAt:at,structuredOwnerFioVerified:true,sourceReferencePinned:true,xsdVerified:true,sourceBuyerNameMismatchRequired:false,sourceBuyerNameMismatchAcknowledged:false,documentaryCaveatAcknowledged:g.count===8,noMarkingMovementClaim:true,eventAbsent:true,remoteStatus:3,remoteTitleUnsigned:true,unsignedBuyerTitleCount:0,eventsStable:true,readyForOwnerSignature:true,sendEnabled:true,expectedBuyerInnHash:ownerHash});
+ const readiness=(g)=>({...scope(g),proofs:g.keys.map(k=>proof(g,k)),authorizedTitles:g.authorizedTitles,readyForOwnerSignature:true,expectedBuyerInnHash:ownerHash});
+ assert.ok(verifyGroupReadiness(readiness(packet[0]),packet[0],now));
+ for(const patch of [{sendEnabled:false},{prepareEnabled:true},{authorizedTitles:packet[0].authorizedTitles.slice(1)},{proofs:packet[0].keys.map(k=>proof(packet[0],k,now-120001))}])assert.equal(verifyGroupReadiness({...readiness(packet[0]),...patch},packet[0],now),null);
+ const states=new Map(),events=[];let fail=false,signs=0;
+ async function invoke(endpoint,b){
+  const g=packet.find(g=>endpoint.endsWith(g.count===3?'unmarked-return-batch':'garment-documentary-batch'));assert.ok(g);assert.deepEqual(b.documentKeys,[...g.keys].sort());assert.equal(b.batchId,g.batchId);events.push([g.count,b.action,b.ordinal]);
+  const st=states.get(g.kind);const data=(x)=>({data:x});
+  if(b.action==='readiness_group')return data(readiness(g));
+  if(b.action==='packet_status')return data({...scope(g),packetKnown:!!st,packet:st?{packetId:st.packetId,state:st.nextOrdinal===g.count+1?'completed':'running',count:g.count,nextOrdinal:st.nextOrdinal,expiresAt:expiry,members:st.members.map(m=>({...m,state:m.ordinal<st.nextOrdinal?'confirmed':'pending',eventKnown:m.ordinal<st.nextOrdinal,providerStatus:m.ordinal<st.nextOrdinal?4:null}))}:null,repeatAllowed:false});
+  if(b.action==='open_packet'){assert.equal(b.confirmed,true);assert.deepEqual(b.authorizedTitles,g.authorizedTitles);assert.ok(!st);if(g.count===8)assert.equal(states.get('return_unmarked').nextOrdinal,4);const s={packetId:g.batchId,nextOrdinal:1,members:g.authorizedTitles.map((x,i)=>({...x,ordinal:i+1}))};states.set(g.kind,s);return data({packetId:s.packetId,count:g.count,groupSize:g.count,status:'open',members:s.members});}
+  assert.ok(st);const m=st.members.find(x=>x.ordinal===b.ordinal);assert.equal(b.documentKey,m.documentKey);assert.equal(b.buyerHash,m.buyerHash);assert.equal(b.sellerHash,proof(g,m.documentKey).sourceHash);assert.equal(b.packetId,st.packetId);assert.equal(b.confirmed,true);assert.equal(st.nextOrdinal,b.ordinal);
+  if(b.action==='buyer_payload')return data({status:'pinned_for_manual_review',packetId:st.packetId,ordinal:m.ordinal,documentKey:m.documentKey,xmlBase64:xmlByKey.get(m.documentKey),buyerHash:m.buyerHash,sellerHash:b.sellerHash,confirmMode:'operator_mchd_valid_at_signing',expiresAt:expiry,expectedBuyerInnHash:ownerHash,titleProof:proof(g,m.documentKey),sendEnabled:true,serverSellerSignatureVerified:false});
+  if(b.action==='dispatch'){assert.equal(b.buyerLocalVerificationAttested,true);assert.equal(b.confirmMode,'operator_mchd_valid_at_signing');assert.equal(b.signature,'synthetic');if(fail&&g.count===3&&m.ordinal===2)return data({status:'uncertain',providerConfirmed:false,packetStopped:true,repeatAllowed:false});st.nextOrdinal++;return data({status:'provider_confirmed',providerConfirmed:true,packetStopped:false,repeatAllowed:false});}
+  throw Error('Forbidden action '+b.action);
+ }
+ const cert=async()=>[{thumbprint:'fixture'}],checked=await checkSignaturePacket(packet,invoke,cert,()=>{},()=>now);
+ assert.ok(events.every(e=>['packet_status','readiness_group'].includes(e[1])));
+ const cryptoOps={signBytes:async()=>{signs++;return 'synthetic';},verifyBuyerSignature:async()=>true};
+ await assert.rejects(()=>sendExactSignaturePacket(packet,checked,false,invoke,cryptoOps,()=>{},()=>now));assert.equal(signs,0);
+ const progress=[];assert.deepEqual(await sendExactSignaturePacket(packet,checked,true,invoke,cryptoOps,x=>progress.push(x),()=>now),{completed:true,count:11});assert.equal(signs,11);
+ assert.deepEqual(events.filter(x=>x[1]==='dispatch').map(x=>[x[0],x[2]]),[[3,1],[3,2],[3,3],...Array.from({length:8},(_,i)=>[8,i+1])]);assert.equal(progress.filter(x=>x.phase==='confirmed').length,11);
+ // Existing packet cannot restart after reload or by another click.
+ await assert.rejects(()=>checkSignaturePacket(packet,invoke,cert,()=>{},()=>now),/уже существует/);
+ states.clear();events.length=0;signs=0;fail=true;const again=await checkSignaturePacket(packet,invoke,cert,()=>{},()=>now);
+ await assert.rejects(()=>sendExactSignaturePacket(packet,again,true,invoke,cryptoOps,()=>{},()=>now),/не подтвердил/);
+ assert.equal(signs,2);assert.deepEqual(events.filter(x=>x[1]==='dispatch').map(x=>x[2]),[1,2]);assert.ok(!events.some(x=>x[0]===8&&x[1]==='open_packet'));
+ assert.match(fs.readFileSync('src/pages/EdoReturnGroupSigning.tsx','utf8'),/window.confirm/);
+});

@@ -57,11 +57,12 @@ async function call(group,action,extra,invoke){
 export async function readPrepStatus(group,invoke,now=()=>Date.now()){
  const s=validatePrepStatus(await call(group,'group_status',{},invoke),group,now());must(s,'Статус и технические профили группы не подтверждены.');return s;
 }
-export async function checkAllSellerSources(packet,invoke,verifySeller,verifyOwner,onProgress=()=>{},now=()=>Date.now()){
+export async function checkAllSellerSources(packet,invoke,verifySeller,verifyOwner,onProgress=()=>{},now=()=>Date.now(),onStage=()=>{}){
  const groups=exactPrepPacket(packet);must(groups,'Не подтверждены все 11 возвратов.');
  const statuses=[];for(const g of groups){const s=await readPrepStatus(g,invoke,now);must(s.eligible||s.prepared,'Титулы этой группы требуют отдельной сверки; повторная подготовка заблокирована.');statuses.push({group:g,status:s});}
  const reviews=[];let ownerHash=null;let verified=0;
  for(const {group:g,status} of statuses)if(!status.prepared)for(const member of g.members){
+  onStage(verified+1,member);
   const source=await call(g,'source',{documentKey:member.documentKey},invoke);must(validatePrepSource(source,member,g),'Оригинал № '+member.number+' не подтверждён.');
   if(ownerHash===null){ownerHash=source.expectedBuyerInnHash;await verifyOwner(ownerHash);}must(ownerHash===source.expectedBuyerInnHash,'Сертификат владельца не совпадает.');
   const proof=await verifySeller(source,member),review=validatedSellerReview(source,proof,member,g);must(review,'ЭП продавца № '+member.number+' не подтверждена.');

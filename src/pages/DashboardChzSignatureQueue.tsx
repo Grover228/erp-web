@@ -112,12 +112,13 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
    </>:incomingCount===0?<small>Входящие ЭДО: нет задач.</small>:<b>Входящие ЭДО: {incomingCount??"—"}</b>}
    {matrix&&<div style={{display:"grid",gap:5}}>
     {matrix.returns>0&&<b>Возвраты Ozon: {matrix.returns}</b>}
-    <EdoReturnGroupInspection groups={matrix.groups} disabled={busy}/>
+
     {matrix.ungroupedReturns>0&&<small>Возвраты без подтверждённой группы: {matrix.ungroupedReturns}</small>}
     {matrix.acts>0&&<small>Акты PDF: {matrix.acts} · подписание отдельно</small>}
     {matrix.services>0&&<small>УПД услуг: {matrix.services}{matrix.uncertain.length>0?" · неопределённый статус: "+matrix.uncertain.length:" · требуют проверки"}</small>}
     {matrix.unmapped>0&&<small>Вне проверенного пакета: {matrix.unmapped} · нужна сверка источника</small>}
    </div>}
+   <EdoReturnGroupInspection groups={matrix?.groups??[]} disabled={busy} allowSignature/>
    <div className="signature-incoming-card__secondary"><small>{reviewCount===null?"Статус проверки не подтверждён":reviewCount>0?"Требуется проверка: "+reviewCount:"Все доступные документы сверены"}</small><button type="button" className="signature-secondary-action" onClick={onOpenIncomingEdo}>Все документы{incomingCount!=null?" ("+incomingCount+")":""} →</button></div>
    {priority.summary.incomingUnknown&&<small>Часть статусов ещё не подтверждена.</small>}
   </div>}
