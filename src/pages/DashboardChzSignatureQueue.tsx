@@ -1,3 +1,5 @@
+import HistoricalWithdrawalReview from './HistoricalWithdrawalReview';
+import EdoIncomingQueueSummary from './EdoIncomingQueueSummary';
 import EdoReturnGroupInspection from './EdoReturnGroupInspection';
 import EdoBatchSigning from './EdoBatchSigning';
 import DashboardEdoUpdQueue from "./DashboardEdoUpdQueue";
@@ -123,6 +125,8 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
    {priority.summary.incomingUnknown&&<small>Часть статусов ещё не подтверждена.</small>}
   </div>}
   <DashboardEdoUpdQueue feed={priority.edo}/>
+  <HistoricalWithdrawalReview/>
+  <EdoIncomingQueueSummary queue={priority.unified} loading={priority.incoming.loading} preflighting={priority.incoming.preflighting} onOpenIncoming={onOpenIncomingEdo}/>
   {batchEdoOpen&&incomingReady.length>0&&<EdoBatchSigning candidates={incomingReady} initialSelected={incomingReady.map(c=>c.documentKey)} onClose={()=>{setBatchEdoOpen(false);void priority.incoming.reload()}}/>}
   {open&&<div className="signature-marking-card">
    <button className="signature-marking-toggle" aria-expanded={markingOpen} type="button" onClick={()=>{setMarkingOpen(x=>!x);if(!markingOpen&&!lock.current)void work(list)}}>
