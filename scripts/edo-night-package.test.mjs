@@ -204,3 +204,22 @@ test('recovery-child signature exact8, pinned ancestry/current expiry, no open/r
  assert.deepEqual(await sendRecoverySignature(g,checked,true,invoke,cryptoOps,()=>{},()=>now),{completed:true,count:8});assert.equal(signs,8);assert.equal(calls.filter(x=>x==='dispatch').length,8);await assert.rejects(()=>checkRecoverySignature(g,invoke,verify,()=>{},()=>now));
  next=1;signs=0;calls.length=0;fail=true;const again=await checkRecoverySignature(g,invoke,verify,()=>{},()=>now);await assert.rejects(()=>sendRecoverySignature(g,again,true,invoke,cryptoOps,()=>{},()=>now));assert.equal(signs,2);assert.equal(calls.filter(x=>x==='dispatch').length,2);await assert.rejects(()=>checkRecoverySignature(g,invoke,verify,()=>{},()=>now));
 });
+
+test('dashboard PDF handoff uses only exact pending protected acts; separates matched, owner-only and hold; no legal controls',()=>{
+ const r=rows.filter(x=>x.sourceKind==='act').slice(0,5).map((x,i)=>({...x,sourceSelector:i<3?'cp_'+i:'external_'+i,group:i===0?'matched':'hold',actOwnerReview:i===3?{ownerBalanceAccepted:true,independentBalanceVerified:false}:undefined}));
+ const arc=r.map((x,i)=>({...docs.find(d=>d.documentKey===x.documentKey),status:i===4?4:3,needsOurSignature:i!==4}));
+ const f={...feed,rows:r};
+ const m=incomingReviewMatrix(arc,f);
+ assert.equal(m.acts,4);
+ assert.deepEqual(m.actHandoffs.map(x=>x.status),['matched','owner_accepted','hold','hold']);
+ assert.equal(m.actHandoffs[0].cabinet,'Профиль → Документы от оператора → Закрывающие документы');
+ assert.equal(m.actHandoffs[1].cabinet,'ЭДО Лайт → Входящие');
+ assert.equal(m.actHandoffs.some(x=>x.key===r[4].documentKey),false);
+ assert.equal(incomingReviewMatrix(arc.map((x,i)=>i===1?{...x,titleSigned:true}:x),f).actHandoffs.length,3);
+ assert.equal(incomingReviewMatrix(arc.map((x,i)=>i===0?{...x,date:'2026-02-02'}:x),f).actHandoffs.length,3);
+ assert.equal(incomingReviewMatrix(arc,{...f,sendEnabled:true}),null);
+ const ui=fs.readFileSync('src/pages/DashboardChzSignatureQueue.tsx','utf8');
+ const panel=ui.slice(ui.indexOf('{matrix.acts>0'),ui.indexOf('{matrix.services>0'));
+ assert.match(panel,/markirovka\.crpt\.ru\/login-kep/);assert.match(panel,/priority\.incoming\.reload/);
+ assert.doesNotMatch(panel,/signChallenge|submit|dispatch|invoke|Подписать\s*\{/);
+});

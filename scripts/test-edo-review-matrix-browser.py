@@ -231,7 +231,14 @@ def run(browser,width):
  else:dashboard.get_by_text("Проверено 8 из 8",exact=False).wait_for(timeout=20000)
  assert len([a for _,a,_ in calls if a=="inspect_group"])==2
  for n in (3,8):assert dashboard.get_by_role("button",name=f"Подготовить группу ({n}) · пока недоступно").is_disabled()
- assert dashboard.get_by_text("Акты PDF: 7 · подписание отдельно",exact=True).count()==1
+ acts=dashboard.get_by_text("Акты PDF: 7 · сверено 4",exact=True)
+ assert acts.count()==1
+ acts.click()
+ dashboard.get_by_text("Сверено по учёту · 4",exact=True).wait_for()
+ dashboard.get_by_text("Требуется уточнение · 3",exact=True).wait_for()
+ assert dashboard.get_by_role("link",name="Открыть официальный кабинет →").get_attribute("href")=="https://markirovka.crpt.ru/login-kep"
+ assert dashboard.get_by_role("button",name="Обновить статусы после подписи в кабинете").count()==1
+ acts.click()
  assert dashboard.get_by_text("Вне проверенного пакета: 1 · нужна сверка источника",exact=True).count()==1
  assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
  assert not any(a in ("renew_expired","prepare","dispatch","buyer_payload","readiness") for _,a,_ in calls)

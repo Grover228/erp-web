@@ -1,4 +1,4 @@
-import {nightMatch,validNightFeed,verifyNightSource,sourceRoutes,unmarkedReturnManualProfile,garmentReturnManualProfile} from './edoNightReview.mjs';
+import {nightMatch,validNightFeed,verifyNightSource,sourceRoutes,unmarkedReturnManualProfile,garmentReturnManualProfile,actManualReview} from './edoNightReview.mjs';
 import {decodeBytes,hashBytes} from '../integrations/edoRepresentativeCryptoReview.mjs';
 // Count expected for this review request, not a whitelist of private records.
 export const expectedNightPackage=Object.freeze({service:3,act:7,return:11});
@@ -58,9 +58,15 @@ export function incomingReviewMatrix(docs,feed){
  const groups=[group('return_unmarked',3,unmarkedReturnManualProfile),group('return_documentary',8,garmentReturnManualProfile)].filter(Boolean);
  const grouped=new Set(groups.flatMap(x=>x.keys));
  const knownKeys=new Set(exact.map(x=>x.documentKey));
+ const actHandoffs=exact.filter(r=>r.sourceKind==='act').flatMap(r=>{
+  const d=pending.find(x=>x.documentKey===r.documentKey),handoff=actManualReview(r);
+  if(!handoff||!d||d.closedPackage===true||d.titleSigned===true)return [];
+  return [{key:r.documentKey,date:r.date,label:r.label,balanceMinor:r.totalMinor,difference:r.difference,cabinet:handoff.cabinet,status:r.group==='matched'?'matched':handoff.ownerBalanceAccepted?'owner_accepted':'hold'}];
+ }).sort((a,b)=>({matched:0,owner_accepted:1,hold:2}[a.status]-{matched:0,owner_accepted:1,hold:2}[b.status])||a.date.localeCompare(b.date)||a.key.localeCompare(b.key));
+
  return {pending:pending.length,exact:exact.length,uncertain,serviceUncertain:exact.filter(r=>r.sourceKind==='service'&&uncertain.includes(r.documentKey)).length,groups,returns:exact.filter(r=>r.sourceKind==='return').length,
   ungroupedReturns:exact.filter(r=>r.sourceKind==='return'&&!grouped.has(r.documentKey)).length,
-  acts:exact.filter(r=>r.sourceKind==='act').length,services:exact.filter(r=>r.sourceKind==='service').length,unmapped:pending.filter(d=>!knownKeys.has(d.documentKey)).length};
+  acts:exact.filter(r=>r.sourceKind==='act').length,actHandoffs,services:exact.filter(r=>r.sourceKind==='service').length,unmapped:pending.filter(d=>!knownKeys.has(d.documentKey)).length};
 }
 export function economicState(item){
  const r=item.row;
