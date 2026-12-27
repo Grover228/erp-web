@@ -1,0 +1,2 @@
+export type ReviewProjection={version:string;quantity:number;groupCount:number;totalMinor:number;unassignedCount:number;early:number;sameDay:number;pending:number;cancellationUnresolved:true;groups:{date:string;groupRef:string;quantity:number;totalMinor:number}[];individualSaleMapping:false;allocationPerformed:false;documentsCreated:false;shipmentModVerified:false;legalReady:false;sendEnabled:false};
+export function previewReview(input:{economics:unknown;subset:unknown;cohort:unknown;now?:number}):ReviewProjection|null;
