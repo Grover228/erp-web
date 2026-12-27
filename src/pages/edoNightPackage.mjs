@@ -10,7 +10,7 @@ export function buildNightPackage(report,feed){
   const matches=report.documents.filter(d=>d.documentKey===row.documentKey);
   const doc=matches.length===1?matches[0]:null;
   const exact=doc?nightMatch(doc,report.documents,feed):null;
-  return {row,exact:!!exact,selectable:!!exact,match:!doc?'unmatched':!doc.needsOurSignature?'not_pending':!exact?'mismatch':'exact'};
+  return {row,archiveStatus:doc?.status??null,closedTitle:doc?.closedPackage===true||doc?.titleSigned===true,exact:!!exact,selectable:!!exact,match:!doc?'unmatched':!doc.needsOurSignature?'not_pending':!exact?'mismatch':'exact'};
  });
  // The current package is expected to contain 21 pending rows. Add an archive-only
  // fallback ONLY if the entire pending set has the exact expected composition,
@@ -41,6 +41,15 @@ export function economicState(item){
  if(r.group==='receipt')return {tone:'hold',label:'Требуется сверка приёмки'};
  if(r.group==='hold')return {tone:'hold',label:'Требуется уточнение'};
  return {tone:'hold',label:'Отдельная сверка требуется'};
+}
+// Tone represents current ERP legal-action eligibility, never an economic match.
+export function packageActionState(item,signableKeys,current=true){
+ const row=item?.row;
+ if(current&&item?.exact===true&&item.match==='exact'&&item.selectable===true&&row?.sourceKind!=='act'&&[3,13].includes(item.archiveStatus)&&item.closedTitle!==true&&Array.isArray(signableKeys)&&signableKeys.includes(row.documentKey))
+  return {tone:'ok',label:'Готов к подписи'};
+ if(current&&item?.exact===true&&row?.sourceKind==='act')
+  return {tone:'hold',label:'Подписание отдельно'};
+ return {tone:'hold',label:'Требуется проверка'};
 }
 export function remainingReview(item){
  if(item.match==='no_source')return 'Нужна точная сверка источника и экономического основания; проверка ЭП и полномочий — отдельно. Не готово к подписи.';

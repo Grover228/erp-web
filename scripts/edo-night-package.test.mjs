@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
-import {buildNightPackage,economicState,remainingReview,selectReviewKeys,checkNightPackageSource} from '../src/pages/edoNightPackage.mjs';
+import {buildNightPackage,economicState,packageActionState,remainingReview,selectReviewKeys,checkNightPackageSource} from '../src/pages/edoNightPackage.mjs';
 import {hashBytes} from '../src/integrations/edoRepresentativeCryptoReview.mjs';
 const key=n=>n.toString(16).padStart(64,'0');
 const kinds=[...Array(3).fill('service'),...Array(7).fill('act'),...Array(11).fill('return')],type={service:524,act:null,return:520};
@@ -36,4 +36,14 @@ test('selection and read-only packet isolated from signing queue; no private sta
  assert.match(ui,/const \[selected,setSelected\]/);assert.match(ui,/checkNightPackageSource/);assert.match(ui,/if\(run.current!==id\|\|stopRequested.current\)break/);
  assert.doesNotMatch(ui,/EdoBatchSigning|signChallenge|auth_signin|create_draft|localStorage|sessionStorage/);assert.doesNotMatch(model,/\b\d{10,}\b|\b20\d{2}-\d{2}-\d{2}\b|totalMinor\s*:\s*\d+/);
  assert.match(archive,/<EdoNightPackage report=\{report\} feed=\{nightFeed\}/);assert.match(archive,/selectedReady=signable.filter/);
+});
+
+test('legal action tone not economic match; exact signable live title only, act/stale/missing/closed all orange',()=>{
+ const p=buildNightPackage({...report,documents:docs.map(d=>({...d,status:3}))},feed),service=p.rows[0],act=p.rows[3];
+ assert.equal(economicState(act).tone,'ok');assert.deepEqual(packageActionState(act,[act.row.documentKey]),{tone:'hold',label:'Подписание отдельно'});
+ assert.deepEqual(packageActionState(service,[]),{tone:'hold',label:'Требуется проверка'});
+ assert.deepEqual(packageActionState(service,[service.row.documentKey]),{tone:'ok',label:'Готов к подписи'});
+ for(const row of [{...service,archiveStatus:1},{...service,closedTitle:true},{...service,exact:false},{...service,match:'not_pending'}])assert.equal(packageActionState(row,[service.row.documentKey]).tone,'hold');
+ assert.equal(packageActionState(service,[service.row.documentKey],false).tone,'hold');
+ const ui=fs.readFileSync('src/pages/EdoNightPackage.tsx','utf8');assert.match(ui,/data-tone=\{legal.tone\}/);assert.doesNotMatch(ui,/data-tone=\{state.tone\}/);
 });

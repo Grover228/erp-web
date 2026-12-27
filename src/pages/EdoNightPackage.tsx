@@ -3,9 +3,9 @@ import {supabase} from '../supabase';
 import EdoNightSourceReview from './EdoNightSourceReview';
 import EdoOctoberReportReview from './EdoOctoberReportReview';
 import {ACT_CABINET_URL} from './edoNightReview.mjs';
-import {buildNightPackage,economicState,remainingReview,selectReviewKeys,checkNightPackageSource,packageKinds,packageNames,expectedNightPackage} from './edoNightPackage.mjs';
+import {buildNightPackage,economicState,packageActionState,remainingReview,selectReviewKeys,checkNightPackageSource,packageKinds,packageNames,expectedNightPackage} from './edoNightPackage.mjs';
 type Result={state:'checking'|'verified'|'unconfirmed';message?:string};
-export default function EdoNightPackage({report,feed,disabled,onOpenArchive,signableKeys=[],onOpenSigning}:{report:any;feed:unknown;disabled:boolean;onOpenArchive:(key:string)=>void;signableKeys?:string[];onOpenSigning?:(keys:string[])=>void}){
+export default function EdoNightPackage({report,feed,disabled,onOpenArchive,signableKeys=[],onOpenSigning,current=true}:{report:any;feed:unknown;disabled:boolean;onOpenArchive:(key:string)=>void;signableKeys?:string[];onOpenSigning?:(keys:string[])=>void;current?:boolean}){
  const pkg=useMemo(()=>buildNightPackage(report,feed),[report,feed]);
  const [selected,setSelected]=useState<string[]>([]),[results,setResults]=useState<Record<string,Result>>({}),[busy,setBusy]=useState(false),[stopping,setStopping]=useState(false),[opened,setOpened]=useState<string|null>(null),[filter,setFilter]=useState<'all'|'selected'>('all');
  const run=useRef(0),lock=useRef(false),stopRequested=useRef(false),modal=useRef<HTMLDialogElement>(null);
@@ -61,11 +61,12 @@ export default function EdoNightPackage({report,feed,disabled,onOpenArchive,sign
   <p role="status">Выбрано для сверки: {count}. {busy?'Получаем оригиналы по одному. ':''}Источники проверены: {checked}; не подтверждены: {failed}. Сверка не является подписью. {signingKeys.length?`Из выбранных доступно для отдельной проверки и подписи: ${signingKeys.length}. Остальные исключены.`:null}</p>
   {onOpenSigning&&availableSigningKeys.length>0&&<button className="edo-archive__primary" type="button" disabled={disabled||busy||!signingKeys.length} onClick={()=>onOpenSigning(signingKeys)}>Проверить УКЭП и подписать выбранные ({signingKeys.length})</button>}
   {packageKinds.map(kind=><details key={kind} className="edo-package__group" open><summary>{packageNames[kind]} ({showItems(kind).length})</summary>
-   <div className="edo-package__rows">{showItems(kind).map(item=>{const r=item.row,state=economicState(item),result=results[r.documentKey];return <article key={r.documentKey} className="edo-package__row" data-tone={state.tone}>
+   <div className="edo-package__rows">{showItems(kind).map(item=>{const r=item.row,state=economicState(item),legal=packageActionState(item,availableSigningKeys,current),result=results[r.documentKey];return <article key={r.documentKey} className="edo-package__row" data-tone={legal.tone}>
     <div className="edo-package__rowhead"><label><input type="checkbox" aria-label={'Выбрать для сверки '+r.label} checked={selectedKeys.includes(r.documentKey)} disabled={disabled||busy||!item.selectable} onChange={()=>toggle(r.documentKey)}/><b>{r.label}</b></label><button type="button" disabled={disabled||busy||!item.selectable} onClick={()=>setOpened(r.documentKey)}>Открыть сверку</button></div>
     <small>{r.date} · {r.sourceKind==='act'?'Сальдо':r.sourceKind==='return'?'Оценка возврата':'Стоимость услуги'}: {r.totalMinor===null?'не подтверждена':(r.totalMinor/100).toLocaleString('ru-RU',{minimumFractionDigits:2})+' ₽'}</small>
+    <p className="edo-package__action-label"><b>{legal.label}</b></p>
     <p><b>Экономическая сверка:</b> {state.label}. {r.difference}</p>
-    <small>{availableSigningKeys.includes(r.documentKey)?<><b>Экономически сверено, доступна проверка УКЭП перед подписью.</b> Подпись пока не выполнена.</>:<><b>Юридически:</b> не готово. {remainingReview(item)}</>}</small>
+    <small>{legal.tone==='ok'?<><b>Экономически сверено, доступна проверка УКЭП перед подписью.</b> Подпись пока не выполнена.</>:<><b>Юридически:</b> не готово. {remainingReview(item)}</>}</small>
     {result&&<small role="status" className={'edo-package__result edo-package__result--'+result.state}>{result.state==='checking'?'Проверяем оригинал и ЭП…':result.state==='verified'?'Оригинал и ЭП получены; контроль хэшей совпал (не юридическая готовность).':result.message||'Источник не подтверждён.'}</small>}
     <details><summary>Основание сверки</summary><p>{r.evidence}</p></details>
    </article>})}</div></details>)}

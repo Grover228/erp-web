@@ -78,13 +78,27 @@ function YandexConnection({onOpen}:{onOpen:()=>void}){
   {problems.map(problem=><small key={problem} role="status">{problem}</small>)}
  </div>;
 }
-export function EdoConnection({authEnabled,onOpen,onRenewed,compact=false,disabled=false,refreshRequest=0,onBusyChange}:{authEnabled:boolean|null;onOpen?:()=>void;onRenewed:()=>Promise<unknown>;compact?:boolean;disabled?:boolean;refreshRequest?:number;onBusyChange?:(busy:boolean)=>void}){
+export function EdoConnection({authEnabled,onOpen,onRenewed,compact=false,disabled=false,refreshRequest=0,onBusyChange,onStatusChange}:{authEnabled:boolean|null;onOpen?:()=>void;onRenewed:()=>Promise<unknown>;compact?:boolean;disabled?:boolean;refreshRequest?:number;onBusyChange?:(busy:boolean)=>void;onStatusChange?:(authorized:boolean|null)=>void}){
  const [status,setStatus]=useState<{authorized:boolean;expiresAt:string|null}|null>(null),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
  const lock=useRef(false),mounted=useRef(true);
+ useEffect(()=>{onStatusChange?.(status?.authorized??null)},[status,onStatusChange]);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  function working(value:boolean){if(mounted.current){setBusy(value);onBusyChange?.(value)}}
  async function refresh(){if(lock.current)return;lock.current=true;working(true);setNotice("");try{setStatus(parseAuthorizationStatus(await call("auth_status")))}catch{setStatus(null);setNotice("Статус авторизации ЭДО не подтверждён.")}finally{lock.current=false;working(false)}}
  useEffect(()=>{void refresh()},[refreshRequest]);
+ // Archive login is a working tool, not a hidden integration setting.
+ useEffect(()=>{
+  if(!compact)return;
+  const onVisible=()=>{if(document.visibilityState==="visible")void refresh()};
+  window.addEventListener("focus",onVisible);document.addEventListener("visibilitychange",onVisible);
+  return()=>{window.removeEventListener("focus",onVisible);document.removeEventListener("visibilitychange",onVisible)};
+ },[compact]);
+ useEffect(()=>{
+  if(!compact||status?.authorized!==true||!status.expiresAt)return;
+  const remaining=Date.parse(status.expiresAt)-Date.now();
+  const timer=window.setTimeout(()=>{setStatus(null);void refresh()},Math.min(Math.max(0,remaining+100),2147483647));
+  return()=>window.clearTimeout(timer);
+ },[compact,status]);
  async function findCertificate(){if(lock.current||disabled||authEnabled!==true)return;lock.current=true;working(true);setNotice("");setThumb("");try{
    const now=Date.now();const found=(await getCryptoProCertificates()).filter(c=>c.hasPrivateKey&&Date.parse(c.validFrom)<=now&&Date.parse(c.validTo)>now);
    setCerts(found);if(found.length===1)setThumb(found[0].thumbprint);if(!found.length)setNotice("Действующий сертификат УКЭП не найден.");
@@ -109,14 +123,17 @@ export function EdoConnection({authEnabled,onOpen,onRenewed,compact=false,disabl
   }catch{setStatus(null);setNotice("Не удалось подтвердить вход. Обновите статус перед повторной попыткой.")}finally{working(false);lock.current=false}
  }
  const canAuthorize=authEnabled===true&&status?.authorized===false;
- if(compact&&status?.authorized===true)return notice?<p role="status" className="edo-inline-auth-confirmed">{notice}</p>:null;
  const unavailable=busy||disabled;
- return <div className={"connection-inner"+(compact?" connection-inner--compact":"")}>
+ return <div className={"connection-inner"+(compact?" connection-inner--compact":"")} aria-label={compact?"Вход в ЭДО Лайт через УКЭП":undefined}>
+  {compact&&<h3>Вход в ЭДО Лайт через УКЭП</h3>}
   <div className="connection-status-row"><span>{compact?(status?.authorized===false?(status.expiresAt?"Сессия ЭДО Лайт истекла":"Нужен вход в ЭДО Лайт"):"Авторизация ЭДО Лайт"):"Сессия ЭДО Лайт"}</span><Status value={status?.authorized??null}/></div>
   {!!status?.expiresAt&&<small>Срок: {new Date(status.expiresAt).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})} МСК</small>}
-  <p>{compact?"Войдите через УКЭП здесь. После подтверждения история обновится.":"Вход выполняется вручную через КриптоПро и Рутокен. Права на подписание и отправку документа остаются в рабочей очереди."}</p>
-  {authEnabled!==true&&<small>{authEnabled===false?"Вход через ERP пока не разрешён сервером.":"Возможность входа не подтверждена сервером."}</small>}
-  <div className="connection-actions"><button type="button" className="connection-button" disabled={unavailable} onClick={()=>void refresh()}>Обновить статус</button>{canAuthorize&&<button type="button" className="connection-button" disabled={unavailable} onClick={()=>void findCertificate()}>Найти сертификат УКЭП</button>}</div>
+  <p>{compact?(status?.authorized===true?"Сессия действует. Повторный вход потребуется после истечения срока.":"Войдите через УКЭП здесь. После подтверждения история обновится."):"Вход выполняется вручную через КриптоПро и Рутокен. Права на подписание и отправку документа остаются в рабочей очереди."}</p>
+  {status?.authorized!==true&&authEnabled!==true&&<small>{authEnabled===false?"Вход через ERP пока не разрешён сервером.":"Возможность входа не подтверждена сервером."}</small>}
+  <div className="connection-actions">
+   {canAuthorize&&<button type="button" className={"connection-button"+(compact?" primary":"")} disabled={unavailable} onClick={()=>void findCertificate()}>{compact?"Войти через УКЭП":"Найти сертификат УКЭП"}</button>}
+   <button type="button" className="connection-button" disabled={unavailable} onClick={()=>void refresh()}>{busy?"Проверяем…":"Обновить статус"}</button>
+  </div>
   {canAuthorize&&certs.length>0&&<label>Сертификат УКЭП<select aria-label="Сертификат ЭДО" disabled={unavailable} value={thumb} onChange={e=>setThumb(e.target.value)}><option value="">Выберите сертификат</option>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName} · до {new Date(c.validTo).toLocaleDateString("ru-RU")}</option>)}</select></label>}
   {canAuthorize&&certs.length>0&&<button type="button" className="connection-button primary" disabled={unavailable||!thumb} onClick={()=>void authorize()}>Подтвердить вход через УКЭП</button>}
   {notice&&<small role="status">{notice}</small>}

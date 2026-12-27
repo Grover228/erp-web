@@ -67,6 +67,9 @@ def run(browser,width):
  panel=page.get_by_role("region",name="Пакет старых входящих");panel.wait_for(timeout=25000)
  panel.get_by_text("Пакет старых входящих · 21",exact=True).wait_for()
  assert panel.locator(".edo-package__row").count()==21
+ assert panel.locator(".edo-package__row[data-tone=ok]").count()==0, "economically matched acts or expired titles must not be green"
+ assert panel.get_by_text("Подписание отдельно",exact=True).count()==7
+ assert panel.get_by_text("Требуется проверка",exact=True).count()==14
  assert "20 из 21" in panel.inner_text()
  assert panel.get_by_text("3 УПД услуг",exact=True).count()==1
  assert panel.get_by_text("7 Акты сверки",exact=True).count()==1

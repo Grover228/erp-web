@@ -105,10 +105,10 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
    <span aria-hidden="true">{open?"⌃":"⌄"}</span>
   </button>
   {onOpenIncomingEdo&&(incomingCount!==0||open)&&<div className="signature-incoming-card" aria-label="Входящие ЭДО">
-   {readyCount>0?<><div className="signature-incoming-card__intro"><b>Доступно для проверки и подписи: {readyCount}</b><small>Сначала проверка, затем подтверждение Рутокеном.</small></div>
+   {readyCount>0?<><div className="signature-incoming-card__intro"><b>Готовы к подписи: {readyCount}</b><small>Сначала проверка, затем подтверждение Рутокеном.</small></div>
     <button type="button" className="signature-main-action" onClick={()=>setBatchEdoOpen(true)}>Подписать {readyLabel(readyCount)}</button>
    </>:incomingCount===0?<small>Входящие ЭДО: нет задач.</small>:<b>Входящие ЭДО: {incomingCount??"—"}</b>}
-   <div className="signature-incoming-card__secondary"><small>{reviewCount===null?"Статус проверки не подтверждён":reviewCount>0?reviewCount+" документов нужно разобрать":"Все доступные документы сверены"}</small><button type="button" className="signature-secondary-action" onClick={onOpenIncomingEdo}>Все документы{incomingCount!=null?" ("+incomingCount+")":""} →</button></div>
+   <div className="signature-incoming-card__secondary"><small>{reviewCount===null?"Статус проверки не подтверждён":reviewCount>0?"Требуется проверка: "+reviewCount:"Все доступные документы сверены"}</small><button type="button" className="signature-secondary-action" onClick={onOpenIncomingEdo}>Все документы{incomingCount!=null?" ("+incomingCount+")":""} →</button></div>
    {priority.summary.incomingUnknown&&<small>Часть статусов ещё не подтверждена.</small>}
   </div>}
   <DashboardEdoUpdQueue feed={priority.edo}/>

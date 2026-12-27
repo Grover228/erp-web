@@ -27,7 +27,7 @@ export default function DashboardEdoUpdQueue({feed}:{feed:ReturnType<typeof useU
      const detailId="dashboard-upd-"+row.id;
      return <div className="dashboard-edo-upd-item" key={row.id}>
        <button type="button" className="dashboard-edo-upd-toggle" aria-expanded={expanded} aria-controls={detailId} onClick={()=>setExpandedId(expanded?null:row.id)}>
-         <span>Поставка {row.order_number} · {row.quantity} шт.</span><span>{expanded?"Свернуть":"К подписи"} {expanded?"⌃":"⌄"}</span>
+         <span>Поставка {row.order_number} · {row.quantity} шт.</span><span>{expanded?"Свернуть":"Готов к подписи"} {expanded?"⌃":"⌄"}</span>
        </button>
        {expanded&&<div id={detailId} className="dashboard-edo-upd-detail">
          <OzonFboUpdPanel key={row.id} selectionId={row.selection_id} completed={true} feed={feed}/>

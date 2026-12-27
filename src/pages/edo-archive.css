@@ -108,3 +108,10 @@ html[data-erp-theme="dark"] .edo-archive__batch-row--error .edo-archive__batch-s
 .edo-package__result--verified{color:#15803d;font-weight:700}.edo-package__result--unconfirmed{color:#b45309;font-weight:700}
 html[data-erp-theme=dark] .edo-package__legal,html[data-erp-theme=dark] .edo-package__result--unconfirmed{color:#fbbf24}html[data-erp-theme=dark] .edo-package__result--verified{color:#86efac}
 @media(max-width:480px){.edo-package{padding:7px}.edo-package__actions button{min-height:40px}.edo-package__rows{grid-template-columns:minmax(0,1fr)}}
+
+/* One meaning for the left action strip; paid/signed/other closed cards are neutral. */
+.edo-archive__docs article[data-tone="ok"]{border-left:3px solid #16a34a}
+.edo-archive__docs article[data-tone="hold"]{border-left:3px solid #d97706}
+.edo-archive__docs article[data-tone="neutral"]{border-left:3px solid var(--erp-border,#cbd5e1)}
+.edo-package__action-label{margin:0;color:#b45309}.edo-package__row[data-tone="ok"] .edo-package__action-label{color:#15803d}
+html[data-erp-theme="dark"] .edo-package__action-label{color:#fbbf24}html[data-erp-theme="dark"] .edo-package__row[data-tone="ok"] .edo-package__action-label{color:#86efac}

@@ -16,3 +16,12 @@ test('service-only visual boundaries preserve functions and lazy manual print/di
  const main=page.slice(page.indexOf('      {!serviceMode&&<>'),page.indexOf('      {serviceMode&&<>'));assert.match(main,/<ChestnyZnakConnectionPanel/);assert.doesNotMatch(main,/loadNationalCatalog|loadCodeOrderPreview/);
  const service=page.slice(page.indexOf('      {serviceMode&&<>'));assert.match(service,/loadNationalCatalog/);assert.match(service,/loadCodeOrderPreview/);
 });
+
+test('working login appears before history even when session is active; expired session is checked again',()=>{
+ const card=read('src/pages/ConnectionsCenter.tsx'),archive=read('src/pages/EdoArchivePanel.tsx');
+ assert.match(card,/Вход в ЭДО Лайт через УКЭП/);assert.match(card,/compact\?"Войти через УКЭП"/);
+ assert.doesNotMatch(card,/if\(compact&&status\?\.authorized===true\)return/);
+ assert.match(card,/Date\.parse\(status.expiresAt\)-Date\.now\(\)/);
+ assert.ok(archive.indexOf('<EdoConnection compact')<archive.indexOf('<Suspense fallback={null}><EdoHistoricalOutgoingReview'));
+ assert.match(archive,/window.dispatchEvent\(new Event\("erp:signature-updated"\)\)/);
+});

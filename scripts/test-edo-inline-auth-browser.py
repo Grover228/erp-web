@@ -22,7 +22,7 @@ cert_script="""(()=>{const cert={Thumbprint:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 const certs={Count:1,Item:async()=>cert,Find:async()=>certs};
 const sdk={CreateObjectAsync:async name=>name==='CAdESCOM.Store'?{Open:async()=>{},Close:async()=>{},Certificates:certs}:name==='CAdESCOM.CPSigner'?{propset_Certificate:async()=>{},propset_CheckCertificate:async()=>{},propset_Options:async()=>{}}:{propset_ContentEncoding:async()=>{},propset_Content:async()=>{},SignCades:async(signer,type,detached)=>{if(detached!==false)throw Error('Only attached login signature expected');return 'fixture-signature'}}};
 Object.defineProperty(window,'cadesplugin',{configurable:false,get:()=>sdk,set:()=>{}});})();"""
-def run(browser,width,auth_enabled):
+def run(browser,width,auth_enabled,from_dashboard=False):
  state={"authorized":False,"calls":[]}
  def mock(route):
   req=route.request;url=urlparse(req.url)
@@ -59,34 +59,40 @@ def run(browser,width,auth_enabled):
   else:data=[]
   return route.fulfill(status=status,headers=headers,content_type="application/json",body=json.dumps(data))
  context=browser.new_context(viewport={"width":width,"height":844},device_scale_factor=1,is_mobile=width<500,has_touch=width<500,service_workers="block")
- context.add_init_script("localStorage.setItem('sb-jjwmaibsqdaofilxuvaw-auth-token',"+json.dumps(json.dumps(session))+");localStorage.setItem('erp:last-screen','chestny-znak');")
+ context.add_init_script("localStorage.setItem('sb-jjwmaibsqdaofilxuvaw-auth-token',"+json.dumps(json.dumps(session))+");localStorage.setItem('erp:last-screen',"+json.dumps("dashboard" if from_dashboard else "chestny-znak")+");")
  context.add_init_script(cert_script)
  context.route("**/*",mock);page=context.new_page();errors=[];page.on("pageerror",lambda err:errors.append(str(err)))
  page.goto(base+"/erp/")
  page.wait_for_selector("button[aria-label='Профиль пользователя']",timeout=25000)
- tabs=page.get_by_role("navigation",name="Честный ЗНАК");tabs.wait_for(timeout=25000)
- page.get_by_text("Вход и обновление существующего устройства через УКЭП.",exact=True).wait_for(timeout=25000)
- for label in ("Загрузить Национальный каталог","К заказу кодов — предварительный расчёт","Ручная печать этикеток (резерв)","Диагностика подключения Честного знака"):
-  assert not page.get_by_text(label,exact=False).count(),label
- assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"),"main overflow"
- tabs.get_by_role("button",name="Служебное").click()
- page.get_by_role("button",name="Загрузить Национальный каталог").wait_for(timeout=25000)
- page.get_by_text("К заказу кодов — предварительный расчёт",exact=False).wait_for()
- page.get_by_text("Ручная печать этикеток (резерв)",exact=True).wait_for()
- page.get_by_text("Диагностика подключения Честного знака",exact=True).wait_for()
- assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"),"service overflow"
- tabs.get_by_role("button",name="ЭДО Лайт").click()
+ if from_dashboard:
+  page.get_by_role("button",name="Все документы",exact=False).click(timeout=25000)
+ else:
+  tabs=page.get_by_role("navigation",name="Честный ЗНАК");tabs.wait_for(timeout=25000)
+  page.get_by_text("Статус показывает срок сохранённой сессии. Вход и обновление выполняются через УКЭП.",exact=True).wait_for(timeout=25000)
+  for label in ("Загрузить Национальный каталог","К заказу кодов — предварительный расчёт","Ручная печать этикеток (резерв)","Диагностика подключения Честного знака"):
+   assert not page.get_by_text(label,exact=False).count(),label
+  assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"),"main overflow"
+  tabs.get_by_role("button",name="Служебное").click()
+  page.get_by_role("button",name="Загрузить Национальный каталог").wait_for(timeout=25000)
+  page.get_by_text("К заказу кодов — предварительный расчёт",exact=False).wait_for()
+  page.get_by_text("Ручная печать этикеток (резерв)",exact=True).wait_for()
+  page.get_by_text("Диагностика подключения Честного знака",exact=True).wait_for()
+  assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"),"service overflow"
+  tabs.get_by_role("button",name="ЭДО Лайт").click()
  archive=page.get_by_role("region",name="Архив ЭДО Лайт");archive.wait_for(timeout=25000)
  archive.get_by_text("Сессия ЭДО Лайт истекла",exact=True).wait_for(timeout=25000)
+ archive.get_by_role("heading",name="Вход в ЭДО Лайт через УКЭП").wait_for()
  assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"),"archive overflow"
  assert not archive.get_by_role("button",name="Перейти к документам на подпись").count()
  if auth_enabled:
-  find=archive.get_by_role("button",name="Найти сертификат УКЭП");find.wait_for(timeout=25000);find.click()
+  find=archive.get_by_role("button",name="Войти через УКЭП");find.wait_for(timeout=25000);find.click()
   confirm=archive.get_by_role("button",name="Подтвердить вход через УКЭП");confirm.wait_for()
   before=sum(a=="auth_challenge" for _,a in state["calls"]);page.once("dialog",lambda d:d.dismiss());confirm.click()
   assert sum(a=="auth_challenge" for _,a in state["calls"])==before,"cancel unexpectedly called challenge"
   page.once("dialog",lambda d:d.accept());confirm.click()
   archive.get_by_text("Вход в ЭДО подтверждён. Документы не подписаны.",exact=True).wait_for(timeout=25000)
+  archive.get_by_role("heading",name="Вход в ЭДО Лайт через УКЭП").wait_for()
+  archive.get_by_text("Сессия действует. Повторный вход потребуется после истечения срока.",exact=True).wait_for()
   archive.get_by_text("По выбранным фильтрам документов нет.",exact=True).wait_for(timeout=25000)
   assert sum(a=="auth_challenge" for _,a in state["calls"])==1
   assert sum(a=="auth_signin" for _,a in state["calls"])==1
@@ -96,7 +102,7 @@ def run(browser,width,auth_enabled):
   archive.get_by_text("Сессия ЭДО Лайт истекла",exact=True).wait_for(timeout=25000)
  else:
   archive.get_by_text("Вход через ERP пока не разрешён сервером.",exact=True).wait_for(timeout=25000)
-  assert not archive.get_by_role("button",name="Найти сертификат УКЭП").count()
+  assert not archive.get_by_role("button",name="Войти через УКЭП").count()
   assert not archive.get_by_role("button",name="Подтвердить вход через УКЭП").count()
   assert not any(a in ("auth_challenge","auth_signin") for _,a in state["calls"])
  assert not errors,errors
@@ -106,5 +112,6 @@ with sync_playwright() as p:
  browser=p.chromium.launch(executable_path=os.environ.get("ERP_TEST_CHROMIUM","/usr/bin/chromium"),args=["--no-sandbox"])
  for width in (320,390,1280):run(browser,width,True)
  run(browser,390,False)
+ run(browser,390,True,from_dashboard=True)
  browser.close()
 server.shutdown()
