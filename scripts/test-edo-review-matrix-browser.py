@@ -47,6 +47,14 @@ for idx,r in enumerate(rows[10:]):
   x={"kind":kind,"batchId":batch,"size":8 if marked else 3,"documentKeys":[],"version":"current-return-group-v1","readOnly":True,"scope":"group","prepareEnabled":False,"sendEnabled":False,"allExpiredUnsent":True};g.append(x)
  x["documentKeys"].append(r["documentKey"])
 feed["returnTitleWorkflows"]=g
+incident_fixture=os.environ.get("ERP_INCIDENT_FIXTURE")=="1"
+if incident_fixture:
+ for d in docs[10:13]:d.update(status=4,needsOurSignature=False)
+ feed["rows"]=[r for r in feed["rows"] if r["documentKey"] not in {d["documentKey"] for d in docs[10:13]}]
+ g=[x for x in g if x["kind"]=="return_documentary"];group=g[0];incident_key=group["documentKeys"][0]
+ group.update(profileProvisionEnabled=False,profileEnableEnabled=False,incidentInspectionAvailable=True,incidentDocumentKey=incident_key,allExpiredUnsent=False)
+ feed["returnTitleWorkflows"]=g;report["needsOurSignature"]=17
+ next(r for r in feed["rows"] if r["documentKey"]==incident_key)["journalProjection"]={"readOnly":True,"state":"uncertain","eventKnown":False,"providerStatus":None,"renewalAvailable":False}
 
 def run(browser,width):
  calls=[]
@@ -104,11 +112,17 @@ def run(browser,width):
     prepared=True;data={"status":"pinned_for_manual_review","buyerHash":"e"*64,"buyerIssueDate":day,"buyerExpiresAt":prepared_expiry,"localReviewAttested":True,"sendEnabled":False,"expectedBuyerInnHash":"f"*64}
    else:raise AssertionError("no sign/dispatch/readiness/payload in preparation fixture: "+str(a))
   elif url.path.endswith(("/edo-ozon-unmarked-return-batch","/edo-ozon-garment-documentary-batch")):
-   assert a=="inspect_group",b
+   assert a in (("packet_status","inspect_incident") if incident_fixture else ("inspect_group",)),b
    kind="return_documentary" if url.path.endswith("/edo-ozon-garment-documentary-batch") else "return_unmarked";group=next(q for q in g if q["kind"]==kind)
    assert b["batchId"]==group["batchId"] and set(b["documentKeys"])==set(group["documentKeys"])
    data={"version":"current-return-group-v1","readOnly":True,"kind":kind,"batchId":group["batchId"],"count":group["size"],"checkedAt":int(time.time()*1000),"sourceVerified":True,"journalGroupMatchedToOperator":True,"allExpiredUnsent":True,"readyForOwnerSignature":False,"prepareEnabled":False,"sendEnabled":False,"rows":[{"documentKey":k,"sourceVerified":True,"eventAbsent":True,"expiredUnsent":True,"journalGroupMatchedToOperator":True,"sourceNameAckRequired":False} for k in group["documentKeys"]]}
-   if width==390 and kind=="return_documentary":data["rows"]=data["rows"][:-1]
+   if incident_fixture:
+    if a=="packet_status":data={"version":"current-return-group-v1","readOnly":True,"kind":kind,"batchId":group["batchId"],"size":8,"prepareEnabled":False,"profileProvisionEnabled":False,"profileEnableEnabled":False,"sendEnabled":False,"repeatAllowed":False,"packetKnown":True,"packet":{"packetId":"cccccccc-cccc-cccc-cccc-cccccccccccc","state":"stopped","count":8,"nextOrdinal":1,"members":[{"ordinal":i+1,"documentKey":k,"buyerHash":f"{i+100:064x}","state":"pending" if i else "uncertain","eventKnown":False,"providerStatus":None} for i,k in enumerate(group["documentKeys"])]}}
+    else:
+     assert b["documentKey"]==incident_key
+     data={"version":"return-incident-v1","readOnly":True,"documentKey":incident_key,"providerStatus":3,"titleSigned":False,"sourceMatched":True,"receiptUnchanged":True,"noBuyerOrUnknownEvents":True,"storedBuyerHashMatched":True,"eventKnown":False,"localPreNetworkReject":True,"attemptedCount":1,"pendingCount":7,"attemptDurationMs":47,"repeatAllowed":False,"recoveryEnabled":False,"checkedAt":int(time.time()*1000)}
+     if width==390:data["eventKnown"]=True
+   elif width==390 and kind=="return_documentary":data["rows"]=data["rows"][:-1]
   elif url.path.endswith("/edo-audit-review-feed"):
    assert a=="audit_feed";data=feed
   elif url.path.endswith("/edo-crpt-november-review"):
@@ -130,6 +144,19 @@ def run(browser,width):
  ctx.add_init_script("""(()=>{const cert={Thumbprint:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',SubjectName:'CN=Fixture, INN=123456789012',IsValid:async()=>({Result:true})};const sdk={CADESCOM_CADES_BES:1,CADESCOM_BASE64_TO_BINARY:1,CreateObjectAsync:async name=>{if(name!=='CAdESCOM.CadesSignedData')throw Error('No signing permitted');return {propset_ContentEncoding:async()=>{},propset_Content:async()=>{},VerifyCades:async()=>{},Signers:{Count:1,Item:async()=>({Certificate:cert,SignatureStatus:{IsValid:true}})}}}};Object.defineProperty(window,'cadesplugin',{configurable:false,get:()=>sdk,set:()=>{}})})();""")
  ctx.route("**/*",mock);page=ctx.new_page();errors=[];page.on("pageerror",lambda err:errors.append(str(err)))
  page.goto(base+"/erp/");page.get_by_role("navigation",name="Честный ЗНАК").get_by_role("button",name="ЭДО Лайт").click(timeout=25000)
+ if incident_fixture:
+  page.get_by_role("button",name="Открыть меню").click();page.get_by_role("button",name="Дашборд 📊").click()
+  dashboard=page.get_by_role("region",name="На подпись");dashboard.get_by_text("Входящие ЭДО: 17",exact=True).wait_for(timeout=25000)
+  block=dashboard.get_by_role("region",name="Остановленный пакет возвратов")
+  assert not any(a in ("packet_status","inspect_incident") for _,a,_ in calls)
+  dashboard.get_by_role("button",name="Проверить остановленный документ").click()
+  if width==390:dashboard.get_by_text("Статус у оператора не подтверждён.",exact=False).wait_for(timeout=20000)
+  else:dashboard.get_by_text("Ошибка до обращения к оператору",exact=False).wait_for(timeout=20000)
+  assert [a for _,a,_ in calls if a in ("packet_status","inspect_incident")]==["packet_status","inspect_incident"]
+  assert not any(a in ("prepare","dispatch","buyer_payload","readiness_group","open_packet","renew_group","inspect_group") for _,a,_ in calls)
+  assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
+  assert not errors,errors
+  ctx.close();print(f"PASS {width}px: stopped 1+7, explicit read-only diagnostic, no signing or retry");return
  panel=page.get_by_role("region",name="Пакет старых входящих");panel.wait_for(timeout=25000)
  panel.get_by_text("Пакет старых входящих · 19",exact=True).wait_for()
  assert panel.locator(".edo-package__row").count()==19

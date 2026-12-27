@@ -154,3 +154,18 @@ test('exact pinned return signature packet requires both groups, one user consen
  assert.equal(signs,2);assert.deepEqual(events.filter(x=>x[1]==='dispatch').map(x=>x[2]),[1,2]);assert.ok(!events.some(x=>x[0]===8&&x[1]==='open_packet'));
  assert.match(fs.readFileSync('src/pages/EdoReturnGroupSigning.tsx','utf8'),/window.confirm/);
 });
+
+test('incident read-only strict packet and fresh source scope; no calls on invalid capability, no retry',async()=>{
+ const {incidentRequest,verifyIncidentPacket,verifyIncidentProof,inspectReturnIncident}=await import('../src/pages/edoReturnIncident.mjs');
+ const keys=Array.from({length:8},(_,i)=>(i+1).toString(16).padStart(64,'0'));
+ const g={kind:'return_documentary',count:8,keys,batchId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',projectionKnown:true,preparationAvailable:false,signatureAvailable:false,incidentKey:keys[0]};
+ const now=Date.now(),r={version:'current-return-group-v1',readOnly:true,kind:g.kind,batchId:g.batchId,size:8,prepareEnabled:false,profileProvisionEnabled:false,profileEnableEnabled:false,sendEnabled:false,repeatAllowed:false,packetKnown:true,packet:{packetId:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',state:'stopped',count:8,nextOrdinal:1,members:keys.map((documentKey,i)=>({ordinal:i+1,documentKey,buyerHash:(i+20).toString(16).padStart(64,'0'),state:i?'pending':'uncertain',eventKnown:false,providerStatus:null}))}};
+ const proof={version:'return-incident-v1',readOnly:true,documentKey:keys[0],providerStatus:3,titleSigned:false,sourceMatched:true,receiptUnchanged:true,noBuyerOrUnknownEvents:true,storedBuyerHashMatched:true,eventKnown:false,localPreNetworkReject:true,attemptedCount:1,pendingCount:7,attemptDurationMs:47,repeatAllowed:false,recoveryEnabled:false,checkedAt:now};
+ assert.equal(verifyIncidentPacket(r,g),true);assert.ok(verifyIncidentProof(proof,g,now));
+ for(const patch of [{sendEnabled:true},{repeatAllowed:true},{packet:{...r.packet,nextOrdinal:2}}])assert.equal(verifyIncidentPacket({...r,...patch},g),false);
+ for(const patch of [{titleSigned:true},{providerStatus:4},{recoveryEnabled:true},{checkedAt:now-120001},{documentKey:keys[1]},{pendingCount:6}])assert.equal(verifyIncidentProof({...proof,...patch},g,now),null);
+ const calls=[];const invoke=async(e,b)=>{calls.push(b);return {data:b.action==='packet_status'?r:proof}};
+ await assert.rejects(()=>inspectReturnIncident({...g,incidentKey:null},invoke));assert.equal(calls.length,0);
+ const actual=await inspectReturnIncident(g,invoke,()=>now);assert.deepEqual(actual,{checkedAt:now,providerStatus:3,attemptedCount:1,pendingCount:7});assert.deepEqual(calls,[incidentRequest(g).body,{...incidentRequest(g).body,action:'inspect_incident',documentKey:keys[0]}]);
+ let attempts=0;await assert.rejects(()=>inspectReturnIncident(g,async()=>{attempts++;return {data:{...r,sendEnabled:true}}}));assert.equal(attempts,1);
+});

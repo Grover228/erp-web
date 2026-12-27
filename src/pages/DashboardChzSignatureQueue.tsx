@@ -115,7 +115,7 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
 
     {matrix.ungroupedReturns>0&&<small>Возвраты без подтверждённой группы: {matrix.ungroupedReturns}</small>}
     {matrix.acts>0&&<small>Акты PDF: {matrix.acts} · подписание отдельно</small>}
-    {matrix.services>0&&<small>УПД услуг: {matrix.services}{matrix.uncertain.length>0?" · неопределённый статус: "+matrix.uncertain.length:" · требуют проверки"}</small>}
+    {matrix.services>0&&<small>УПД услуг: {matrix.services}{matrix.serviceUncertain>0?" · неопределённый статус: "+matrix.serviceUncertain:" · требуют проверки"}</small>}
     {matrix.unmapped>0&&<small>Вне проверенного пакета: {matrix.unmapped} · нужна сверка источника</small>}
    </div>}
    <EdoReturnGroupInspection groups={matrix?.groups??[]} disabled={busy} allowSignature/>
