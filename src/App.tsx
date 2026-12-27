@@ -108,7 +108,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.27-318";
+const APP_BUILD = "2026.12.27-319";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -254,7 +254,7 @@ function App() {
   const canViewConnections=canOpenConnections(currentRoleCode,currentEmployee?.is_active);
   const canViewPickupReturns=currentEmployee?.app_role==="admin"&&currentEmployee?.is_active===true;
   const fbsPickupFeed=useFbsPickupReturns(canViewPickupReturns&&Boolean(session?.user?.id)&&!currentEmployeeLoading);
-  const signaturePriority=useSignaturePriority(isAdmin&&Boolean(session?.user?.id)&&!currentEmployeeLoading);
+  const signaturePriority=useSignaturePriority(isAdmin&&Boolean(session?.user?.id)&&!currentEmployeeLoading,session?.user?.id??null);
   const [signatureOpenRequest,setSignatureOpenRequest]=useState(0);
   const [incomingEdoRequest,setIncomingEdoRequest]=useState(0);
   useEffect(()=>{if(currentScreen!=="dashboard")setSignatureOpenRequest(0);if(currentScreen!=="chestny-znak")setIncomingEdoRequest(0);},[currentScreen]);

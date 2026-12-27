@@ -96,7 +96,8 @@ def run(browser,width):
    if a=="metadata":data=report
    else:
     d=next(x for x in docs if x["documentKey"]==b["documentKey"])
-    data={"readOnly":True,"metadata":d,"content":None,"reason":"Фиктивный исходник"}
+    assert d["documentKey"]==docs[2]["documentKey"],"automatic preflight must target only unprofiled supported new document"
+    data={"readOnly":True,"metadata":d,"content":{"reviewOnly":True,"identityVerified":True,"numberCheck":"exact","number":d["number"],"date":d["date"],"function":"СЧФДОП","goodsCount":1,"goods":[{}],"markingAggregate":{"kiz":0,"package":0,"transport":0,"volumetric":0,"gtin":1,"media":0,"stateSystems":0,"accountingUnits":0}},"diagnostic":{"functionMatch":True,"dateMatch":True}}
   elif url.path.endswith(("/edo-verified-historical-1","/edo-verified-historical-2")):
    assert renewal_fixture and url.path.endswith("/edo-verified-historical-1") and b.get("documentKey")==key, "unexpected historical request in release-OFF/other route"
    if a=="status":data=status_reply()
@@ -134,6 +135,15 @@ def run(browser,width):
      data={"version":"return-incident-v1","readOnly":True,"documentKey":incident_key,"providerStatus":3,"titleSigned":False,"sourceMatched":True,"receiptUnchanged":True,"noBuyerOrUnknownEvents":True,"storedBuyerHashMatched":True,"eventKnown":False,"localPreNetworkReject":True,"attemptedCount":1,"pendingCount":7,"attemptDurationMs":47,"repeatAllowed":False,"recoveryEnabled":False,"checkedAt":int(time.time()*1000)}
      if width==390:data["eventKnown"]=True
    elif width==390 and kind=="return_documentary":data["rows"]=data["rows"][:-1]
+  elif url.path.endswith("/chz-bini-black58-cohort"):
+   assert set(b)=={"action"} and a in ("capability","withdrawal_economic_summary","withdrawal_mods_readonly","withdrawal_cohort_readonly"),b
+   checked=datetime.now(timezone.utc).isoformat();scope={"readOnly":True,"legalReady":False,"sendEnabled":False,"checkedAt":checked}
+   if a=="capability":data={"readOnly":True,"withdrawalReviewReadOnly":True,"enabled":True,"article":"bini-black-58"}
+   elif a=="withdrawal_economic_summary":data={**scope,"version":"withdrawal-economic-summary-v1","economicQuantity":2,"groupCount":1,"economicTotalMinor":301,"pendingQuantity":1,"provisionalTotalMinor":200,"wholeEconomicQuantityProvisional":3,"wholeEconomicTotalMinorProvisional":501,"documentedByDate":[{"date":"2026-08-02","count":2}],"provisionalByDate":[{"date":"2026-12-10","count":1,"provisional":True}],"manifestSha256":"a"*64,"officialClosingXlsxChecked":True,"digitalSignatureIndependentlyVerified":False,"ownerWholeCohortSoldAttested":True,"individualSaleMappingKnown":False,"oneReturnInTransit":True}
+   elif a=="withdrawal_mods_readonly":data={**scope,"version":"withdrawal-mods-readonly-v1","ownSenderOnly":True,"productGroup":"lp","complete":width!=390,"count":1,"mods":[{"fiasId":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","address":"Fixture register"}],"shipmentModVerified":False,"selectedFiasId":None}
+   else:
+    data={**scope,"version":"withdrawal-cohort-readonly-v1","article":"bini-black-58","gtin":"01234567890123","complete":True,"expectedHistorical":827,"confirmedHistorical":827,"searchComplete":True,"exactComplete":True,"cohortDigest":"f"*64,"ownIntroducedExact":True,"preOctExactNoLocalOverlap":True,"noSpecialState":True,"eligibilityByDay":[{"date":"2026-07-01","count":827}],"noIndividualSaleMapping":True}
+    if width==390:data.update(complete=False,confirmedHistorical=826,cohortDigest=None,eligibilityByDay=None,ownIntroducedExact=False,preOctExactNoLocalOverlap=False,noSpecialState=False)
   elif url.path.endswith("/edo-audit-review-feed"):
    assert a=="audit_feed";data=feed
   elif url.path.endswith("/edo-crpt-november-review"):
@@ -196,6 +206,23 @@ def run(browser,width):
  page.get_by_role("button",name="Дашборд 📊").click()
  dashboard=page.get_by_role("region",name="На подпись")
  dashboard.get_by_text("Входящие ЭДО: 20",exact=True).wait_for(timeout=25000)
+ summary=dashboard.get_by_text("Сводка проверки документов (20)",exact=True)
+ summary.click();dashboard.get_by_text("Реквизиты оригинала совпали; УКЭП продавца и основание ещё не проверены",exact=False).wait_for(timeout=15000)
+ assert len([a for _,a,_ in calls if a=="detail"])==1
+ assert not any(a in ("withdrawal_mods_readonly","withdrawal_cohort_readonly") for _,a,_ in calls)
+ historical=dashboard.get_by_role("region",name="Исторический вывод из оборота")
+ historical.get_by_text("Сверено по первичным отчётам: 2 шт.",exact=False).wait_for(timeout=15000)
+ historical.get_by_role("button",name="Проверить исторические КИЗ и МОД",exact=True).click()
+ if width==390:historical.get_by_text("Ответ МОД не прошёл проверку.",exact=False).wait_for(timeout=15000)
+ else:historical.get_by_text("Зарегистрированные МОД: 1",exact=True).wait_for(timeout=15000)
+ historical.get_by_text("Частичная историческая выборка" if width==390 else "Точная историческая выборка подтверждена",exact=False).wait_for(timeout=15000)
+ assert [a for _,a,_ in calls if a in ("withdrawal_mods_readonly","withdrawal_cohort_readonly")]==["withdrawal_mods_readonly","withdrawal_cohort_readonly"]
+ assert historical.get_by_text("Черновики юридических документов не созданы.",exact=False).count()==1
+ assert dashboard.get_by_text("Тип документа оператором не подтверждён",exact=True).count()==0
+ assert dashboard.get_by_text("Акт PDF: подписание отдельно, подтверждённого общего маршрута пока нет",exact=True).count()==7
+ assert any("не проверены" in t for t in dashboard.locator("details").all_inner_texts())
+ assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
+ summary.click()
  for n in (3,8):assert dashboard.get_by_role("button",name=f"Подготовить группу ({n}) · пока недоступно").is_disabled()
  assert not any(a=="inspect_group" for _,a,_ in calls), "inspection must be explicit"
  dashboard.get_by_role("button",name="Проверить 11 возвратов").click()
