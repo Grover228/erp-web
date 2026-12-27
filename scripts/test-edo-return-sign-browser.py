@@ -53,9 +53,18 @@ for q in g:
  for k in q["documentKeys"]:xml_by_key[k]=b"<fixture>"+k.encode()+b"</fixture>"
  q["authorizedTitles"]=[{"documentKey":k,"buyerHash":hashlib.sha256(xml_by_key[k]).hexdigest()} for k in q["documentKeys"]]
 
+child_fixture=os.environ.get("ERP_CHILD_SIGNATURE_FIXTURE")=="1"
+child_id="dddddddd-dddd-dddd-dddd-dddddddddddd";parent_id="cccccccc-cccc-cccc-cccc-cccccccccccc"
+if child_fixture:
+ for d in docs[10:13]:d.update(status=4,needsOurSignature=False)
+ feed["rows"]=[r for r in feed["rows"] if r["documentKey"] not in {d["documentKey"] for d in docs[10:13]}];report["needsOurSignature"]=17
+ g=[q for q in g if q["kind"]=="return_documentary"];q=g[0];q.update(signatureScope="recovery_child",recoveryScope="documentary_pre_network_abort",recoveryChildKnown=True,recoveryParentPacketId=parent_id,recoveryChildPacketId=child_id,authorizedRecoveryTitles=q["authorizedTitles"]);feed["returnTitleWorkflows"]=g
+
 def run(browser,width):
  calls=[]
  state={}
+ if child_fixture:state["return_documentary"]={"packetId":child_id,"nextOrdinal":1,"members":[{**m,"ordinal":i+1} for i,m in enumerate(g[0]["authorizedTitles"])]}
+ count=8 if child_fixture else 11
  reviewed=[]
  renewed=False
  prepared=False
@@ -114,13 +123,17 @@ def run(browser,width):
    kind="return_documentary" if url.path.endswith("/edo-ozon-garment-documentary-batch") else "return_unmarked";group=next(q for q in g if q["kind"]==kind);st=state.get(kind)
    today=datetime.now(timezone(timedelta(hours=3)));expiry=int(today.replace(hour=23,minute=59,second=59,microsecond=0).timestamp()*1000);owner_hash=hashlib.sha256(representative.encode()).hexdigest()
    scope={"version":"current-return-group-v1","readOnly":True,"kind":kind,"batchId":group["batchId"],"size":group["size"],"prepareEnabled":False,"profileProvisionEnabled":False,"profileEnableEnabled":False,"sendEnabled":True}
+   if child_fixture:scope["recoveryEnabled"]=False
    def title_proof(k):
     pin=next(x for x in group["authorizedTitles"] if x["documentKey"]==k)
     return {"version":"current-title-v1","documentKey":k,"sourceHash":hashlib.sha256(("seller"+k).encode()).hexdigest(),"sellerSignatureHash":sig_hash,"buyerHash":pin["buyerHash"],"buyerIssueDate":today.date().isoformat(),"buyerExpiresAt":expiry,"checkedAt":int(time.time()*1000),"structuredOwnerFioVerified":True,"sourceReferencePinned":True,"xsdVerified":True,"sourceBuyerNameMismatchRequired":False,"sourceBuyerNameMismatchAcknowledged":False,"documentaryCaveatAcknowledged":kind=="return_documentary","noMarkingMovementClaim":True,"eventAbsent":True,"remoteStatus":3,"remoteTitleUnsigned":True,"unsignedBuyerTitleCount":0,"eventsStable":True,"readyForOwnerSignature":True,"sendEnabled":True,"expectedBuyerInnHash":owner_hash}
    assert b["batchId"]==group["batchId"] and set(b["documentKeys"])==set(group["documentKeys"])
    if a=="packet_status":data={**scope,"packetKnown":bool(st),"repeatAllowed":False,"packet":None if not st else {"packetId":st["packetId"],"state":"completed" if st["nextOrdinal"]==group["size"]+1 else "running","count":group["size"],"nextOrdinal":st["nextOrdinal"],"expiresAt":expiry,"members":[{**m,"state":"confirmed" if m["ordinal"]<st["nextOrdinal"] else "pending","eventKnown":m["ordinal"]<st["nextOrdinal"],"providerStatus":4 if m["ordinal"]<st["nextOrdinal"] else None} for m in st["members"]]}}
+   if a=="packet_status":
+    if child_fixture:data["packet"].update(parentPacketId=parent_id,recoveryChild=True,state="open" if st["nextOrdinal"]==1 else "completed" if st["nextOrdinal"]==9 else "running")
    elif a=="readiness_group":data={**scope,"readyForOwnerSignature":True,"authorizedTitles":group["authorizedTitles"],"proofs":[title_proof(k) for k in group["documentKeys"]],"expectedBuyerInnHash":owner_hash}
    elif a=="open_packet":
+    assert not child_fixture,"no new packet for recovery"
     assert b["confirmed"] is True and not st and b["authorizedTitles"]==group["authorizedTitles"]
     if kind=="return_documentary":assert state["return_unmarked"]["nextOrdinal"]==4
     st={"packetId":group["batchId"],"nextOrdinal":1,"members":[{**m,"ordinal":i+1} for i,m in enumerate(group["authorizedTitles"])]};state[kind]=st;data={"packetId":st["packetId"],"count":group["size"],"groupSize":group["size"],"status":"open","members":st["members"]}
@@ -130,7 +143,7 @@ def run(browser,width):
     if a=="buyer_payload":data={"status":"pinned_for_manual_review","packetId":st["packetId"],"ordinal":m["ordinal"],"documentKey":k,"xmlBase64":base64.b64encode(xml_by_key[k]).decode(),"buyerHash":m["buyerHash"],"sellerHash":p["sourceHash"],"confirmMode":"operator_mchd_valid_at_signing","expiresAt":expiry,"expectedBuyerInnHash":owner_hash,"titleProof":p,"sendEnabled":True,"serverSellerSignatureVerified":False}
     else:
      assert b["buyerLocalVerificationAttested"] is True and b["signature"]==base64.b64encode(b"fixture-signed").decode() and b["confirmMode"]=="operator_mchd_valid_at_signing"
-     if width==390 and kind=="return_unmarked" and m["ordinal"]==2:data={"status":"uncertain","providerConfirmed":False,"packetStopped":True,"repeatAllowed":False}
+     if width==390 and (child_fixture or kind=="return_unmarked") and m["ordinal"]==2:data={"status":"uncertain","providerConfirmed":False,"packetStopped":True,"repeatAllowed":False}
      else:
       st["nextOrdinal"]+=1;data={"status":"provider_confirmed","providerConfirmed":True,"packetStopped":False,"repeatAllowed":False}
    else:raise AssertionError("Forbidden group action "+a)
@@ -160,26 +173,26 @@ def run(browser,width):
  assert page.get_by_role("button",name="Подписать готовые (0)").is_disabled()
  page.get_by_role("button",name="Открыть меню").click();page.get_by_role("button",name="Дашборд 📊").click()
  dashboard=page.get_by_role("region",name="На подпись")
- start=dashboard.get_by_role("button",name="Подписать 11 проверенных возвратных УПД")
+ start=dashboard.get_by_role("button",name="Подписать 8 восстановленных УПД" if child_fixture else "Подписать 11 проверенных возвратных УПД")
  start.click()
- modal=page.get_by_role("dialog",name="Подпись 11 текущих УПД возвратов");modal.wait_for(timeout=25000)
+ modal=page.get_by_role("dialog",name=f"Подпись {count} текущих УПД возвратов");modal.wait_for(timeout=25000)
  assert not any(a in ("open_packet","buyer_payload","dispatch") for _,a,_ in calls)
- modal.get_by_role("button",name="Проверить 11 текущих титулов и УКЭП").click()
- sign=modal.get_by_role("button",name="Подписать и отправить 11 УПД",exact=True);sign.wait_for(timeout=30000)
+ modal.get_by_role("button",name=f"Проверить {count} текущих титулов и УКЭП").click()
+ sign=modal.get_by_role("button",name=f"Подписать и отправить {count} УПД",exact=True);sign.wait_for(timeout=30000)
  assert sign.is_enabled() and not any(a in ("open_packet","buyer_payload","dispatch") for _,a,_ in calls)
  page.once("dialog",lambda d:d.dismiss());sign.click();assert not any(a=="open_packet" for _,a,_ in calls)
  page.once("dialog",lambda d:d.accept());sign.click()
  if width==390:
   modal.get_by_text("Оператор не подтвердил документ.",exact=False).wait_for(timeout=35000)
-  assert modal.get_by_text("Подтверждено оператором: 1 из 11",exact=True).count()==1
-  assert len([a for _,a,_ in calls if a=="dispatch"])==2 and not state.get("return_documentary")
+  assert modal.get_by_text(f"Подтверждено оператором: 1 из {count}",exact=True).count()==1
+  assert len([a for _,a,_ in calls if a=="dispatch"])==2 and (child_fixture or not state.get("return_documentary"))
  else:
-  modal.get_by_text("Все 11 документов подписаны и подтверждены оператором.",exact=False).wait_for(timeout=50000)
-  assert len([a for _,a,_ in calls if a=="dispatch"])==11
- assert not any(a in ("provision_group","enable_group","renew_group","prepare_group") for _,a,_ in calls)
+  modal.get_by_text(f"Все {count} документов подписаны и подтверждены оператором.",exact=False).wait_for(timeout=50000)
+  assert len([a for _,a,_ in calls if a=="dispatch"])==count
+ assert not any(a in (("open_packet","recover_incident","provision_group","enable_group","renew_group","prepare_group") if child_fixture else ("provision_group","enable_group","renew_group","prepare_group")) for _,a,_ in calls)
  assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
  assert not errors,errors
- ctx.close();print(f"PASS {width}px: explicit owner consent; exact synthetic 3+8 signature; {'uncertain stops all after first' if width==390 else '11 confirmed'}; no prep or repeat")
+ ctx.close();print(f"PASS {width}px: explicit owner consent; exact synthetic {count} signatures; no prep or repeat")
 with sync_playwright() as p:
  browser=p.chromium.launch(executable_path=os.environ.get("ERP_TEST_CHROMIUM","/tmp/chromium"),args=["--no-sandbox"])
  for width in (320,390,1280):run(browser,width)

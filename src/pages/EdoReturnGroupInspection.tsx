@@ -1,3 +1,4 @@
+import {exactRecoverySignatureGroup} from './edoReturnRecoverySign.mjs';
 import EdoReturnRecovery from './EdoReturnRecovery';
 import {recoveryRequest} from './edoReturnRecovery.mjs';
 import {incidentRequest,inspectReturnIncident,type IncidentProof} from './edoReturnIncident.mjs';
@@ -16,12 +17,13 @@ export default function EdoReturnGroupInspection({groups,disabled=false,allowSig
  const [prepOpen,setPrepOpen]=useState(false);
  const [recoveryGroup,setRecoveryGroup]=useState<Group|null>(null);
  const [signPacket,setSignPacket]=useState<Group[]|null>(null);
+ const [childSign,setChildSign]=useState<Group|null>(null);
  const signablePacket=allowSignature?exactSignaturePacket(groups):null;
  const prepPacket=exactPrepPacket(groups);
  const [results,setResults]=useState<Record<string,Result>>({}),[busy,setBusy]=useState(false);
  const [incidentProof,setIncidentProof]=useState<IncidentProof|null>(null),[incidentError,setIncidentError]=useState('');
  const generation=useRef(0),lock=useRef(false);
- const identity=JSON.stringify(groups.map(g=>[g.kind,g.batchId,g.keys.slice().sort(),g.projectionKnown,g.preparationAvailable,g.signatureAvailable,g.authorizedTitles,g.members,g.incidentKey,g.recoveryAvailable,g.recoveryChild,g.authorizedRecoveryTitles]));
+ const identity=JSON.stringify(groups.map(g=>[g.kind,g.batchId,g.keys.slice().sort(),g.projectionKnown,g.preparationAvailable,g.signatureAvailable,g.authorizedTitles,g.members,g.incidentKey,g.recoveryAvailable,g.recoverySignatureAvailable,g.recoveryChild,g.authorizedRecoveryTitles]));
  useEffect(()=>{generation.current++;lock.current=false;setResults({});setIncidentProof(null);setIncidentError('');setBusy(false);setPrepOpen(false);return()=>{generation.current++;lock.current=false}},[identity]);
  const eligible=groups.filter(g=>!g.signatureAvailable&&!g.incidentKey&&!g.recoveryChild&&!!groupInspectRequest(g));
  const total=eligible.reduce((n,g)=>n+g.count,0);
@@ -45,16 +47,17 @@ export default function EdoReturnGroupInspection({groups,disabled=false,allowSig
   const id=++generation.current;lock.current=true;setBusy(true);setIncidentProof(null);setIncidentError('');
   try{const proof=await inspectReturnIncident(g,(endpoint,body)=>supabase.functions.invoke(endpoint,{body}));if(id===generation.current)setIncidentProof(proof)}catch(e){if(id===generation.current)setIncidentError(e instanceof Error?e.message:'Проверка не подтверждена. Повтор запрещён.')}finally{if(id===generation.current){lock.current=false;setBusy(false)}}
  }
- if(!groups.length&&!signPacket&&!recoveryGroup)return null;
+ if(!groups.length&&!signPacket&&!recoveryGroup&&!childSign)return null;
  return <section aria-label="Проверка групп возвратов" style={{display:'grid',gap:8,minWidth:0}}>
   <small>Проверка оригиналов и статусов оператора. Без явного подтверждения владельца подпись не выполняется.</small>
   {signablePacket&&<button type="button" className="signature-main-action" disabled={disabled||busy||!!signPacket||prepOpen} onClick={()=>setSignPacket(signablePacket)}>Подписать 11 проверенных возвратных УПД</button>}
+  {childSign&&<EdoReturnGroupSigning groups={[childSign]} recovery onClose={()=>setChildSign(null)}/>}
   {recoveryGroup&&<EdoReturnRecovery group={recoveryGroup} onClose={()=>setRecoveryGroup(null)}/>}
   {signPacket&&<EdoReturnGroupSigning groups={signPacket} onClose={()=>setSignPacket(null)}/>}
   {eligible.length===2&&total===11&&<button type="button" className="signature-secondary-action" disabled={disabled||busy||!!signPacket} onClick={()=>void inspect(eligible)}>Проверить 11 возвратов</button>}
   {prepPacket&&<button type="button" className="signature-main-action" disabled={disabled||busy||prepOpen} onClick={()=>setPrepOpen(true)}>Подготовить 11 возвратных УПД</button>}
   {prepOpen&&prepPacket&&<EdoReturnGroupPreparation groups={groups} disabled={disabled||busy} onClose={()=>setPrepOpen(false)}/>}
-  {groups.map(g=>{const r=results[g.kind];if(g.recoveryChild)return <div key={g.kind} style={{display:"grid",gap:5,border:"1px solid #b45309",borderRadius:8,padding:10}}><b>Технический пакет восстановлен · 8 возвратов</b><small>Связь с исходным остановленным пакетом подтверждена. Подпись и отправка пока выключены; требуется отдельная сверка текущего статуса.</small></div>;if(g.incidentKey){const member=g.members.find(m=>m.documentKey===g.incidentKey);return <div key={g.kind} style={{display:'grid',gap:6,border:'1px solid #b45309',borderRadius:8,padding:10,minWidth:0}} aria-label="Остановленный пакет возвратов">
+  {groups.map(g=>{const r=results[g.kind];if(g.recoveryChild)return <div key={g.kind} style={{display:"grid",gap:5,border:"1px solid #b45309",borderRadius:8,padding:10}}><b>Технический пакет восстановлен · 8 возвратов</b><small>Связь с исходным остановленным пакетом подтверждена. Ранее подтверждённые документы не затрагиваются.</small>{allowSignature&&exactRecoverySignatureGroup(g)?<button type="button" className="signature-main-action" disabled={disabled||busy||!!childSign||!!signPacket||!!recoveryGroup} onClick={()=>setChildSign(g)}>Подписать 8 восстановленных УПД</button>:<small>Подпись и отправка пока выключены; требуется отдельная сверка текущего статуса.</small>}</div>;if(g.incidentKey){const member=g.members.find(m=>m.documentKey===g.incidentKey);return <div key={g.kind} style={{display:'grid',gap:6,border:'1px solid #b45309',borderRadius:8,padding:10,minWidth:0}} aria-label="Остановленный пакет возвратов">
    <b>Пакет остановлен · 8 возвратов</b>
    <small>1 документ требует сверки: № {member?.number??'—'}. Остальные 7 — без повторной отправки до проверки пакета.</small>
    <button type="button" className="signature-secondary-action" disabled={disabled||busy||!!signPacket||!incidentRequest(g)} onClick={()=>void inspectIncident(g)}>Проверить остановленный документ</button>
