@@ -3,6 +3,7 @@ import { supabase } from "../supabase";
 import FinanceTransactionDetailsModal from "../components/FinanceTransactionDetailsModal";
 import SupplierPaymentModal from "./purchases/SupplierPaymentModal";
 import ChzWalletPanel from "./ChzWalletPanel";
+import ChzOctoberDetailReview from "./ChzOctoberDetailReview";
 import FinanceTaxesPage from "./FinanceTaxesPage";
 
 type FinanceAccount = {
@@ -924,7 +925,7 @@ export default function FinancePage({ payroll }: { payroll?: ReactNode }) {
 
       {activeTab === "payroll" && payroll}
       {activeTab === "taxes" && <FinanceTaxesPage />}
-      {activeTab === "chz" && <ChzWalletPanel />}
+      {activeTab === "chz" && <><ChzWalletPanel /><ChzOctoberDetailReview /></>}
 
       {activeTab === "operations" && (
         <nav aria-label="Журнал операций" style={{...cardStyle, ...tabsStyle}}>
