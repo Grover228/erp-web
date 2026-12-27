@@ -8,6 +8,9 @@ const instant=n=>Number.isSafeInteger(n)&&n>0&&Number.isFinite(new Date(n).getTi
 const isoDay=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 export const moscowDay=now=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
 export function hasWorkflowCapability(s,key){return hex(key)&&s?.titleWorkflowVersion===TITLE_WORKFLOW_VERSION&&s.workflowDocumentKey===key&&s.readinessReadOnly===true;}
+// Current release permits preparation ONLY for the exact protected historical_1 pilot.
+export function hasPreparationOnlyProfile(s,key){return hasWorkflowCapability(s,key)&&s.route==='historical_1'&&s.documentKey===key&&s.prepareEnabled===true&&s.sendEnabled===false;}
+export function hasPreparationOnlyStatus(s,key){return hasCurrentTitleWorkflow(s,key)&&s.prepareEnabled===true&&s.sendEnabled===false;}
 export function hasCurrentTitleWorkflow(s,key){
  return hasWorkflowCapability(s,key)&&typeof s.prepareEnabled==='boolean'&&typeof s.sendEnabled==='boolean';
 }

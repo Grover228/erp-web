@@ -1,5 +1,5 @@
-import {hasWorkflowCapability,hasCurrentTitleWorkflow,expiredPinnedStatus,canRenewIndividual,canPrepareIndividual,validateTitleProof,verifiedReadinessReply,sameTitleIdentity,type TitleProof} from './edoCurrentTitle.mjs';
-import {SIGNING_PROFILES,formatMoney,CURRENT_INCOMING_TITLE_RENEWAL_AVAILABLE,CURRENT_INCOMING_TITLE_SIGNATURE_AVAILABLE} from './edoSigningProfiles.mjs';
+import {hasPreparationOnlyProfile,hasPreparationOnlyStatus,hasWorkflowCapability,hasCurrentTitleWorkflow,expiredPinnedStatus,canRenewIndividual,canPrepareIndividual,validateTitleProof,verifiedReadinessReply,sameTitleIdentity,type TitleProof} from './edoCurrentTitle.mjs';
+import {SIGNING_PROFILES,formatMoney,CURRENT_HISTORICAL_1_PREPARATION_AVAILABLE,CURRENT_INCOMING_TITLE_RENEWAL_AVAILABLE,CURRENT_INCOMING_TITLE_SIGNATURE_AVAILABLE} from './edoSigningProfiles.mjs';
 import {useEffect,useRef,useState} from 'react';
 import {supabase} from '../supabase';
 import {edoInvokeErrorMessage} from './edoInvokeError.mjs';
@@ -21,7 +21,7 @@ const msk=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'nu
 const statusLabels:Record<string,string>={unknown:'Статус титула не подтверждён',not_started:'Требуется проверка исходника',review:'Проверка продавца',pinned_for_manual_review:'Титул подготовлен · готовность требует сверки',sending:'Передача начата',uncertain:'Документ отправлен на сверку. Повторная подпись недоступна.',needs_review:'Требует сверки в ЭДО',provider_confirmed:'Подписан и подтверждён оператором',provider_confirmed_archive:'Подписан в ЭДО · точный титул совпал',provider_signed_archive:'Подписан в ЭДО · титул требует дополнительной сверки'};
 const terminal=(s:string)=>['sending','uncertain','needs_review','provider_confirmed','provider_confirmed_archive','provider_signed_archive'].includes(s);
 const successful=(s:string)=>['provider_confirmed','provider_confirmed_archive'].includes(s);
-export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,flow="crpt_november",historicalProfile}:{documentKey:string;disabled:boolean;onBusyChange?:(busy:boolean)=>void;historicalProfile?:HistoricalProfile;flow?:"crpt_november"|"ozon_november"|"ozon_october"|"shop_november"|"shop_october"}){
+export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,flow="crpt_november",historicalProfile,preparationScopeAllowed=false}:{documentKey:string;disabled:boolean;onBusyChange?:(busy:boolean)=>void;historicalProfile?:HistoricalProfile;preparationScopeAllowed?:boolean;flow?:"crpt_november"|"ozon_november"|"ozon_october"|"shop_november"|"shop_october"}){
  const historical=!!historicalProfile;
  const exactHistorical=historicalProfile&&historicalProfile.documentKey===documentKey&&hex(documentKey)&&Object.hasOwn(HISTORICAL_ROUTES,historicalProfile.route)&&typeof historicalProfile.number==='string'&&historicalProfile.number.length>0&&historicalProfile.number.length<=120&&Number.isSafeInteger(historicalProfile.amountMinor)&&historicalProfile.amountMinor>0&&/^\d{4}-\d{2}-\d{2}$/.test(historicalProfile.date)&&typeof historicalProfile.name==='string'&&historicalProfile.name.length<=180?{...historicalProfile,endpoint:HISTORICAL_ROUTES[historicalProfile.route]}:null;
  const historyAllowed=!historical||(HISTORICAL_RELEASE_ENABLED&&exactHistorical?.prepareEnabled===true);
@@ -33,7 +33,8 @@ export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,
  const workflowCapable=hasWorkflowCapability(profile,documentKey);
  const workflow=useRef<unknown>(null);
  const [workflowStatus,setWorkflowStatus]=useState<any>(null),[titleProof,setTitleProof]=useState<TitleProof|null>(null);
- const renewalAvailable=CURRENT_INCOMING_TITLE_RENEWAL_AVAILABLE&&workflowCapable;
+ const preparationOnly=CURRENT_HISTORICAL_1_PREPARATION_AVAILABLE&&preparationScopeAllowed&&hasPreparationOnlyProfile(exactHistorical,documentKey);
+ const renewalAvailable=preparationOnly||(CURRENT_INCOMING_TITLE_RENEWAL_AVAILABLE&&workflowCapable);
  const signatureAvailable=CURRENT_INCOMING_TITLE_SIGNATURE_AVAILABLE&&workflowCapable;
  const [source,setSource]=useState<Source|null>(null),[urls,setUrls]=useState<string[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[stage,setStage]=useState('');
  const [proof,setProof]=useState<Proof|null>(null),[buyer,setBuyer]=useState<Buyer|null>(null),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState(''),[status,setStatus]=useState('unknown');
@@ -45,14 +46,14 @@ export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,
   if(!historyAllowed)throw Error('Исторический маршрут пока отключён');
   if(action==='status'&&!renewalAvailable&&!signatureAvailable)throw Error('Новый маршрут статуса не подключён');
   if(action!=='source'&&action!=='status'){
-   if(!hasCurrentTitleWorkflow(workflow.current,documentKey))throw Error('Текущий маршрут ЭДО не подтверждён');
+   if(!hasCurrentTitleWorkflow(workflow.current,documentKey)||preparationOnly&&!hasPreparationOnlyStatus(workflow.current,documentKey))throw Error('Текущий маршрут ЭДО не подтверждён');
    if(['begin_review','renew_expired','prepare'].includes(action)?!renewalAvailable:!['readiness','buyer_payload','dispatch'].includes(action)||!signatureAvailable)throw Error('Требуется обновить титул');
   }
   const {data,error:e}=await supabase.functions.invoke(profile?.endpoint||'edo-crpt-november-pilot',{body:{action,documentKey,...extra}});
   if(e)throw Error(await edoInvokeErrorMessage(e));if(!data||data.error)throw Error(data?.error||'Ответ ЭДО не подтверждён');return data;
  }
  function applyStatus(r:any){
-  if(!statusLabels[r.status])throw Error('Неизвестный статус ЭДО');
+  if(!statusLabels[r.status]||preparationOnly&&!hasPreparationOnlyStatus(r,documentKey)){workflow.current=null;setWorkflowStatus(null);setStatus('unknown');throw Error('Маршрут подготовки не подтверждён');}
   setStatus(r.status);workflow.current=hasCurrentTitleWorkflow(r,documentKey)?r:null;setWorkflowStatus(workflow.current);
   if(successful(r.status)||r.status==='provider_signed_archive')window.dispatchEvent(new Event('erp:signature-updated'));
   if(terminal(r.status)){attempt.current=true;setAttempted(true);setBuyer(null);setTitleProof(null);setCerts([]);setThumb('')}
@@ -128,7 +129,7 @@ export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,
    const fresh=await refreshStatus();if(!canRenewIndividual(fresh,documentKey)||fresh.sourceHash!==existing.sourceHash||fresh.buyerHash!==existing.buyerHash)throw Error('Состояние титула изменилось. Ничего не обновлено.');
    const next=await invoke('renew_expired',{confirmed:true}) as Challenge&{status:string};validate(next);
    if(next.status!=='review'||!uuid(next.nonce)||!Number.isFinite(next.expiresAt)||next.expiresAt<=Date.now()||next.expectedXmlHash!==s.expectedXmlHash||next.expectedSignatureHash!==s.expectedSignatureHash||next.operatorPdfHash!==s.operatorPdfHash||next.sourceBuyerNameMismatchAcknowledgmentRequired!==s.sourceBuyerNameMismatchAcknowledgmentRequired)throw Error('Новая проверка не подтверждена. Закройте карточку и проверьте статус.');
-   setBuyer(null);setProof(null);setTitleProof(null);setCerts([]);setThumb('');applyStatus(next);await refreshStatus();
+   setBuyer(null);setProof(null);setTitleProof(null);setCerts([]);setThumb('');if(preparationOnly){const reset=await refreshStatus();if(!canPrepareIndividual(reset,documentKey)||reset.sourceHash!==s.expectedXmlHash)throw Error('Обновление не подтверждено. Проверьте статус.');}else{applyStatus(next);await refreshStatus();}
    setNotice('Старая подготовка закрыта. Отдельно проверьте оригинал и подготовьте новый титул; подпись и отправка не выполнены.');
   });
  }
@@ -145,8 +146,8 @@ export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,
    if(!window.confirm(message)){setNotice('Подготовка отменена. Ничего не отправлено.');return}
    const {c,r}=verified;if(!verified||c.expiresAt<=Date.now()||date!==msk())throw Error('Время проверки истекло. Начните проверку заново.');
    setStage('Готовим титул покупателя…');const review={nonce:c.nonce,explicitOwnerAttestation:true,localCryptoProExactBytesValid:true,localCryptoProChainValid:true,localCryptoProRepresentativeInnMatch:true,operatorPdfHash:s.operatorPdfHash,operatorAuthorityAttestationAccepted:true,sourceDateMismatchAcknowledged:!delegated,sourceBuyerNameMismatchAcknowledged:s.sourceBuyerNameMismatchAcknowledgmentRequired,sellerHash:r.xmlHash,sellerSignatureHash:r.signatureHash,certThumbprint:r.certThumbprint,authorityConfirmed:true,acceptanceBasis:historical?'historical_external_act_verified_erp_period_unavailable':'actual_services_without_discrepancy',acceptanceDate:date};
-   const prepared=await invoke('prepare',{review});if(prepared.status!=='pinned_for_manual_review'||!hex(prepared.buyerHash))throw Error('Титул не подготовлен');
-   setBuyer(null);setTitleProof(null);setCerts([]);setThumb('');await refreshStatus();setNotice('Титул подготовлен. Отдельно проверьте его актуальность; подпись и отправка не выполнены.');
+   const prepared=await invoke('prepare',{review});if(prepared.status!=='pinned_for_manual_review'||!hex(prepared.buyerHash)||preparationOnly&&(prepared.sendEnabled!==false||prepared.localReviewAttested!==true||prepared.buyerIssueDate!==date||!Number.isFinite(prepared.buyerExpiresAt)||prepared.buyerExpiresAt<=Date.now()))throw Error('Титул не подтверждён');
+   setBuyer(null);setTitleProof(null);setCerts([]);setThumb('');const refreshed=await refreshStatus();if(preparationOnly&&(refreshed.status!=='pinned_for_manual_review'||refreshed.buyerHash!==prepared.buyerHash||refreshed.sourceHash!==s.expectedXmlHash||refreshed.localReviewAttested!==true||refreshed.buyerIssueDate!==date||refreshed.buyerExpiresAt!==prepared.buyerExpiresAt||refreshed.eventKnown!==false||refreshed.providerStatus!==null))throw Error('Подготовленный титул требует повторной проверки');setNotice(preparationOnly?'Титул подготовлен. Подпись и отправка пока выключены.':'Титул подготовлен. Отдельно проверьте его актуальность; подпись и отправка не выполнены.');
   });
  }
  async function checkBuyerTitle(){
@@ -154,14 +155,15 @@ export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,
   await work(async()=>{const existing=await refreshStatus();if(!hasCurrentTitleWorkflow(existing,documentKey)||existing.status!=='pinned_for_manual_review'||expiredPinnedStatus(existing))throw Error('Требуется обновить титул');const s=await loadOriginal();await getBuyer(s);setNotice('Титул и текущая готовность подтверждены. Подпись и отправка ещё не выполнялись.');});
  }
  useEffect(()=>{if(renewalAvailable||signatureAvailable)void work(async()=>{await refreshStatus()})},[documentKey,historyAllowed,renewalAvailable,signatureAvailable]);
- return <div className="edo-archive__detail edo-archive__signature"><div className="edo-archive__head"><b>{historical?"Исторический УПД · ручная подпись":profile?"Ручная подпись · Ozon "+formatMoney(profile.amountMinor):"Электронная подпись УПД"}</b><small role="status">{statusLabels[status]}</small></div>
+ return <div className="edo-archive__detail edo-archive__signature"><div className="edo-archive__head"><b>{historical?preparationOnly?"Исторический УПД · подготовка титула":"Исторический УПД · ручная подпись":profile?"Ручная подпись · Ozon "+formatMoney(profile.amountMinor):"Электронная подпись УПД"}</b><small role="status">{statusLabels[status]}</small></div>
+  {preparationOnly&&<p role="status">Доступна только подготовка титула. Подпись и отправка выключены.</p>}
   {historical&&!historyAllowed&&<p role="status">Маршрут подготовки и отправки выключен до проверки доверия. Исторические суммы не считаются текущей задолженностью.</p>}
   {busy&&<small role="status">{stage||'Проверяем…'}</small>}{error&&<small role="alert" className="edo-archive__warn">{error}</small>}{notice&&<small role="status">{notice}</small>}
   {successful(status)&&<p role="status" style={{color:'#16803c',fontWeight:700}}>✓ Документ подписан; повторная отправка не нужна.</p>}
   {!renewalAvailable&&!signatureAvailable&&!terminal(status)&&<p role="status" className="edo-archive__warn">Требуется обновить титул. Новый маршрут ещё не подключён; подпись недоступна, оригинал можно проверить.</p>}
   {renewalAvailable&&expiredPinnedStatus(workflowStatus)&&<p role="status">Старый неподписанный титул истёк. Подписывать его нельзя.</p>}
-  {renewalAvailable&&canRenewIndividual(workflowStatus,documentKey)&&!attempted&&<button type="button" className="edo-archive__primary" disabled={disabled||busy} onClick={()=>void renewExpired()}>Обновить просроченный титул</button>}
-  {renewalAvailable&&canPrepareIndividual(workflowStatus,documentKey)&&!attempted&&!buyer&&<button className="edo-archive__primary" type="button" disabled={disabled||busy} onClick={()=>void oneClick()}>Проверить и подготовить</button>}
+  {renewalAvailable&&canRenewIndividual(workflowStatus,documentKey)&&!attempted&&<button type="button" className="edo-archive__primary" disabled={disabled||busy} onClick={()=>void renewExpired()}>{preparationOnly?"Обновить титул":"Обновить просроченный титул"}</button>}
+  {renewalAvailable&&canPrepareIndividual(workflowStatus,documentKey)&&!attempted&&!buyer&&<button className="edo-archive__primary" type="button" disabled={disabled||busy} onClick={()=>void oneClick()}>{preparationOnly?"Подготовить титул":"Проверить и подготовить"}</button>}
   {signatureAvailable&&status==='pinned_for_manual_review'&&!expiredPinnedStatus(workflowStatus)&&!attempted&&!buyer&&<button className="edo-archive__primary" type="button" disabled={disabled||busy} onClick={()=>void checkBuyerTitle()}>Проверить актуальность титула</button>}
   {signatureAvailable&&buyer&&!attempted&&certs.length>1&&<label>Сертификат владельца<select value={thumb} onChange={e=>setThumb(e.target.value)} disabled={busy}><option value="">Выберите УКЭП</option>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName} · до {new Date(c.validTo).toLocaleDateString('ru-RU')}</option>)}</select></label>}
   {signatureAvailable&&buyer&&!attempted&&<button className="edo-archive__primary" disabled={disabled||busy||!source||!thumb||!titleProof} onClick={()=>void work(async()=>{const cert=certs.find(c=>c.thumbprint===thumb);if(source&&cert)await signAndDispatch(source,buyer,cert)})}>Подписать и отправить Рутокеном</button>}
