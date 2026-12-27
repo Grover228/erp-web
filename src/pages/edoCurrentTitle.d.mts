@@ -13,3 +13,6 @@ export function verifiedReadinessReply(s:unknown,key:string,expected?:ExpectedTi
 export function sameTitleIdentity(a:TitleProof|null,b:TitleProof|null):boolean;
 export function sharedTitleReplies(feed:unknown):unknown[];
 export function verifiedReadyTitleCandidates<T extends {documentKey:string;profile:string;returnGoods?:boolean;batchId?:string;garmentDocumentary?:boolean}>(routes:T[],replies:unknown[],now?:number):T[];
+
+export function hasPreparationOnlyProfile(s:unknown,key:unknown):boolean;
+export function hasPreparationOnlyStatus(s:unknown,key:unknown):boolean;
