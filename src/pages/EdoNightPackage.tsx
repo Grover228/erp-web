@@ -3,10 +3,11 @@ import {supabase} from '../supabase';
 import EdoNightSourceReview from './EdoNightSourceReview';
 import EdoOctoberReportReview from './EdoOctoberReportReview';
 import {ACT_CABINET_URL} from './edoNightReview.mjs';
-import {buildNightPackage,economicState,packageActionState,remainingReview,selectReviewKeys,checkNightPackageSource,packageKinds,packageNames,expectedNightPackage} from './edoNightPackage.mjs';
+import {buildNightPackage,economicState,packageActionState,remainingReview,selectReviewKeys,checkNightPackageSource,packageKinds,packageNames,incomingReviewMatrix} from './edoNightPackage.mjs';
 type Result={state:'checking'|'verified'|'unconfirmed';message?:string};
 export default function EdoNightPackage({report,feed,disabled,onOpenArchive,signableKeys=[],titleRefreshKeys=[],preparationKeys=[],manualSignatureKeys=[],onOpenSigning,current=true}:{report:any;feed:unknown;disabled:boolean;onOpenArchive:(key:string)=>void;signableKeys?:string[];titleRefreshKeys?:string[];preparationKeys?:string[];manualSignatureKeys?:string[];onOpenSigning?:(keys:string[])=>void;current?:boolean}){
  const pkg=useMemo(()=>buildNightPackage(report,feed),[report,feed]);
+ const matrix=useMemo(()=>incomingReviewMatrix(report?.wholeHistory?report.documents:null,feed),[report,feed]);
  const [selected,setSelected]=useState<string[]>([]),[results,setResults]=useState<Record<string,Result>>({}),[busy,setBusy]=useState(false),[stopping,setStopping]=useState(false),[opened,setOpened]=useState<string|null>(null),[filter,setFilter]=useState<'all'|'selected'>('all');
  const run=useRef(0),lock=useRef(false),stopRequested=useRef(false),modal=useRef<HTMLDialogElement>(null);
  useEffect(()=>{run.current++;lock.current=false;stopRequested.current=false;setBusy(false);setStopping(false);setSelected([]);setResults({});setOpened(null);setFilter('all');return()=>{run.current++;lock.current=false}},[pkg]);
@@ -44,11 +45,13 @@ export default function EdoNightPackage({report,feed,disabled,onOpenArchive,sign
  const count=selectedKeys.length;
  const showItems=(kind:string)=>pkg.rows.filter(x=>x.row.sourceKind===kind&&(filter==='all'||selectedKeys.includes(x.row.documentKey)));
  return <section className="edo-package" aria-label="Пакет старых входящих">
-  <header className="edo-package__head"><div><h3>Пакет старых входящих · {pkg.total}</h3><small>Сверка на {pkg.asOf}. Точное совпадение с архивом: {pkg.exact} из {pkg.total}.</small></div><strong className="edo-package__legal">{availableSigningKeys.length?`Маршрут подписи доступен для ${availableSigningKeys.length} УПД`:titleRefreshKeys.length?`Требуется обновить титул: ${titleRefreshKeys.length}`:'Подпись из этого пакета не включена'}</strong></header>
+  <header className="edo-package__head"><div><h3>Пакет старых входящих · {pkg.total}</h3>{matrix&&<small>Всего ожидают в архиве: {matrix.pending}.</small>}<small>Сверка на {pkg.asOf}. Точное совпадение с архивом: {pkg.exact} из {pkg.total}.</small></div><strong className="edo-package__legal">{availableSigningKeys.length?`Маршрут подписи доступен для ${availableSigningKeys.length} УПД`:'Подпись из этого пакета не включена'}</strong></header>
+  {matrix?.groups.map(g=><div className="edo-package__result" key={g.kind}><b>{g.kind==="return_unmarked"?"Возвраты без маркировки":"Документальная сверка одежды"} ({g.count})</b><p>{g.expiredUnsent?"Старые титулы просрочены, отправка не подтверждена.":"Актуальность титулов требует проверки."}</p><button type="button" disabled>Подготовить группу ({g.count}) · пока недоступно</button></div>)}
+  {matrix&&matrix.uncertain.length>0&&<small role="status">Неопределённый статус: {matrix.uncertain.length} · требуется сверка, не повторяйте отправку.</small>}
   {pkg.counts.act>0&&<div className="edo-package__result edo-package__result--warning"><b>Акты сверки ({pkg.counts.act})</b> · отдельный маршрут оператора. Проверка и список доступны здесь; подпись PDF в официальном кабинете. <a href={ACT_CABINET_URL} target="_blank" rel="noopener noreferrer">Открыть кабинет</a></div>}
   <EdoOctoberReportReview disabled={disabled||busy}/>
   <div className="edo-package__summary">{packageKinds.map(kind=><span key={kind}><b>{pkg.counts[kind]}</b> {packageNames[kind]}</span>)}</div>
-  {!pkg.expected&&<p role="alert" className="edo-archive__warn">Пакет отличается от ожидаемых {expectedNightPackage.service} / {expectedNightPackage.act} / {expectedNightPackage.return}. Показаны только фактически полученные строки; недостающие не подставляются.</p>}
+  {!pkg.expected&&<p role="alert" className="edo-archive__warn">Показан актуальный состав ожидающих документов по защищённой сверке. Закрытые документы остаются в архиве; неподтверждённые источники не добавляются автоматически.</p>}
   {pkg.unattached>0&&<small role="alert">В текущем архиве ещё {pkg.unattached} входящих без однозначной принадлежности этому пакету.</small>}
   {pkg.exact!==pkg.total&&<small role="alert">Строки без точного источника показаны отдельно: сверка не подтверждена. При расхождении метаданных источник не открывается.</small>}
   <div className="edo-package__actions">
@@ -72,7 +75,7 @@ export default function EdoNightPackage({report,feed,disabled,onOpenArchive,sign
    </article>})}</div></details>)}
   {actual&&<dialog ref={modal} className="edo-archive__modal" aria-labelledby="edo-package-modal-title" onCancel={e=>{e.preventDefault();setOpened(null)}} onClick={e=>{if(e.target===e.currentTarget)setOpened(null)}}>
    <div className="edo-archive__modal-shell"><header className="edo-archive__modal-header"><div><small>Сверка выбранного документа</small><h2 id="edo-package-modal-title">{actual.row.label}</h2></div><button type="button" aria-label="Закрыть сверку" onClick={()=>setOpened(null)}>✕</button></header>
-   <div className="edo-archive__modal-body"><>{actual.exact?<EdoNightSourceReview key={actual.row.documentKey} row={{...actual.row,asOf:pkg.asOf}} documentKey={actual.row.documentKey} disabled={disabled||busy}/>:<section className="edo-archive__detail"><b>Точный источник не подтверждён</b><p>{actual.row.evidence}</p><p>{actual.row.difference}</p><button type="button" disabled={disabled||busy} onClick={()=>{const key=actual.row.documentKey;setOpened(null);onOpenArchive(key)}}>Открыть карточку архива</button></section>}<p>{remainingReview(actual)}</p>{titleRefreshKeys.includes(actual.row.documentKey)&&<button type="button" disabled={disabled||busy} onClick={()=>{const key=actual.row.documentKey;setOpened(null);onOpenArchive(key)}}>Открыть карточку титула</button>}</></div>
+   <div className="edo-archive__modal-body"><>{actual.exact?<EdoNightSourceReview key={actual.row.documentKey} row={{...actual.row,asOf:pkg.asOf}} documentKey={actual.row.documentKey} disabled={disabled||busy}/>:<section className="edo-archive__detail"><b>Точный источник не подтверждён</b><p>{actual.row.evidence}</p><p>{actual.row.difference}</p><button type="button" disabled={disabled||busy} onClick={()=>{const key=actual.row.documentKey;setOpened(null);onOpenArchive(key)}}>Открыть карточку архива</button></section>}<p>{remainingReview(actual)}</p>{actual.exact&&actual.row.sourceKind!=="act"&&<button type="button" disabled={disabled||busy} onClick={()=>{const key=actual.row.documentKey;setOpened(null);onOpenArchive(key)}}>Открыть карточку титула</button>}</></div>
    <footer className="edo-archive__modal-footer"><small>Только проверка. Никаких подписей и отправок.</small><button type="button" onClick={()=>setOpened(null)}>Закрыть</button></footer></div>
   </dialog>}
  </section>

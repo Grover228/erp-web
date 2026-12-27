@@ -112,8 +112,8 @@ def run(browser,width):
  assert panel.locator(".edo-package__row").count()==21
  assert panel.locator(".edo-package__row[data-tone=ok]").count()==0, "economically matched acts or expired titles must not be green"
  assert panel.get_by_text("Подписание отдельно",exact=True).count()==7
- assert panel.get_by_text("Требуется проверка",exact=True).count()==12
- assert panel.get_by_text("Требуется обновить титул",exact=True).count()==(1 if renewal_fixture else 2)
+ assert panel.get_by_text("Требуется проверка",exact=True).count()==(13 if renewal_fixture else 14)
+ assert panel.get_by_text("Требуется обновить титул",exact=True).count()==0
  assert panel.get_by_text("Доступна подготовка титула",exact=True).count()==(1 if renewal_fixture else 0)
  assert page.get_by_role("button",name="Подписать готовые (0)").is_disabled()
  assert "20 из 21" in panel.inner_text()

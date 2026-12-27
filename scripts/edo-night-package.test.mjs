@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
-import {buildNightPackage,economicState,packageActionState,remainingReview,selectReviewKeys,checkNightPackageSource} from '../src/pages/edoNightPackage.mjs';
+import {buildNightPackage,incomingReviewMatrix,economicState,packageActionState,remainingReview,selectReviewKeys,checkNightPackageSource} from '../src/pages/edoNightPackage.mjs';
 import {hashBytes} from '../src/integrations/edoRepresentativeCryptoReview.mjs';
 const key=n=>n.toString(16).padStart(64,'0');
 const kinds=[...Array(3).fill('service'),...Array(7).fill('act'),...Array(11).fill('return')],type={service:524,act:null,return:520};
@@ -49,3 +49,20 @@ test('legal action tone not economic match; exact signable live title only, act/
 });
 
 test('eligible route with no current title is orange, not green',()=>{const p=buildNightPackage({...report,documents:docs.map(d=>({...d,status:3}))},feed),service=p.rows[0],key=service.row.documentKey;assert.deepEqual(packageActionState(service,[],true,[key]),{tone:'hold',label:'Требуется обновить титул'});});
+
+test('post-pilot matrix counts exact pending 20, two validated return groups, uncertain not renewable and unmapped service',()=>{
+ const pendingDocs=docs.map((d,i)=>({...d,status:i===0?4:3,needsOurSignature:i!==0}));
+ const currentRows=rows.filter((_,i)=>i>1).map((r,i)=>({...r,group:r.sourceKind==='return'?'receipt':r.group}));
+ // Remaining 19: one exact uncertain service, seven acts, eleven returns;
+ // second service not in protected feed remains visible only as unmapped.
+ const uncertainRow=rows[1];
+ const actual=[{...uncertainRow,journalProjection:{readOnly:true,state:'uncertain',eventKnown:false,providerStatus:null,renewalAvailable:false}},...currentRows.filter(r=>r.sourceKind!=='service')];
+ const rets=actual.filter(r=>r.sourceKind==='return');
+ for(let i=0;i<rets.length;i++){const r=rets[i],marked=i>=3;const route=marked?'ozon_garment_documentary_batch':'ozon_unmarked_return_batch';r[marked?'garmentReturnManualProfile':'unmarkedReturnManualProfile']={route,documentKey:r.documentKey,number:r.number,amountMinor:r.totalMinor,date:r.date,receiptDate:r.date,name:'Synthetic',pilotNumber:String(i+1),batchId:marked?'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa':'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',prepareEnabled:false,sendEnabled:false,...(marked?{caveatVersion:'garment-documentary-receipt-no-kiz-v1',markingMovementConfirmed:false,operatorAutomaticGisForwardingPossible:true}:{})};}
+ const f={...feed,rows:actual};
+ const groups=[{kind:'return_unmarked',size:3,batchId:rets[0].unmarkedReturnManualProfile.batchId,documentKeys:rets.slice(0,3).map(r=>r.documentKey)},{kind:'return_documentary',size:8,batchId:rets[3].garmentReturnManualProfile.batchId,documentKeys:rets.slice(3).map(r=>r.documentKey)}].map(x=>({...x,version:'current-return-group-v1',readOnly:true,scope:'group',prepareEnabled:false,sendEnabled:false,allExpiredUnsent:true}));
+ const m=incomingReviewMatrix(pendingDocs,{...f,returnTitleWorkflows:groups});assert.equal(m.pending,20);assert.equal(m.exact,19);assert.equal(m.unmapped,1);assert.deepEqual(m.uncertain,[uncertainRow.documentKey]);assert.equal(m.acts,7);assert.equal(m.services,1);assert.equal(m.returns,11);assert.deepEqual(m.groups.map(x=>[x.count,x.expiredUnsent]),[[3,true],[8,true]]);
+ const p=buildNightPackage({...report,documents:pendingDocs},f);assert.equal(p.unattached,1);assert.equal(packageActionState(p.rows[0],[],true,[uncertainRow.documentKey]).label,'Статус не определён · нужна сверка');
+ const bad=incomingReviewMatrix(pendingDocs,{...f,returnTitleWorkflows:groups.map(x=>({...x,sendEnabled:true}))});assert.ok(bad.groups.every(g=>!g.expiredUnsent&&!g.projectionKnown));
+ assert.equal(incomingReviewMatrix(pendingDocs,null),null);
+});

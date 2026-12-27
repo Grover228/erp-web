@@ -84,7 +84,7 @@ export function preparationOnlyKeys(docs,feed){
  return rows.length===1?[rows[0].documentKey]:[];
 }
 // The individual service pilot is mutually exclusive with preparation and not part of any batch.
-export const CURRENT_HISTORICAL_1_SIGNATURE_AVAILABLE=true;
+export const CURRENT_HISTORICAL_1_SIGNATURE_AVAILABLE=false;
 export function signatureOnlyKeys(docs,feed){
  if(!CURRENT_HISTORICAL_1_SIGNATURE_AVAILABLE||!Array.isArray(docs)||!validNightFeed(feed))return [];
  const rows=docs.filter(doc=>[3,13].includes(doc.status)&&doc.closedPackage!==true&&doc.titleSigned!==true&&doc.direction==='incoming'&&doc.type===524&&doc.needsOurSignature===true).filter(doc=>{const x=historicalManualProfile(nightMatch(doc,docs,feed));return hasSignatureOnlyProfile(x,doc.documentKey);});

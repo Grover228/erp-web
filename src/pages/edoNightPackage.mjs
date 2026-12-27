@@ -1,4 +1,4 @@
-import {nightMatch,validNightFeed,verifyNightSource,sourceRoutes} from './edoNightReview.mjs';
+import {nightMatch,validNightFeed,verifyNightSource,sourceRoutes,unmarkedReturnManualProfile,garmentReturnManualProfile} from './edoNightReview.mjs';
 import {decodeBytes,hashBytes} from '../integrations/edoRepresentativeCryptoReview.mjs';
 // Count expected for this review request, not a whitelist of private records.
 export const expectedNightPackage=Object.freeze({service:3,act:7,return:11});
@@ -32,6 +32,29 @@ export function buildNightPackage(report,feed){
  const counts=Object.fromEntries(packageKinds.map(k=>[k,rows.filter(x=>x.row.sourceKind===k).length]));
  return {rows,counts,total:rows.length,exact:rows.filter(x=>x.exact).length,expected:packageKinds.every(k=>counts[k]===expectedNightPackage[k]),asOf:feed.asOf,unattached:pending.filter(d=>!rows.some(x=>x.row.documentKey===d.documentKey)).length};
 }
+// Read-only operational projection. Do not infer renewal from capability flags.
+export function incomingReviewMatrix(docs,feed){
+ if(!Array.isArray(docs)||!validNightFeed(feed))return null;
+ const pending=docs.filter(d=>d.direction==='incoming'&&d.needsOurSignature===true&&[3,13].includes(d.status));
+ const exact=pending.map(d=>nightMatch(d,docs,feed)).filter(Boolean);
+ const uncertain=exact.filter(r=>r.journalProjection?.readOnly===true&&r.journalProjection.state==='uncertain').map(r=>r.documentKey);
+ const group=(kind,size,profile)=>{
+  const rows=exact.filter(r=>profile(r));
+  const profiles=rows.map(profile);
+  if(rows.length!==size||new Set(profiles.map(x=>x.batchId)).size!==1||new Set(profiles.map(x=>x.pilotNumber)).size!==size)return null;
+  const keys=rows.map(r=>r.documentKey),batchId=profiles[0].batchId;
+  const matches=Array.isArray(feed.returnTitleWorkflows)?feed.returnTitleWorkflows.filter(x=>x?.kind===kind):[];
+  const proof=matches.length===1?matches[0]:null;
+  const complete=proof?.version==='current-return-group-v1'&&proof.readOnly===true&&proof.scope==='group'&&proof.batchId===batchId&&proof.size===size&&Array.isArray(proof.documentKeys)&&proof.documentKeys.length===size&&new Set(proof.documentKeys).size===size&&keys.every(k=>proof.documentKeys.includes(k))&&proof.prepareEnabled===false&&proof.sendEnabled===false;
+  return {kind,count:size,keys,expiredUnsent:complete&&proof.allExpiredUnsent===true,projectionKnown:!!complete};
+ };
+ const groups=[group('return_unmarked',3,unmarkedReturnManualProfile),group('return_documentary',8,garmentReturnManualProfile)].filter(Boolean);
+ const grouped=new Set(groups.flatMap(x=>x.keys));
+ const knownKeys=new Set(exact.map(x=>x.documentKey));
+ return {pending:pending.length,exact:exact.length,uncertain,groups,returns:exact.filter(r=>r.sourceKind==='return').length,
+  ungroupedReturns:exact.filter(r=>r.sourceKind==='return'&&!grouped.has(r.documentKey)).length,
+  acts:exact.filter(r=>r.sourceKind==='act').length,services:exact.filter(r=>r.sourceKind==='service').length,unmapped:pending.filter(d=>!knownKeys.has(d.documentKey)).length};
+}
 export function economicState(item){
  const r=item.row;
  if(item.match==='no_source')return {tone:'hold',label:'Требуется дополнительная сверка · источник не подтверждён'};
@@ -47,6 +70,7 @@ export function packageActionState(item,signableKeys,current=true,titleRefreshKe
  const row=item?.row;
  if(current&&item?.exact===true&&item.match==='exact'&&item.selectable===true&&row?.sourceKind!=='act'&&[3,13].includes(item.archiveStatus)&&item.closedTitle!==true&&Array.isArray(signableKeys)&&signableKeys.includes(row.documentKey))
   return {tone:'ok',label:'Готов к подписи'};
+ if(item?.exact===true&&row?.journalProjection?.readOnly===true&&row.journalProjection.state==='uncertain')return {tone:'hold',label:'Статус не определён · нужна сверка'};
  if(item?.exact===true&&row?.sourceKind!=='act'&&titleRefreshKeys.includes(row?.documentKey))return {tone:'hold',label:'Требуется обновить титул'};
  if(current&&item?.exact===true&&row?.sourceKind==='act')
   return {tone:'hold',label:'Подписание отдельно'};
