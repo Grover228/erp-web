@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local development assistant artifacts
+.graphify-venv/
+.graphify-uv-cache/
+graphify-out/
