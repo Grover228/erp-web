@@ -1,3 +1,4 @@
+import {verifiedReadyTitleCandidates} from './edoCurrentTitle.mjs';
 import {nightMatch,validNightFeed,historicalManualProfile,unmarkedReturnManualProfile,garmentReturnManualProfile} from './edoNightReview.mjs';
 // Only explicitly enabled, transaction-specific document profiles.
 // Backend still checks exact opaque key and frozen original hash before preparation.
@@ -73,4 +74,7 @@ export function batchConsent(candidates,date){
 // is no evidence of issue date, expiry, valid FIO or an unambiguous event.
 // Never infer legal readiness from prepareEnabled/sendEnabled or archive status.
 export const CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE=false;
-export function readyTitleCandidates(_routeCandidates){return [];}
+// Individual renewal has a separate release approval; no candidate route may self-enable it.
+export const CURRENT_INCOMING_TITLE_RENEWAL_AVAILABLE=false;
+export const CURRENT_INCOMING_TITLE_SIGNATURE_AVAILABLE=false;
+export function readyTitleCandidates(routeCandidates,authoritativeReplies=[],now=Date.now()){return CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE?verifiedReadyTitleCandidates(routeCandidates,authoritativeReplies,now):[];}

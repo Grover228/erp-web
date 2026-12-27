@@ -10,4 +10,6 @@ export function formatBatchTotals(candidates:SigningCandidate[]):string;
 export function normalizeBatchSelection(rows:SigningCandidate[],selected:string[],toggleKey?:string):string[];
 
 export const CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE:false;
-export function readyTitleCandidates(routeCandidates:SigningCandidate[]):SigningCandidate[];
+export const CURRENT_INCOMING_TITLE_RENEWAL_AVAILABLE:false;
+export const CURRENT_INCOMING_TITLE_SIGNATURE_AVAILABLE:false;
+export function readyTitleCandidates(routeCandidates:SigningCandidate[],authoritativeReplies?:unknown[],now?:number):SigningCandidate[];

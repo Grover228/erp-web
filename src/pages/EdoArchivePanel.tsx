@@ -12,6 +12,7 @@ import EdoPdfReview from "./EdoPdfReview";
 import EdoExactSourceReview from "./EdoExactSourceReview";
 import EdoFineFitSourceReview from "./EdoFineFitSourceReview";
 import {classifyPending} from "./edoTriage.mjs";
+import {sharedTitleReplies} from "./edoCurrentTitle.mjs";
 import {signableCandidates,readyTitleCandidates} from "./edoSigningProfiles.mjs";
 import EdoBatchSigning from "./EdoBatchSigning";
 import {EdoConnection} from "./ConnectionsCenter";
@@ -64,7 +65,7 @@ export default function EdoArchivePanel({autoLoad=false,authEnabled=null}:{autoL
  const pending=(report?.documents||[]).filter(available).sort((a,b)=>Number(b.party==="Ozon")-Number(a.party==="Ozon"));
  const groups=classifyPending(report?.documents||[],triage);
  const routes=signableCandidates(groups,report?.wholeHistory?report.documents:[],nightFeed);
- const signable=readyTitleCandidates(routes);
+ const signable=readyTitleCandidates(routes,sharedTitleReplies(nightFeed));
  const titleRefreshKeys=new Set(routes.filter(c=>!signable.some(x=>x.documentKey===c.documentKey)).map(c=>c.documentKey));
  const triageRows=new Map([...groups.reconciled,...groups.hold].map(x=>[x.doc.documentKey,x]));
  const signableKeys=new Set(signable.map(x=>x.documentKey));
@@ -138,6 +139,7 @@ export default function EdoArchivePanel({autoLoad=false,authEnabled=null}:{autoL
    {current.metadata.documentKey&&current.content?.number==="149406170"&&routes.some(x=>x.documentKey===current.metadata.documentKey&&x.profile==="shop_november")&&<EdoExactSourceReview flow="shop_november" key={"source-shop-nov-"+current.metadata.documentKey} documentKey={current.metadata.documentKey} disabled={busy||stop} onBusyChange={setSignatureBusy}/>}
    {current.metadata.documentKey&&current.content?.number==="126840101"&&routes.some(x=>x.documentKey===current.metadata.documentKey&&x.profile==="shop_october")&&<EdoExactSourceReview flow="shop_october" key={"source-shop-oct-"+current.metadata.documentKey} documentKey={current.metadata.documentKey} disabled={busy||stop} onBusyChange={setSignatureBusy}/>}
    {current.metadata.documentKey&&current.content?.number&&["149406170","126840101"].includes(current.content.number)&&groups.reconciled.some(x=>x.doc.documentKey===current.metadata.documentKey&&x.signatureFlow==="ozon_shop_joy")&&<EdoFineFitSourceReview key={"shop-joy-"+current.metadata.documentKey} number={current.content.number} documentKey={current.metadata.documentKey} disabled={busy||stop}/>}
+   {titleRefreshKeys.has(current.metadata.documentKey||"")&&routes.some(x=>x.documentKey===current.metadata.documentKey&&x.returnGoods)&&<p role="status" className="edo-archive__warn">Требуется обновить титул. Возвраты обрабатываются только целой подтверждённой группой; индивидуальное обновление и подпись недоступны до подключения общего маршрута. Оригиналы можно проверить отдельно.</p>}
    {night&&historicalManualProfile(night)&&current.metadata.documentKey&&<EdoExactSourceReview key={'historical-'+current.metadata.documentKey} documentKey={current.metadata.documentKey} historicalProfile={historicalManualProfile(night)!} disabled={busy||stop} onBusyChange={setSignatureBusy}/>}
    {night&&current.metadata.documentKey&&<EdoNightSourceReview key={"night-"+current.metadata.documentKey} row={night} documentKey={current.metadata.documentKey} disabled={busy||stop}/>}
    <small>Разбор не означает согласие с поставкой и не подтверждает юридическую готовность к подписи.</small>{current.metadata.documentKey&&<EdoPdfReview key={"pdf-"+current.metadata.documentKey} documentKey={current.metadata.documentKey} disabled={busy||stop} begin={()=>{if(lock.current||stop)return false;lock.current=true;setBusy(true);return true}} end={()=>{lock.current=false;setBusy(false)}} onIntegrityStop={message=>{setStop(true);setErr(message)}}/>}</section>}</div><footer className="edo-archive__modal-footer"><small>{signatureBusy?"Действие с электронной подписью выполняется…":"Подпись — только после подтверждения владельцем."}</small><button type="button" disabled={signatureBusy} onClick={closeDocument}>Закрыть</button></footer></div></dialog>}
