@@ -45,8 +45,8 @@ export function incomingReviewMatrix(docs,feed){
   const keys=rows.map(r=>r.documentKey),batchId=profiles[0].batchId;
   const matches=Array.isArray(feed.returnTitleWorkflows)?feed.returnTitleWorkflows.filter(x=>x?.kind===kind):[];
   const proof=matches.length===1?matches[0]:null;
-  const complete=proof?.version==='current-return-group-v1'&&proof.readOnly===true&&proof.scope==='group'&&proof.batchId===batchId&&proof.size===size&&Array.isArray(proof.documentKeys)&&proof.documentKeys.length===size&&new Set(proof.documentKeys).size===size&&keys.every(k=>proof.documentKeys.includes(k))&&proof.prepareEnabled===false&&proof.sendEnabled===false;
-  return {kind,count:size,keys,batchId,expiredUnsent:complete&&proof.allExpiredUnsent===true,projectionKnown:!!complete};
+  const complete=proof?.version==='current-return-group-v1'&&proof.readOnly===true&&proof.scope==='group'&&proof.batchId===batchId&&proof.size===size&&Array.isArray(proof.documentKeys)&&proof.documentKeys.length===size&&new Set(proof.documentKeys).size===size&&keys.every(k=>proof.documentKeys.includes(k))&&[true,false].includes(proof.prepareEnabled)&&proof.sendEnabled===false;
+  return {kind,count:size,keys,batchId,members:profiles.map(p=>({documentKey:p.documentKey,number:p.number,receiptDate:p.receiptDate,name:p.name,amountMinor:p.amountMinor})),preparationAvailable:!!complete&&proof.prepareEnabled===true&&proof.profileProvisionEnabled===true&&proof.profileEnableEnabled===true,expiredUnsent:complete&&proof.allExpiredUnsent===true,projectionKnown:!!complete};
  };
  const groups=[group('return_unmarked',3,unmarkedReturnManualProfile),group('return_documentary',8,garmentReturnManualProfile)].filter(Boolean);
  const grouped=new Set(groups.flatMap(x=>x.keys));

@@ -80,3 +80,35 @@ test('read-only group inspection pins complete protected scope; no automatic or 
  await assert.rejects(()=>inspectReturnGroup(group,async()=>({error:'422'})),/Группа не подтверждена/);
  const ui=fs.readFileSync('src/pages/EdoReturnGroupInspection.tsx','utf8');assert.match(ui,/onClick=\{\(\)=>void inspect\(eligible\)\}/);assert.doesNotMatch(ui,/action:'(?:prepare_group|renew_group|dispatch)'|localStorage|signChallenge/);
 });
+
+test('exact 11 return preparation verifies all seller sources before any technical or title writes, group 3 then 8, never signs',async()=>{
+ const {exactPrepPacket,checkAllSellerSources,prepareAllGroups,validatePrepStatus,validateRenewedGroup,validatePreparedGroup,moscowDay}=await import('../src/pages/edoReturnGroupPrep.mjs');
+ const now=Date.parse('2026-07-02T09:00:00Z'),day=moscowDay(now),old='2026-07-01',expiry='2026-07-02T20:59:59Z';
+ const packet=[3,8].map((count,i)=>{const members=Array.from({length:count},(_,j)=>({documentKey:key(100+i*10+j),number:'fake-'+j,receiptDate:'2026-01-01',name:'Fixture',amountMinor:100}));return {kind:i?'return_documentary':'return_unmarked',count,keys:members.map(x=>x.documentKey),members,batchId:i?'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa':'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',projectionKnown:true,preparationAvailable:true}});
+ assert.equal(exactPrepPacket(packet).length,2);assert.equal(exactPrepPacket([{...packet[0],preparationAvailable:false},packet[1]]),null);
+ const events=[],states=new Map(packet.map(g=>[g.kind,{provisioned:0,enabled:0,prepared:false}]));let fault='';
+ const profile=(g)=>{const st=states.get(g.kind);return {version:'current-return-group-v1',readOnly:true,kind:g.kind,batchId:g.batchId,size:g.count,prepareEnabled:true,sendEnabled:false,profileProvisionEnabled:true,profileEnableEnabled:true,readyForOwnerSignature:false,profilesProvisioned:st.provisioned,profilesEnabled:st.enabled,rows:g.keys.map(documentKey=>({documentKey,state:'pinned_for_manual_review',eventKnown:false,providerStatus:null,buyerHash:'d'.repeat(64),buyerIssueDate:st.prepared?day:old,buyerExpiresAt:st.prepared?Date.parse(expiry):now-1}))}};
+ const fakeSource=(g,m)=>({documentKey:m.documentKey,number:m.number,receiptDate:m.receiptDate,batchId:g.batchId,localOnly:true,serverSellerSignatureVerified:false,prepareEnabled:false,sendEnabled:false,sourceFormat:'cades-bes',expectedXmlHash:'a'.repeat(64),expectedSignatureHash:'b'.repeat(64),expectedRepresentativeInnHash:'c'.repeat(64),expectedBuyerInnHash:'d'.repeat(64),operatorPdfHash:'e'.repeat(64),expectedCertificateThumbprint:'b'.repeat(40),authorityMode:'operator_mchd_valid_at_signing',sourceDateMismatchAcknowledgmentRequired:false,sourceBuyerNameMismatchAcknowledgmentRequired:false,operatorAttestedValidAtSignature:true,independentRegistryVerified:false,sellerFilename:'ON_NSCHFDOPPR_fixture.xml',contentBase64:'YQ==',signatureBase64:'Yg==',...(g.count===8?{caveatVersion:'garment-documentary-receipt-no-kiz-v1',markingMovementConfirmed:false}:{})});
+ async function invoke(endpoint,b){const g=packet.find(g=>endpoint.endsWith(g.count===3?'unmarked-return-batch':'garment-documentary-batch')),st=states.get(g.kind);assert.ok(g);events.push([g.count,b.action]);if(b.action==='source'){assert.deepEqual(Object.keys(b).sort(),['action','documentKey']);return {data:fakeSource(g,g.members.find(m=>m.documentKey===b.documentKey))}}
+ assert.equal(b.batchId,g.batchId);assert.deepEqual([...b.documentKeys].sort(),[...g.keys].sort());
+ if(b.action==='group_status')return {data:profile(g)};
+ assert.equal(b.confirmed,true);
+ if(b.action==='provision_group'){st.provisioned=g.count;return {data:{status:'disabled_profiles',count:g.count,prepareEnabled:false,sendEnabled:false}};}
+ if(b.action==='enable_group'){st.enabled=g.count;return {data:{status:'enabled_profiles',count:g.count,sendEnabled:false}};}
+ if(b.action==='renew_group')return {data:{status:'review',count:g.count,sendEnabled:false,challenges:g.keys.map((documentKey,i)=>({documentKey,nonce:'12345678-1234-4234-8234-'+String(i).padStart(12,'0'),expiresAt:fault==='expiry'&&g.count===8?now-1:now+300000}))}};
+ if(b.action==='prepare_group'){assert.equal(Object.keys(b.reviewByKey).length,g.count);for(const r of Object.values(b.reviewByKey)){assert.equal(r.documentaryCaveatAcknowledged,g.count===8);assert.equal(r.operatorAutomaticGisForwardingPossible,g.count===8);assert.equal(r.noMarkingMovementClaim,true);}st.prepared=true;return {data:{status:'pinned_for_manual_review',count:g.count,sendEnabled:false,legalReady:false,titles:g.members.map(m=>({documentKey:m.documentKey,buyerHash:'d'.repeat(64),issueDate:day,acceptanceDate:m.receiptDate,expiresAt:expiry}))}};}
+ throw Error('No action '+b.action);}
+ let ownerChecks=0;const verify=async(s)=>({localOwnerReview:true,cryptographicBytesMatch:true,chainValidatedLocally:true,personalInnMatch:true,serverTrustConfirmed:false,xmlHash:s.expectedXmlHash,signatureHash:s.expectedSignatureHash,certThumbprint:s.expectedCertificateThumbprint});
+ const checked=await checkAllSellerSources(packet,invoke,verify,async()=>{ownerChecks++},()=>{},()=>now);assert.equal(checked.reviews.length,11);assert.equal(ownerChecks,1);assert.ok(events.every(x=>['group_status','source'].includes(x[1])));
+ const consent={actualGoods:true,authority:true,noPaymentOrDebt:true,documentaryCaveat:true,nameCaveat:false};
+ await assert.rejects(()=>prepareAllGroups(packet,checked,{...consent,actualGoods:false},invoke,()=>{},()=>now));
+ const result=await prepareAllGroups(packet,checked,consent,invoke,()=>{},()=>now);assert.deepEqual(result.map(x=>x.count),[3,8]);
+ assert.deepEqual(events.filter(x=>!['group_status','source'].includes(x[1])),[[3,'provision_group'],[3,'enable_group'],[8,'provision_group'],[8,'enable_group'],[3,'renew_group'],[3,'prepare_group'],[8,'renew_group'],[8,'prepare_group']]);
+ assert.equal(validatePrepStatus({...profile(packet[0]),sendEnabled:true},packet[0],now),null);
+ // Reopening completed packet never recreates or renews current prepared titles.
+ const done=await checkAllSellerSources(packet,invoke,verify,async()=>{throw Error('already prepared')},()=>{},()=>now);assert.equal(done.reviews.length,0);const oldLength=events.length;await prepareAllGroups(packet,done,consent,invoke,()=>{},()=>now);assert.ok(events.slice(oldLength).every(x=>x[1]==='group_status'));
+ // Expired challenge in second group stops before its prepare; no retry.
+ for(const st of states.values()){st.prepared=false;st.provisioned=0;st.enabled=0;}const rechecked=await checkAllSellerSources(packet,invoke,verify,async()=>{},()=>{},()=>now);fault='expiry';const offset=events.length;
+ await assert.rejects(()=>prepareAllGroups(packet,rechecked,consent,invoke,()=>{},()=>now),/Обновление группы не подтверждено/);assert.deepEqual(events.slice(offset).filter(x=>x[1]==='prepare_group'),[[3,'prepare_group']]);
+ assert.equal(states.get('return_unmarked').prepared,true);assert.equal(states.get('return_documentary').prepared,false);
+});
