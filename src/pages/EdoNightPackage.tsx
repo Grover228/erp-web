@@ -5,7 +5,7 @@ import EdoOctoberReportReview from './EdoOctoberReportReview';
 import {ACT_CABINET_URL} from './edoNightReview.mjs';
 import {buildNightPackage,economicState,packageActionState,remainingReview,selectReviewKeys,checkNightPackageSource,packageKinds,packageNames,expectedNightPackage} from './edoNightPackage.mjs';
 type Result={state:'checking'|'verified'|'unconfirmed';message?:string};
-export default function EdoNightPackage({report,feed,disabled,onOpenArchive,signableKeys=[],onOpenSigning,current=true}:{report:any;feed:unknown;disabled:boolean;onOpenArchive:(key:string)=>void;signableKeys?:string[];onOpenSigning?:(keys:string[])=>void;current?:boolean}){
+export default function EdoNightPackage({report,feed,disabled,onOpenArchive,signableKeys=[],titleRefreshKeys=[],onOpenSigning,current=true}:{report:any;feed:unknown;disabled:boolean;onOpenArchive:(key:string)=>void;signableKeys?:string[];titleRefreshKeys?:string[];onOpenSigning?:(keys:string[])=>void;current?:boolean}){
  const pkg=useMemo(()=>buildNightPackage(report,feed),[report,feed]);
  const [selected,setSelected]=useState<string[]>([]),[results,setResults]=useState<Record<string,Result>>({}),[busy,setBusy]=useState(false),[stopping,setStopping]=useState(false),[opened,setOpened]=useState<string|null>(null),[filter,setFilter]=useState<'all'|'selected'>('all');
  const run=useRef(0),lock=useRef(false),stopRequested=useRef(false),modal=useRef<HTMLDialogElement>(null);
@@ -44,7 +44,7 @@ export default function EdoNightPackage({report,feed,disabled,onOpenArchive,sign
  const count=selectedKeys.length;
  const showItems=(kind:string)=>pkg.rows.filter(x=>x.row.sourceKind===kind&&(filter==='all'||selectedKeys.includes(x.row.documentKey)));
  return <section className="edo-package" aria-label="Пакет старых входящих">
-  <header className="edo-package__head"><div><h3>Пакет старых входящих · {pkg.total}</h3><small>Сверка на {pkg.asOf}. Точное совпадение с архивом: {pkg.exact} из {pkg.total}.</small></div><strong className="edo-package__legal">{availableSigningKeys.length?`Маршрут подписи доступен для ${availableSigningKeys.length} УПД`:'Подпись из этого пакета не включена'}</strong></header>
+  <header className="edo-package__head"><div><h3>Пакет старых входящих · {pkg.total}</h3><small>Сверка на {pkg.asOf}. Точное совпадение с архивом: {pkg.exact} из {pkg.total}.</small></div><strong className="edo-package__legal">{availableSigningKeys.length?`Маршрут подписи доступен для ${availableSigningKeys.length} УПД`:titleRefreshKeys.length?`Требуется обновить титул: ${titleRefreshKeys.length}`:'Подпись из этого пакета не включена'}</strong></header>
   {pkg.counts.act>0&&<div className="edo-package__result edo-package__result--warning"><b>Акты сверки ({pkg.counts.act})</b> · отдельный маршрут оператора. Проверка и список доступны здесь; подпись PDF в официальном кабинете. <a href={ACT_CABINET_URL} target="_blank" rel="noopener noreferrer">Открыть кабинет</a></div>}
   <EdoOctoberReportReview disabled={disabled||busy}/>
   <div className="edo-package__summary">{packageKinds.map(kind=><span key={kind}><b>{pkg.counts[kind]}</b> {packageNames[kind]}</span>)}</div>
@@ -61,7 +61,7 @@ export default function EdoNightPackage({report,feed,disabled,onOpenArchive,sign
   <p role="status">Выбрано для сверки: {count}. {busy?'Получаем оригиналы по одному. ':''}Источники проверены: {checked}; не подтверждены: {failed}. Сверка не является подписью. {signingKeys.length?`Из выбранных доступно для отдельной проверки и подписи: ${signingKeys.length}. Остальные исключены.`:null}</p>
   {onOpenSigning&&availableSigningKeys.length>0&&<button className="edo-archive__primary" type="button" disabled={disabled||busy||!signingKeys.length} onClick={()=>onOpenSigning(signingKeys)}>Проверить УКЭП и подписать выбранные ({signingKeys.length})</button>}
   {packageKinds.map(kind=><details key={kind} className="edo-package__group" open><summary>{packageNames[kind]} ({showItems(kind).length})</summary>
-   <div className="edo-package__rows">{showItems(kind).map(item=>{const r=item.row,state=economicState(item),legal=packageActionState(item,availableSigningKeys,current),result=results[r.documentKey];return <article key={r.documentKey} className="edo-package__row" data-tone={legal.tone}>
+   <div className="edo-package__rows">{showItems(kind).map(item=>{const r=item.row,state=economicState(item),legal=packageActionState(item,availableSigningKeys,current,titleRefreshKeys),result=results[r.documentKey];return <article key={r.documentKey} className="edo-package__row" data-tone={legal.tone}>
     <div className="edo-package__rowhead"><label><input type="checkbox" aria-label={'Выбрать для сверки '+r.label} checked={selectedKeys.includes(r.documentKey)} disabled={disabled||busy||!item.selectable} onChange={()=>toggle(r.documentKey)}/><b>{r.label}</b></label><button type="button" disabled={disabled||busy||!item.selectable} onClick={()=>setOpened(r.documentKey)}>Открыть сверку</button></div>
     <small>{r.date} · {r.sourceKind==='act'?'Сальдо':r.sourceKind==='return'?'Оценка возврата':'Стоимость услуги'}: {r.totalMinor===null?'не подтверждена':(r.totalMinor/100).toLocaleString('ru-RU',{minimumFractionDigits:2})+' ₽'}</small>
     <p className="edo-package__action-label"><b>{legal.label}</b></p>

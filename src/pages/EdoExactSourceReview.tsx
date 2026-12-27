@@ -1,4 +1,4 @@
-import {SIGNING_PROFILES,formatMoney} from './edoSigningProfiles.mjs';
+import {SIGNING_PROFILES,formatMoney,CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE} from './edoSigningProfiles.mjs';
 import {useEffect,useRef,useState} from 'react';
 import {supabase} from '../supabase';
 import {edoInvokeErrorMessage} from './edoInvokeError.mjs';
@@ -17,7 +17,7 @@ type HistoricalProfile={route:keyof typeof HISTORICAL_ROUTES;documentKey:string;
 const hex=(s:unknown)=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const uuid=(s:unknown)=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 const msk=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const statusLabels:Record<string,string>={not_started:'Готов к проверке',review:'Проверка продавца',pinned_for_manual_review:'Подготовлен к вашей подписи',sending:'Передача начата',uncertain:'Документ отправлен на сверку. Повторная подпись недоступна.',needs_review:'Требует сверки в ЭДО',provider_confirmed:'Подписан и подтверждён оператором',provider_confirmed_archive:'Подписан в ЭДО · точный титул совпал',provider_signed_archive:'Подписан в ЭДО · титул требует дополнительной сверки'};
+const statusLabels:Record<string,string>={not_started:'Готов к проверке',review:'Проверка продавца',pinned_for_manual_review:'Требуется обновить титул',sending:'Передача начата',uncertain:'Документ отправлен на сверку. Повторная подпись недоступна.',needs_review:'Требует сверки в ЭДО',provider_confirmed:'Подписан и подтверждён оператором',provider_confirmed_archive:'Подписан в ЭДО · точный титул совпал',provider_signed_archive:'Подписан в ЭДО · титул требует дополнительной сверки'};
 const terminal=(s:string)=>['sending','uncertain','needs_review','provider_confirmed','provider_confirmed_archive','provider_signed_archive'].includes(s);
 const successful=(s:string)=>['provider_confirmed','provider_confirmed_archive'].includes(s);
 export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,flow="crpt_november",historicalProfile}:{documentKey:string;disabled:boolean;onBusyChange?:(busy:boolean)=>void;historicalProfile?:HistoricalProfile;flow?:"crpt_november"|"ozon_november"|"ozon_october"|"shop_november"|"shop_october"}){
@@ -35,7 +35,7 @@ export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,
  const lifecycle=useRef(0),objectUrls=useRef<string[]>([]),attempt=useRef(false),lock=useRef(false);
  function release(){for(const u of objectUrls.current)URL.revokeObjectURL(u);objectUrls.current=[];}
  useEffect(()=>()=>{lifecycle.current++;release()},[]);
- async function invoke(action:string,extra:Record<string,unknown>={}){if(!historyAllowed)throw Error('Исторический маршрут пока отключён');const {data,error:e}=await supabase.functions.invoke(profile?.endpoint||'edo-crpt-november-pilot',{body:{action,documentKey,...extra}});if(e)throw Error(await edoInvokeErrorMessage(e));if(!data||data.error)throw Error(data?.error||'Ответ ЭДО не подтверждён');return data}
+ async function invoke(action:string,extra:Record<string,unknown>={}){if(!CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE&&!["status","source"].includes(action))throw Error("Требуется обновить титул");if(!historyAllowed)throw Error('Исторический маршрут пока отключён');const {data,error:e}=await supabase.functions.invoke(profile?.endpoint||'edo-crpt-november-pilot',{body:{action,documentKey,...extra}});if(e)throw Error(await edoInvokeErrorMessage(e));if(!data||data.error)throw Error(data?.error||'Ответ ЭДО не подтверждён');return data}
  function applyStatus(r:any){if(!statusLabels[r.status])throw Error('Неизвестный статус ЭДО');setStatus(r.status);if(successful(r.status)||r.status==='provider_signed_archive')window.dispatchEvent(new Event('erp:signature-updated'));if(terminal(r.status)){attempt.current=true;setAttempted(true);setBuyer(null);setCerts([]);setThumb('')}return r.status as string}
  async function work(fn:()=>Promise<void>){if(!historyAllowed||disabled||lock.current)return;lock.current=true;setBusy(true);onBusyChange?.(true);setError('');setNotice('');setStage('Проверяем статус ЭДО…');try{await fn()}catch(e){setError(e instanceof Error?e.message:cryptoErrorMessage(e,window.cadesplugin))}finally{lock.current=false;setBusy(false);onBusyChange?.(false);setStage('')}}
  function validate(s:Source){if(s?.documentKey!==documentKey||s.localOnly!==true||s.serverSellerSignatureVerified!==false||!hex(s.expectedXmlHash)||!hex(s.expectedSignatureHash)||!/^ON_NSCHFDOPPR_[A-Za-z0-9_.-]+\.xml$/i.test(s.sellerFilename))throw Error('Оригинал не подтверждён');}
@@ -59,7 +59,7 @@ export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,
   if(!eligible.length)throw Error('Не найден действующий сертификат владельца с закрытым ключом.');setBuyer(b);setCerts(eligible);setThumb(eligible.length===1?eligible[0].thumbprint:'');return {b,eligible};
  }
  async function signAndDispatch(s:Source,b:Buyer,cert:CryptoProCertificateInfo){
-  if(!historySendAllowed||!PILOT_SEND_ENABLED||attempt.current||b.expiresAt<=Date.now())throw Error('Срок титула истёк или отправка уже началась. Повторять нельзя.');
+  if(!CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE||!historySendAllowed||!PILOT_SEND_ENABLED||attempt.current||b.expiresAt<=Date.now())throw Error('Срок титула истёк или отправка уже началась. Повторять нельзя.');
   setStage('Ожидаем подпись Рутокеном…');const sig=await runCryptoStep('подпись владельца',()=>signDocumentBytesWithCryptoPro(b.xmlBase64,cert.thumbprint),120000);
   setStage('Проверяем созданную подпись…');const {api:plugin}=await runCryptoStep('загрузка расширения',getCryptoProVerificationApi,25000);
   await verifyExactPersonalSignature({plugin,onStage:setStage,contentBase64:b.xmlBase64,signatureBase64:sig,expectedXmlHash:b.buyerHash,expectedInnHash:b.expectedBuyerInnHash,expectedThumbprint:cert.thumbprint});
@@ -77,9 +77,9 @@ export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,
   const title=data.pendingBuyerTitleCount===1?(data.exactBuyerHashMatch?'Найден неподписанный титул, его хэш совпадает.':'Найден неподписанный титул, хэш отличается.'):data.pendingBuyerTitleCount===0?'Неподписанный титул не найден (это не доказывает отказ в отправке).':'Найдено несколько титулов, нужна отдельная сверка.';
   setNotice(state+' (статус '+data.upstreamStatus+'). '+title+' Другие неподписанные события: '+data.otherUnsignedEventCount+'. Повторная подпись и отправка запрещены.');
  }
- async function refreshStatus(){const r=await invoke('status');applyStatus(r);if(['sending','uncertain','needs_review'].includes(r.status)&&r.eventKnown){const x=await invoke('reconcile');applyStatus(x)}return r}
+ async function refreshStatus(){const r=await invoke('status');applyStatus(r);if(CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE&&['sending','uncertain','needs_review'].includes(r.status)&&r.eventKnown){const x=await invoke('reconcile');applyStatus(x)}return r}
  async function oneClick(){
-  if(!historyAllowed||!PILOT_PREPARE_ENABLED||(!historical&&!PILOT_SEND_ENABLED)||attempt.current)return;
+  if(!CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE||!historyAllowed||!PILOT_PREPARE_ENABLED||(!historical&&!PILOT_SEND_ENABLED)||attempt.current)return;
   await work(async()=>{
    const existing=await refreshStatus();if(terminal(existing.status))return;
    const s=await loadOriginal();let verified:{c:Challenge;r:Proof}|null=null;const date=msk();
@@ -101,9 +101,10 @@ export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,
   {historical&&!historyAllowed&&<p role="status">Маршрут подготовки и отправки выключен до проверки доверия. Исторические суммы не считаются текущей задолженностью.</p>}
   {busy&&<small role="status">{stage||'Проверяем…'}</small>}{error&&<small role="alert" className="edo-archive__warn">{error}</small>}{notice&&<small role="status">{notice}</small>}
   {successful(status)&&<p role="status" style={{color:'#16803c',fontWeight:700}}>✓ Документ подписан; повторная отправка не нужна.</p>}
-  {!attempted&&!buyer&&<button className="edo-archive__primary" type="button" disabled={disabled||busy||!historyAllowed||(!historical&&!PILOT_SEND_ENABLED)} onClick={()=>void oneClick()}>{historical?'Проверить и подготовить':'Подписать и отправить Рутокеном'}</button>}
-  {buyer&&!attempted&&certs.length>1&&<><label>Сертификат владельца<select value={thumb} onChange={e=>setThumb(e.target.value)} disabled={busy}><option value="">Выберите УКЭП</option>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName} · до {new Date(c.validTo).toLocaleDateString('ru-RU')}</option>)}</select></label><button className="edo-archive__primary" disabled={disabled||busy||!thumb||!source} onClick={()=>void work(async()=>{const cert=certs.find(c=>c.thumbprint===thumb);if(source&&cert&&(!historical||window.confirm('Подписать и отправить именно этот проверенный исторический УПД?')))await signAndDispatch(source,buyer,cert)})}>Подписать выбранным сертификатом</button></>}
-  {buyer&&!attempted&&certs.length===1&&!busy&&<button className="edo-archive__primary" disabled={disabled||!source} onClick={()=>void work(async()=>{if(source&&certs[0]&&window.confirm('Подписать подготовленный титул покупателя и отправить в ЭДО?'))await signAndDispatch(source,buyer,certs[0])})}>Подтвердить подпись Рутокеном</button>}
+  {!CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE&&!terminal(status)&&<p role="status" className="edo-archive__warn">Требуется обновить титул. Подпись пока недоступна; оригинал и статус можно проверить.</p>}
+  {CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE&&!attempted&&!buyer&&<button className="edo-archive__primary" type="button" disabled={disabled||busy||!historyAllowed||(!historical&&!PILOT_SEND_ENABLED)} onClick={()=>void oneClick()}>{historical?'Проверить и подготовить':'Подписать и отправить Рутокеном'}</button>}
+  {CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE&&buyer&&!attempted&&certs.length>1&&<><label>Сертификат владельца<select value={thumb} onChange={e=>setThumb(e.target.value)} disabled={busy}><option value="">Выберите УКЭП</option>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName} · до {new Date(c.validTo).toLocaleDateString('ru-RU')}</option>)}</select></label><button className="edo-archive__primary" disabled={disabled||busy||!thumb||!source} onClick={()=>void work(async()=>{const cert=certs.find(c=>c.thumbprint===thumb);if(source&&cert&&(!historical||window.confirm('Подписать и отправить именно этот проверенный исторический УПД?')))await signAndDispatch(source,buyer,cert)})}>Подписать выбранным сертификатом</button></>}
+  {CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE&&buyer&&!attempted&&certs.length===1&&!busy&&<button className="edo-archive__primary" disabled={disabled||!source} onClick={()=>void work(async()=>{if(source&&certs[0]&&window.confirm('Подписать подготовленный титул покупателя и отправить в ЭДО?'))await signAndDispatch(source,buyer,certs[0])})}>Подтвердить подпись Рутокеном</button>}
   {status==='uncertain'&&exactHistorical?.route==='historical_2'&&attempted&&<button type="button" disabled={disabled||busy} onClick={()=>void work(observeUncertain)}>Проверить состояние отправки (только чтение)</button>}
   {terminal(status)&&!successful(status)&&<button type="button" disabled={disabled||busy} onClick={()=>void work(async()=>{await refreshStatus()})}>Проверить статус</button>}
   <details><summary>Оригинал и детали проверки</summary>

@@ -90,6 +90,7 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
  const [batchEdoOpen,setBatchEdoOpen]=useState(false);
  const incomingReady=priority.incoming.data?.signable??[];
  const readyCount=incomingReady.length;
+ const titleRefreshCount=priority.incoming.data?.titleRefreshCount??0;
  const incomingCount=priority.summary.incomingCount;
  const reviewCount=incomingCount==null?null:Math.max(0,incomingCount-readyCount);
  const outgoingCount=priority.summary.updCount;
@@ -108,11 +109,12 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
    {readyCount>0?<><div className="signature-incoming-card__intro"><b>Готовы к подписи: {readyCount}</b><small>Сначала проверка, затем подтверждение Рутокеном.</small></div>
     <button type="button" className="signature-main-action" onClick={()=>setBatchEdoOpen(true)}>Подписать {readyLabel(readyCount)}</button>
    </>:incomingCount===0?<small>Входящие ЭДО: нет задач.</small>:<b>Входящие ЭДО: {incomingCount??"—"}</b>}
+   {titleRefreshCount>0&&<small role="status">Требуется обновить титул: {titleRefreshCount}</small>}
    <div className="signature-incoming-card__secondary"><small>{reviewCount===null?"Статус проверки не подтверждён":reviewCount>0?"Требуется проверка: "+reviewCount:"Все доступные документы сверены"}</small><button type="button" className="signature-secondary-action" onClick={onOpenIncomingEdo}>Все документы{incomingCount!=null?" ("+incomingCount+")":""} →</button></div>
    {priority.summary.incomingUnknown&&<small>Часть статусов ещё не подтверждена.</small>}
   </div>}
   <DashboardEdoUpdQueue feed={priority.edo}/>
-  {batchEdoOpen&&<EdoBatchSigning candidates={incomingReady} initialSelected={incomingReady.map(c=>c.documentKey)} onClose={()=>{setBatchEdoOpen(false);void priority.incoming.reload()}}/>}
+  {batchEdoOpen&&incomingReady.length>0&&<EdoBatchSigning candidates={incomingReady} initialSelected={incomingReady.map(c=>c.documentKey)} onClose={()=>{setBatchEdoOpen(false);void priority.incoming.reload()}}/>}
   {open&&<div className="signature-marking-card">
    <button className="signature-marking-toggle" aria-expanded={markingOpen} type="button" onClick={()=>{setMarkingOpen(x=>!x);if(!markingOpen&&!lock.current)void work(list)}}>
     <span><b>Ввод маркировки в оборот</b><small>{codeCount===null?"Статус неизвестен":codeCount+" кодов на подпись"}</small></span><span aria-hidden="true">{markingOpen?"⌃":"⌄"}</span>

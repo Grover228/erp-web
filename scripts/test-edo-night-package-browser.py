@@ -22,6 +22,10 @@ kinds=["service"]*3+["act"]*7+["return"]*11
 type_map={"service":524,"act":None,"return":520}
 rows=[{"documentKey":f"{i+1:064x}","sourceKind":k,"sourceSelector":f"fixture-{i}","number":None if k=="act" else f"fixture-{i}","date":"2026-01-01","totalMinor":1000+i,"group":"history" if k=="service" else ("matched" if k=="act" and i%2 else "hold" if k=="act" else "receipt"),"label":f"Fixture {i}","evidence":"Фиктивное основание","difference":"Фиктивная сверка","legalReady":False,"sendEnabled":False} for i,k in enumerate(kinds)]
 docs=[{"documentKey":r["documentKey"],"direction":"incoming","needsOurSignature":True,"date":r["date"],"type":type_map[r["sourceKind"]],"typeLabel":r["sourceKind"],"status":1,"statusLabel":"Требуется подпись","party":"Другой контрагент","businessName":"Фиктивный контрагент","number":r["number"],"totalPriceSource":str(r["totalMinor"])} for r in rows]
+for i in range(2):
+ r=rows[i]
+ r["historicalManualProfile"]={"route":"historical_"+str(i+1),"documentKey":r["documentKey"],"number":r["number"],"amountMinor":r["totalMinor"],"date":r["date"],"name":"Старый профиль (fixture)","prepareEnabled":True,"sendEnabled":True}
+ docs[i]["status"]=3
 feed={"readOnly":True,"complete":True,"legalReady":False,"sendEnabled":False,"asOf":"2026-01-02","rows":[r for i,r in enumerate(rows) if i!=2]}
 report={"readOnly":True,"complete":True,"wholeHistory":True,"total":21,"ozon":0,"needsOurSignature":21,"results":{},"documents":docs,"groups":[]}
 def run(browser,width):
@@ -69,7 +73,9 @@ def run(browser,width):
  assert panel.locator(".edo-package__row").count()==21
  assert panel.locator(".edo-package__row[data-tone=ok]").count()==0, "economically matched acts or expired titles must not be green"
  assert panel.get_by_text("Подписание отдельно",exact=True).count()==7
- assert panel.get_by_text("Требуется проверка",exact=True).count()==14
+ assert panel.get_by_text("Требуется проверка",exact=True).count()==12
+ assert panel.get_by_text("Требуется обновить титул",exact=True).count()==2
+ assert page.get_by_role("button",name="Подписать готовые (0)").is_disabled()
  assert "20 из 21" in panel.inner_text()
  assert panel.get_by_text("3 УПД услуг",exact=True).count()==1
  assert panel.get_by_text("7 Акты сверки",exact=True).count()==1

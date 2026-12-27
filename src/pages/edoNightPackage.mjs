@@ -43,10 +43,11 @@ export function economicState(item){
  return {tone:'hold',label:'Отдельная сверка требуется'};
 }
 // Tone represents current ERP legal-action eligibility, never an economic match.
-export function packageActionState(item,signableKeys,current=true){
+export function packageActionState(item,signableKeys,current=true,titleRefreshKeys=[]){
  const row=item?.row;
  if(current&&item?.exact===true&&item.match==='exact'&&item.selectable===true&&row?.sourceKind!=='act'&&[3,13].includes(item.archiveStatus)&&item.closedTitle!==true&&Array.isArray(signableKeys)&&signableKeys.includes(row.documentKey))
   return {tone:'ok',label:'Готов к подписи'};
+ if(item?.exact===true&&row?.sourceKind!=='act'&&titleRefreshKeys.includes(row?.documentKey))return {tone:'hold',label:'Требуется обновить титул'};
  if(current&&item?.exact===true&&row?.sourceKind==='act')
   return {tone:'hold',label:'Подписание отдельно'};
  return {tone:'hold',label:'Требуется проверка'};

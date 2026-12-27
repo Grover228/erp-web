@@ -8,3 +8,6 @@ export function batchConsent(candidates:SigningCandidate[],date:string):string;
 
 export function formatBatchTotals(candidates:SigningCandidate[]):string;
 export function normalizeBatchSelection(rows:SigningCandidate[],selected:string[],toggleKey?:string):string[];
+
+export const CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE:false;
+export function readyTitleCandidates(routeCandidates:SigningCandidate[]):SigningCandidate[];

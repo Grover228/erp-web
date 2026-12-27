@@ -4,7 +4,7 @@ import {getCryptoProCertificates,getCryptoProVerificationApi,signDocumentBytesWi
 import type {CryptoProCertificateInfo} from '../integrations/cryptopro';
 import {verifyExactPersonalSignature,personalInnHash,decodeBytes,hashBytes,runCryptoStep,cryptoErrorMessage,verifyOwnerCertificateChain,ownerCertificateLabel} from '../integrations/edoRepresentativeCryptoReview.mjs';
 import {edoInvokeErrorDetails} from './edoInvokeError.mjs';
-import {batchConsent,formatMoney,formatBatchTotals,normalizeBatchSelection,type SigningCandidate} from './edoSigningProfiles.mjs';
+import {batchConsent,formatMoney,formatBatchTotals,normalizeBatchSelection,readyTitleCandidates,CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE,type SigningCandidate} from './edoSigningProfiles.mjs';
 import {preflightSelected,dispatchSelected,diagnoseSources,retryBuyerPayload,type EdoSourceDiagnosticResult} from './edoBatchFlow.mjs';
 import './edo-archive.css';
 type Proof=Awaited<ReturnType<typeof verifyExactPersonalSignature>>;
@@ -18,6 +18,7 @@ const signed=(s:string)=>['provider_confirmed','provider_confirmed_archive'].inc
 const archiveOnly=(s:string)=>s==='provider_signed_archive';
 const msk=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 async function invoke(c:SigningCandidate,action:string,extra:Record<string,unknown>={}){
+ if(!CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE&&!["source","status"].includes(action))throw Error("Требуется обновить титул");
  const {data,error}=await supabase.functions.invoke(c.endpoint,{body:{action,documentKey:c.documentKey,...extra}});
  if(error){const details=await edoInvokeErrorDetails(error);throw Object.assign(Error(details.message),{readRetryAllowed:details.readRetryAllowed});}if(!data||data.error)throw Error(data?.error||'Ответ ЭДО не подтверждён');return data;
 }
@@ -28,7 +29,7 @@ function validateSource(c:SigningCandidate,s:any){
 export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSelected=[]}:{candidates:SigningCandidate[];onClose:()=>void;onUpdated?:()=>void;initialSelected?:string[]}){
  const dialog=useRef<HTMLDialogElement|null>(null),lock=useRef(false),activeKey=useRef<string|null>(null),legalStarted=useRef(false);
  // Freeze the original list for this modal session. Live archive refresh may remove signed rows.
- const [rows]=useState(()=>candidates.map(c=>({...c})));
+ const [rows]=useState(()=>readyTitleCandidates(candidates).map(c=>({...c})));
  const [selected,setSelected]=useState<string[]>(()=>normalizeBatchSelection(rows,initialSelected)),[busy,setBusy]=useState(false),[stage,setStage]=useState(''),[error,setError]=useState(''),[done,setDone]=useState<string[]>([]),[prepared,setPrepared]=useState<Prepared[]>([]),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState(''),[failedKey,setFailedKey]=useState<string|null>(null),[verifiedKeys,setVerifiedKeys]=useState<string[]>([]),[finished,setFinished]=useState(false),[sendStopped,setSendStopped]=useState(false);
  useEffect(()=>{dialog.current?.showModal()},[]);
  const [caveatAccepted,setCaveatAccepted]=useState(false);
@@ -41,6 +42,7 @@ export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSel
  const cancelPreparation=()=>{setPrepared([]);setCerts([]);setThumb('');setVerifiedKeys([]);setFailedKey(null);setError('')};
  async function work(fn:()=>Promise<void>,sending=false){if(lock.current)return;lock.current=true;setBusy(true);setError('');setFailedKey(null);activeKey.current=null;legalStarted.current=false;try{await fn()}catch(e){const number=rows.find(c=>c.documentKey===activeKey.current)?.number;setError((number?'№ '+number+': ':'')+(e instanceof Error?e.message:cryptoErrorMessage(e,window.cadesplugin)));setFailedKey(activeKey.current);if(sending&&legalStarted.current)setSendStopped(true)}finally{activeKey.current=null;lock.current=false;setBusy(false);setStage('')}}
  async function finish(items:Prepared[],cert:CryptoProCertificateInfo){
+  if(!CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE)throw Error("Требуется обновить титул");
   const date=msk();if(!items.length)throw Error('Нет выбранных документов.');
   if(items.some(x=>x.candidate.garmentDocumentary)&&!caveatAccepted)throw Error('Подтвердите оговорку по маркировке');
   if(!window.confirm(batchConsent(items.map(x=>x.candidate),date)))return;
@@ -106,7 +108,7 @@ export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSel
    if(await hashBytes(decodeBytes(source.contentBase64,2*1024*1024))!==source.expectedXmlHash||await hashBytes(decodeBytes(source.signatureBase64,256*1024))!==source.expectedSignatureHash)throw Error('Хэш исходника или ЭП не совпал');
   },onProgress(row,n,total){setSourceResults(prev=>[...prev,row]);setStage('Читаем исходники '+n+' из '+total);}});
  })}
- async function verify(){await work(async()=>{
+ async function verify(){if(!CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE)return;await work(async()=>{
   setPrepared([]);setCerts([]);setThumb('');setVerifiedKeys([]);const list=actual.slice();if(!list.length)return;if(list.some(c=>c.garmentDocumentary)&&!caveatAccepted)throw Error('Подтвердите оговорку по маркировке');const {api:plugin}=await runCryptoStep('подключение КриптоПро',getCryptoProVerificationApi,25000);let items:Prepared[]=[];
   // Verify the owner's exact eligible certificate chain before reading every seller archive.
   activeKey.current=null;setStage('Ищем ваш личный сертификат');

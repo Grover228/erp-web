@@ -1,5 +1,5 @@
 import {classifyPending} from './edoTriage.mjs';
-import {signableCandidates} from './edoSigningProfiles.mjs';
+import {signableCandidates,readyTitleCandidates} from './edoSigningProfiles.mjs';
 // Count only unique, provider-confirmed incoming documents awaiting OUR signature;
 // a complete archive is necessary to assert zero. Reconciled is not legal-ready.
 export function incomingSignatureSummary(report,triage,nightFeed=null){
@@ -9,6 +9,7 @@ export function incomingSignatureSummary(report,triage,nightFeed=null){
  const pending=docs.filter(d=>d.needsOurSignature===true&&[3,13].includes(d.status));
  if(pending.length!==report.needsOurSignature||docs.some(d=>d.needsOurSignature!==([3,13].includes(d.status))))return null;
  const groups=classifyPending(pending,triage);
- return {count:pending.length,reconciled:groups.reconciled.length,review:groups.hold.length,docs:pending,signable:signableCandidates(groups,docs,nightFeed),triageKnown:triage?.readOnly===true&&triage?.complete===true};
+ const routes=signableCandidates(groups,docs,nightFeed),signable=readyTitleCandidates(routes);
+ return {count:pending.length,reconciled:groups.reconciled.length,review:groups.hold.length,docs:pending,signable,titleRefreshCount:routes.length-signable.length,triageKnown:triage?.readOnly===true&&triage?.complete===true};
 }
 export function includeIncomingSignature(base,incoming){return {...base,incomingCount:incoming?.count??null,incomingReconciled:incoming?.reconciled??null,incomingReview:incoming?.review??null,incomingUnknown:!incoming||!incoming.triageKnown,important:base.important||(incoming?.count??0)>0,unknown:base.unknown||!incoming};}

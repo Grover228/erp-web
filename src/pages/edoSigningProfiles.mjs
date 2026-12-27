@@ -67,3 +67,10 @@ export function batchConsent(candidates,date){
  lines.push('Принимаю подтверждение доверенности оператором на дату подписи; реестр ФНС не проверен.');
  return lines.join('\n');
 }
+
+// Current profile flags establish route eligibility, NOT a fresh buyer title.
+// Until the authoritative per-record renewal/status contract is released, there
+// is no evidence of issue date, expiry, valid FIO or an unambiguous event.
+// Never infer legal readiness from prepareEnabled/sendEnabled or archive status.
+export const CURRENT_INCOMING_TITLE_VERIFICATION_AVAILABLE=false;
+export function readyTitleCandidates(_routeCandidates){return [];}

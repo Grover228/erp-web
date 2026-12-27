@@ -47,3 +47,5 @@ test('legal action tone not economic match; exact signable live title only, act/
  assert.equal(packageActionState(service,[service.row.documentKey],false).tone,'hold');
  const ui=fs.readFileSync('src/pages/EdoNightPackage.tsx','utf8');assert.match(ui,/data-tone=\{legal.tone\}/);assert.doesNotMatch(ui,/data-tone=\{state.tone\}/);
 });
+
+test('eligible route with no current title is orange, not green',()=>{const p=buildNightPackage({...report,documents:docs.map(d=>({...d,status:3}))},feed),service=p.rows[0],key=service.row.documentKey;assert.deepEqual(packageActionState(service,[],true,[key]),{tone:'hold',label:'Требуется обновить титул'});});
