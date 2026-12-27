@@ -90,7 +90,7 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
  const [batchEdoOpen,setBatchEdoOpen]=useState(false);
  const incomingReady=priority.incoming.data?.signable??[];
  const readyCount=incomingReady.length;
- const titleRefreshCount=priority.incoming.data?.titleRefreshCount??0;
+ const matrix=priority.incoming.data?.matrix;
  const incomingCount=priority.summary.incomingCount;
  const reviewCount=incomingCount==null?null:Math.max(0,incomingCount-readyCount);
  const outgoingCount=priority.summary.updCount;
@@ -109,7 +109,14 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
    {readyCount>0?<><div className="signature-incoming-card__intro"><b>Готовы к подписи: {readyCount}</b><small>Сначала проверка, затем подтверждение Рутокеном.</small></div>
     <button type="button" className="signature-main-action" onClick={()=>setBatchEdoOpen(true)}>Подписать {readyLabel(readyCount)}</button>
    </>:incomingCount===0?<small>Входящие ЭДО: нет задач.</small>:<b>Входящие ЭДО: {incomingCount??"—"}</b>}
-   {titleRefreshCount>0&&<small role="status">Требуется обновить титул: {titleRefreshCount}</small>}
+   {matrix&&<div style={{display:"grid",gap:5}}>
+    {matrix.returns>0&&<b>Возвраты Ozon: {matrix.returns}</b>}
+    {matrix.groups.map(g=><div key={g.kind} style={{display:"grid",gap:3,borderTop:"1px solid var(--border,#dbe2ea)",paddingTop:4}}><small>{g.kind==="return_unmarked"?"Без маркировки":"Документальная сверка одежды"}: {g.count} · {g.expiredUnsent?"старые титулы просрочены, отправка не подтверждена":"актуальность титулов требует проверки"}</small><button type="button" className="signature-secondary-action" disabled>Подготовить группу ({g.count}) · пока недоступно</button></div>)}
+    {matrix.ungroupedReturns>0&&<small>Возвраты без подтверждённой группы: {matrix.ungroupedReturns}</small>}
+    {matrix.acts>0&&<small>Акты PDF: {matrix.acts} · подписание отдельно</small>}
+    {matrix.services>0&&<small>УПД услуг: {matrix.services}{matrix.uncertain.length>0?" · неопределённый статус: "+matrix.uncertain.length:" · требуют проверки"}</small>}
+    {matrix.unmapped>0&&<small>Вне проверенного пакета: {matrix.unmapped} · нужна сверка источника</small>}
+   </div>}
    <div className="signature-incoming-card__secondary"><small>{reviewCount===null?"Статус проверки не подтверждён":reviewCount>0?"Требуется проверка: "+reviewCount:"Все доступные документы сверены"}</small><button type="button" className="signature-secondary-action" onClick={onOpenIncomingEdo}>Все документы{incomingCount!=null?" ("+incomingCount+")":""} →</button></div>
    {priority.summary.incomingUnknown&&<small>Часть статусов ещё не подтверждена.</small>}
   </div>}

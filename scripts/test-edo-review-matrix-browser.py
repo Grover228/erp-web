@@ -1,0 +1,152 @@
+"""Offline actual ERP entry-point checks. Browser routes ALL external HTTP to synthetic fixtures.
+No live ERP/CryptoPro/authentication/document actions.
+"""
+from pathlib import Path
+from functools import partial
+from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+from threading import Thread
+from urllib.parse import urlparse
+import time,json,base64,os,hashlib
+from datetime import datetime,timedelta,timezone
+from playwright.sync_api import sync_playwright
+DIST=Path(__file__).resolve().parent.parent/"dist"
+server=ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory=str(DIST)))
+Thread(target=server.serve_forever,daemon=True).start()
+base=f"http://127.0.0.1:{server.server_port}"
+uid="12345678-1234-1234-1234-123456789012"
+user={"id":uid,"email":"example@erp.test","aud":"authenticated","role":"authenticated","app_metadata":{"provider":"email"},"user_metadata":{},"created_at":"2026-01-01T00:00:00Z"}
+tok=lambda obj:base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
+jwt=tok({"alg":"HS256","typ":"JWT"})+"."+tok({"sub":uid,"email":user["email"],"exp":int(time.time()+7200),"role":"authenticated","aud":"authenticated"})+".test"
+session={"access_token":jwt,"refresh_token":"fake-refresh","expires_at":int(time.time()+7200),"expires_in":7200,"token_type":"bearer","user":user}
+emp={"id":"abcdefab-1234-1234-1234-123456789012","auth_user_id":uid,"full_name":"Тест ERP","app_role":"admin","is_active":True,"role":"admin","payment_type":"piece","created_at":"2026-01-01T00:00:00Z","can_use_scanner":True,"can_view_dashboard":True,"can_manage_production":True,"can_manage_directories":True}
+kinds=["service"]*3+["act"]*7+["return"]*11
+type_map={"service":524,"act":None,"return":520}
+rows=[{"documentKey":f"{i+1:064x}","sourceKind":k,"sourceSelector":f"fixture-{i}","number":None if k=="act" else f"fixture-{i}","date":"2026-01-01","totalMinor":1000+i,"group":"history" if k=="service" else ("matched" if k=="act" and i%2 else "hold" if k=="act" else "receipt"),"label":f"Fixture {i}","evidence":"Фиктивное основание","difference":"Фиктивная сверка","legalReady":False,"sendEnabled":False} for i,k in enumerate(kinds)]
+docs=[{"documentKey":r["documentKey"],"direction":"incoming","needsOurSignature":True,"date":r["date"],"type":type_map[r["sourceKind"]],"typeLabel":r["sourceKind"],"status":1,"statusLabel":"Требуется подпись","party":"Другой контрагент","businessName":"Фиктивный контрагент","number":r["number"],"totalPriceSource":str(r["totalMinor"])} for r in rows]
+for i in range(2):
+ r=rows[i]
+ r["historicalManualProfile"]={"route":"historical_"+str(i+1),"documentKey":r["documentKey"],"number":r["number"],"amountMinor":r["totalMinor"],"date":r["date"],"name":"Старый профиль (fixture)","prepareEnabled":True,"sendEnabled":True,"titleWorkflowVersion":"current-title-v1","workflowDocumentKey":r["documentKey"],"readinessReadOnly":True}
+ docs[i]["status"]=3
+feed={"readOnly":True,"complete":True,"legalReady":False,"sendEnabled":False,"asOf":"2026-01-02","rows":[r for i,r in enumerate(rows) if i!=2]}
+report={"readOnly":True,"complete":True,"wholeHistory":True,"total":21,"ozon":0,"needsOurSignature":21,"results":{},"documents":docs,"groups":[]}
+renewal_fixture=os.environ.get("ERP_RENEWAL_FIXTURE")=="1"
+if renewal_fixture:rows[0]["historicalManualProfile"]["sendEnabled"]=False
+docs[0]["status"]=4;docs[0]["needsOurSignature"]=False
+for d in docs[1:]:d["status"]=3
+report["needsOurSignature"]=20;report["results"]={"incoming":{"complete":True,"startOffset":0}}
+feed["rows"]=[r for i,r in enumerate(rows) if i not in (0,2)]
+rows[1]["journalProjection"]={"readOnly":True,"state":"uncertain","renewalAvailable":False,"eventKnown":False,"providerStatus":None}
+g=[]
+for idx,r in enumerate(rows[10:]):
+ marked=idx>=3;kind="return_documentary" if marked else "return_unmarked";batch="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" if marked else "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+ p={"route":"ozon_garment_documentary_batch" if marked else "ozon_unmarked_return_batch","documentKey":r["documentKey"],"number":r["number"],"amountMinor":r["totalMinor"],"date":r["date"],"receiptDate":r["date"],"name":"synthetic","pilotNumber":str(idx+1),"batchId":batch,"prepareEnabled":False,"sendEnabled":False}
+ if marked:p.update(caveatVersion="garment-documentary-receipt-no-kiz-v1",markingMovementConfirmed=False,operatorAutomaticGisForwardingPossible=True)
+ r["garmentReturnManualProfile" if marked else "unmarkedReturnManualProfile"]=p
+ x=next((v for v in g if v["kind"]==kind),None)
+ if not x:
+  x={"kind":kind,"batchId":batch,"size":8 if marked else 3,"documentKeys":[],"version":"current-return-group-v1","readOnly":True,"scope":"group","prepareEnabled":False,"sendEnabled":False,"allExpiredUnsent":True};g.append(x)
+ x["documentKeys"].append(r["documentKey"])
+feed["returnTitleWorkflows"]=g
+
+def run(browser,width):
+ calls=[]
+ renewed=False
+ prepared=False
+ prepared_expiry=int(time.time()*1000)+300000
+ day=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
+ representative="123456789012"
+ synthetic_xml=b"<fixture/>";synthetic_sig=b"synthetic-source-signature"
+ source_hash=hashlib.sha256(synthetic_xml).hexdigest()
+ sig_hash=hashlib.sha256(synthetic_sig).hexdigest()
+ key=rows[0]["documentKey"]
+ old_issue=(datetime.now(timezone(timedelta(hours=3)))-timedelta(days=1)).date().isoformat()
+ old_expiry=int(time.time()*1000)-1000
+ source={"documentKey":key,"number":rows[0]["number"],"contentBase64":base64.b64encode(synthetic_xml).decode(),"signatureBase64":base64.b64encode(synthetic_sig).decode(),"expectedXmlHash":source_hash,"expectedSignatureHash":sig_hash,"sellerFilename":"ON_NSCHFDOPPR_fixture.xml","localOnly":True,"serverSellerSignatureVerified":False,"localVerificationAvailable":True,"authorityMode":"operator_mchd_valid_at_signing","expectedRepresentativeInnHash":hashlib.sha256(representative.encode()).hexdigest(),"expectedCertificateThumbprint":"b"*40,"operatorPdfHash":"c"*64,"operatorAttestedValidAtSignature":True,"independentRegistryVerified":False,"sourceDateMismatchAcknowledgmentRequired":False,"sourceBuyerNameMismatchAcknowledgmentRequired":True}
+ def status_reply():
+  return {"titleWorkflowVersion":"current-title-v1","workflowDocumentKey":key,"readinessReadOnly":True,"status":"pinned_for_manual_review" if prepared or not renewed else "review","prepareEnabled":True,"sendEnabled":False,"sourceHash":source_hash,"buyerHash":"e"*64 if prepared else None if renewed else "d"*64,"buyerIssueDate":day if prepared else None if renewed else old_issue,"buyerExpiresAt":prepared_expiry if prepared else None if renewed else old_expiry,"localReviewAttested":prepared,"eventKnown":False,"providerStatus":None,"renewalAvailable":not renewed,"renewalScope":"individual","renewalDocumentKey":key}
+ def mock(route):
+  nonlocal renewed,prepared
+  req=route.request;url=urlparse(req.url)
+  if url.netloc==urlparse(base).netloc:return route.continue_()
+  if "supabase.co" not in url.netloc:return route.abort()
+  headers={"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET,POST,OPTIONS"}
+  if req.method=="OPTIONS":return route.fulfill(status=204,headers=headers,body="")
+  b=json.loads(req.post_data or "{}");a=b.get("action");calls.append((url.path,a,b.get("documentKey")))
+  if url.path.startswith("/auth/v1/user"):data=user
+  elif url.path.startswith("/rest/v1/employees"):data=[emp]
+  elif url.path.startswith("/rest/v1/user_profiles"):data=[{"role_code":"admin","role":"admin","is_active":True}]
+  elif url.path.endswith("/chestny-znak-auth"):data={"configured":True,"connected":True,"expiresAt":"2099-01-01T00:00:00Z","apiVersion":"v3","gisConnected":True}
+  elif url.path.endswith("/chz-working-connection"):data={"configured":True,"gis":{"active":True},"suz":{"active":True}}
+  elif url.path.endswith("/edo-lite-upd"):
+   assert a in ("list","auth_status"),b
+   data={"authorized":True,"expiresAt":"2099-01-01T00:00:00Z"} if a=="auth_status" else {"documents":[],"authEnabled":False,"draftEnabled":False,"sendEnabled":False,"autoPrepareEnabled":False}
+  elif url.path.endswith("/edo-lite-archive"):
+   assert a in ("metadata","detail"),b
+   if a=="metadata":data=report
+   else:
+    d=next(x for x in docs if x["documentKey"]==b["documentKey"])
+    data={"readOnly":True,"metadata":d,"content":None,"reason":"Фиктивный исходник"}
+  elif url.path.endswith(("/edo-verified-historical-1","/edo-verified-historical-2")):
+   assert renewal_fixture and url.path.endswith("/edo-verified-historical-1") and b.get("documentKey")==key, "unexpected historical request in release-OFF/other route"
+   if a=="status":data=status_reply()
+   elif a=="source":data=source
+   elif a=="renew_expired":
+    assert b.get("confirmed") is True and not renewed
+    renewed=True
+    data={**source,"status":"review","nonce":"12345678-1234-4234-8234-123456789012","expiresAt":int(time.time()*1000)+300000}
+   elif a=="begin_review":
+    assert renewed and not prepared
+    data={**source,"nonce":"12345678-1234-4234-8234-123456789012","expiresAt":int(time.time()*1000)+300000}
+   elif a=="prepare":
+    assert renewed and not prepared
+    r=b["review"]
+    assert r["sourceBuyerNameMismatchAcknowledged"] is True and r["explicitOwnerAttestation"] is True and r["sellerHash"]==source_hash and r["sellerSignatureHash"]==sig_hash and r["certThumbprint"]=="b"*40 and r["acceptanceDate"]==day
+    prepared=True;data={"status":"pinned_for_manual_review","buyerHash":"e"*64,"buyerIssueDate":day,"buyerExpiresAt":prepared_expiry,"localReviewAttested":True,"sendEnabled":False,"expectedBuyerInnHash":"f"*64}
+   else:raise AssertionError("no sign/dispatch/readiness/payload in preparation fixture: "+str(a))
+  elif url.path.endswith("/edo-audit-review-feed"):
+   assert a=="audit_feed";data=feed
+  elif url.path.endswith("/edo-crpt-november-review"):
+   assert a=="triage";data={"readOnly":True,"complete":True,"documents":[]}
+  elif url.path.endswith(("/edo-legacy-services-source-review","/edo-reconciliation-acts-source-review","/edo-returns-source-review")):
+   r=next(x for x in feed["rows"] if x["documentKey"]==b["documentKey"]);kind=r["sourceKind"]
+   assert a=={"service":"review_legacy_service","act":"review_act","return":"review_return"}[kind]
+   assert b["actKey" if kind=="act" else "documentNumber"]==r["sourceSelector"]
+   content=b"synthetic content";sig=b"synthetic signature"
+   data={"readOnly":True,"localOnly":True,"exactSource":True,"receiptsUnchanged":True,"legalReady":False,"sendEnabled":False,"documentKey":r["documentKey"],"sellerSignatureHash":hashlib.sha256(sig).hexdigest(),"sellerFilename":"fixture.pdf" if kind=="act" else "fixture.xml","contentBase64":base64.b64encode(content).decode(),"signatureBase64":base64.b64encode(sig).decode()}
+   if kind=="act":data.update(actKey=r["sourceSelector"],sellerPdfHash=hashlib.sha256(content).hexdigest())
+   else:data.update(number=r["number"],date=r["date"],facts={"totalMinor":r["totalMinor"]},sellerXmlHash=hashlib.sha256(content).hexdigest())
+  elif url.path.endswith("/chz-intro-queue"):data={"queued":0,"awaitingSignature":0,"documents":[],"writeEnabled":False,"submitEnabled":False}
+  elif url.path.endswith("/website-orders-readonly"):data={"ok":True,"orders":[]}
+  else:data=[]
+  return route.fulfill(status=200,headers=headers,content_type="application/json",body=json.dumps(data))
+ ctx=browser.new_context(viewport={"width":width,"height":844},device_scale_factor=1,is_mobile=width<500,has_touch=width<500,service_workers="block")
+ ctx.add_init_script("localStorage.setItem('sb-jjwmaibsqdaofilxuvaw-auth-token',"+json.dumps(json.dumps(session))+");localStorage.setItem('erp:last-screen','chestny-znak');")
+ ctx.add_init_script("""(()=>{const cert={Thumbprint:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',SubjectName:'CN=Fixture, INN=123456789012',IsValid:async()=>({Result:true})};const sdk={CADESCOM_CADES_BES:1,CADESCOM_BASE64_TO_BINARY:1,CreateObjectAsync:async name=>{if(name!=='CAdESCOM.CadesSignedData')throw Error('No signing permitted');return {propset_ContentEncoding:async()=>{},propset_Content:async()=>{},VerifyCades:async()=>{},Signers:{Count:1,Item:async()=>({Certificate:cert,SignatureStatus:{IsValid:true}})}}}};Object.defineProperty(window,'cadesplugin',{configurable:false,get:()=>sdk,set:()=>{}})})();""")
+ ctx.route("**/*",mock);page=ctx.new_page();errors=[];page.on("pageerror",lambda err:errors.append(str(err)))
+ page.goto(base+"/erp/");page.get_by_role("navigation",name="Честный ЗНАК").get_by_role("button",name="ЭДО Лайт").click(timeout=25000)
+ panel=page.get_by_role("region",name="Пакет старых входящих");panel.wait_for(timeout=25000)
+ panel.get_by_text("Пакет старых входящих · 19",exact=True).wait_for()
+ assert panel.locator(".edo-package__row").count()==19
+ assert panel.locator(".edo-package__row[data-tone=ok]").count()==0
+ assert panel.get_by_text("Статус не определён · нужна сверка",exact=True).count()==1
+ for n in (3,8):assert panel.get_by_role("button",name=f"Подготовить группу ({n}) · пока недоступно").is_disabled()
+ assert page.get_by_role("button",name="Подписать готовые (0)").is_disabled()
+ assert panel.get_by_text("Всего ожидают в архиве: 20.",exact=True).count()==1
+ assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
+ assert not any(a in ("renew_expired","prepare","dispatch","buyer_payload","readiness") for _,a,_ in calls)
+ page.get_by_role("button",name="Открыть меню").click()
+ page.get_by_role("button",name="Дашборд 📊").click()
+ dashboard=page.get_by_role("region",name="На подпись")
+ dashboard.get_by_text("Входящие ЭДО: 20",exact=True).wait_for(timeout=25000)
+ for n in (3,8):assert dashboard.get_by_role("button",name=f"Подготовить группу ({n}) · пока недоступно").is_disabled()
+ assert dashboard.get_by_text("Акты PDF: 7 · подписание отдельно",exact=True).count()==1
+ assert dashboard.get_by_text("Вне проверенного пакета: 1 · нужна сверка источника",exact=True).count()==1
+ assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
+ assert not any(a in ("renew_expired","prepare","dispatch","buyer_payload","readiness") for _,a,_ in calls)
+ assert not errors,errors
+ ctx.close();print(f"PASS {width}px: 20 pending, exact19+1 unmapped, groups3/8 disabled, uncertain distinct, zero legal actions")
+with sync_playwright() as p:
+ browser=p.chromium.launch(executable_path=os.environ.get("ERP_TEST_CHROMIUM","/tmp/chromium"),args=["--no-sandbox"])
+ for width in (320,390,1280):run(browser,width)
+ browser.close()
+server.shutdown()

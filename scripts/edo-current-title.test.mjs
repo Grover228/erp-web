@@ -63,7 +63,7 @@ test('preparation-only pilot requires exact historical_1 profile and server send
 
 test('manual signature-only scope must bind exact protected authorized hash and preparation OFF',()=>{
  const cap={route:'historical_1',documentKey:key,titleWorkflowVersion:TITLE_WORKFLOW_VERSION,workflowDocumentKey:key,readinessReadOnly:true,prepareEnabled:false,sendEnabled:true,signatureScope:'individual',signatureDocumentKey:key,authorizedBuyerHash:buyerHash};
- assert.equal(CURRENT_HISTORICAL_1_SIGNATURE_AVAILABLE,true);assert.equal(hasSignatureOnlyProfile(cap,key),true);
+ assert.equal(CURRENT_HISTORICAL_1_SIGNATURE_AVAILABLE,false);assert.equal(hasSignatureOnlyProfile(cap,key),true);
  for(const patch of [{route:'historical_2'},{prepareEnabled:true},{sendEnabled:false},{signatureScope:'group'},{signatureDocumentKey:hex('f')},{authorizedBuyerHash:null},{workflowDocumentKey:hex('f')}])assert.equal(hasSignatureOnlyProfile({...cap,...patch},key),false);
  const status={...reply(),...cap};assert.equal(hasSignatureOnlyStatus(status,key),true);assert.equal(hasSignatureOnlyStatus({...status,buyerHash:hex('f')},key),false);assert.equal(hasSignatureOnlyStatus({...status,eventKnown:true},key),false);
  assert.equal(signatureOnlyKeys([],{}).length,0);assert.equal(proofFresh(validateTitleProof(proof(),key,{},now),now),true);assert.equal(proofFresh(validateTitleProof(proof(),key,{},now),now+120001),false);
