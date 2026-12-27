@@ -1,3 +1,4 @@
+import EdoReturnGroupInspection from './EdoReturnGroupInspection';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../supabase';
 import EdoNightSourceReview from './EdoNightSourceReview';
@@ -46,7 +47,7 @@ export default function EdoNightPackage({report,feed,disabled,onOpenArchive,sign
  const showItems=(kind:string)=>pkg.rows.filter(x=>x.row.sourceKind===kind&&(filter==='all'||selectedKeys.includes(x.row.documentKey)));
  return <section className="edo-package" aria-label="Пакет старых входящих">
   <header className="edo-package__head"><div><h3>Пакет старых входящих · {pkg.total}</h3>{matrix&&<small>Всего ожидают в архиве: {matrix.pending}.</small>}<small>Сверка на {pkg.asOf}. Точное совпадение с архивом: {pkg.exact} из {pkg.total}.</small></div><strong className="edo-package__legal">{availableSigningKeys.length?`Маршрут подписи доступен для ${availableSigningKeys.length} УПД`:'Подпись из этого пакета не включена'}</strong></header>
-  {matrix?.groups.map(g=><div className="edo-package__result" key={g.kind}><b>{g.kind==="return_unmarked"?"Возвраты без маркировки":"Документальная сверка одежды"} ({g.count})</b><p>{g.expiredUnsent?"Старые титулы просрочены, отправка не подтверждена.":"Актуальность титулов требует проверки."}</p><button type="button" disabled>Подготовить группу ({g.count}) · пока недоступно</button></div>)}
+  {matrix&&<EdoReturnGroupInspection groups={matrix.groups} disabled={disabled||busy}/>}
   {matrix&&matrix.uncertain.length>0&&<small role="status">Неопределённый статус: {matrix.uncertain.length} · требуется сверка, не повторяйте отправку.</small>}
   {pkg.counts.act>0&&<div className="edo-package__result edo-package__result--warning"><b>Акты сверки ({pkg.counts.act})</b> · отдельный маршрут оператора. Проверка и список доступны здесь; подпись PDF в официальном кабинете. <a href={ACT_CABINET_URL} target="_blank" rel="noopener noreferrer">Открыть кабинет</a></div>}
   <EdoOctoberReportReview disabled={disabled||busy}/>

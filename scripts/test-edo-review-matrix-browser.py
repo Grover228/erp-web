@@ -103,6 +103,12 @@ def run(browser,width):
     assert r["sourceBuyerNameMismatchAcknowledged"] is True and r["explicitOwnerAttestation"] is True and r["sellerHash"]==source_hash and r["sellerSignatureHash"]==sig_hash and r["certThumbprint"]=="b"*40 and r["acceptanceDate"]==day
     prepared=True;data={"status":"pinned_for_manual_review","buyerHash":"e"*64,"buyerIssueDate":day,"buyerExpiresAt":prepared_expiry,"localReviewAttested":True,"sendEnabled":False,"expectedBuyerInnHash":"f"*64}
    else:raise AssertionError("no sign/dispatch/readiness/payload in preparation fixture: "+str(a))
+  elif url.path.endswith(("/edo-ozon-unmarked-return-batch","/edo-ozon-garment-documentary-batch")):
+   assert a=="inspect_group",b
+   kind="return_documentary" if url.path.endswith("/edo-ozon-garment-documentary-batch") else "return_unmarked";group=next(q for q in g if q["kind"]==kind)
+   assert b["batchId"]==group["batchId"] and set(b["documentKeys"])==set(group["documentKeys"])
+   data={"version":"current-return-group-v1","readOnly":True,"kind":kind,"batchId":group["batchId"],"count":group["size"],"checkedAt":int(time.time()*1000),"sourceVerified":True,"journalGroupMatchedToOperator":True,"allExpiredUnsent":True,"readyForOwnerSignature":False,"prepareEnabled":False,"sendEnabled":False,"rows":[{"documentKey":k,"sourceVerified":True,"eventAbsent":True,"expiredUnsent":True,"journalGroupMatchedToOperator":True,"sourceNameAckRequired":False} for k in group["documentKeys"]]}
+   if width==390 and kind=="return_documentary":data["rows"]=data["rows"][:-1]
   elif url.path.endswith("/edo-audit-review-feed"):
    assert a=="audit_feed";data=feed
   elif url.path.endswith("/edo-crpt-november-review"):
@@ -138,6 +144,13 @@ def run(browser,width):
  page.get_by_role("button",name="Дашборд 📊").click()
  dashboard=page.get_by_role("region",name="На подпись")
  dashboard.get_by_text("Входящие ЭДО: 20",exact=True).wait_for(timeout=25000)
+ for n in (3,8):assert dashboard.get_by_role("button",name=f"Подготовить группу ({n}) · пока недоступно").is_disabled()
+ assert not any(a=="inspect_group" for _,a,_ in calls), "inspection must be explicit"
+ dashboard.get_by_role("button",name="Проверить 11 возвратов").click()
+ dashboard.get_by_text("Проверено 3 из 3",exact=False).wait_for(timeout=20000)
+ if width==390:dashboard.get_by_text("Доказательство для всей группы не подтверждено.",exact=False).wait_for(timeout=20000)
+ else:dashboard.get_by_text("Проверено 8 из 8",exact=False).wait_for(timeout=20000)
+ assert len([a for _,a,_ in calls if a=="inspect_group"])==2
  for n in (3,8):assert dashboard.get_by_role("button",name=f"Подготовить группу ({n}) · пока недоступно").is_disabled()
  assert dashboard.get_by_text("Акты PDF: 7 · подписание отдельно",exact=True).count()==1
  assert dashboard.get_by_text("Вне проверенного пакета: 1 · нужна сверка источника",exact=True).count()==1

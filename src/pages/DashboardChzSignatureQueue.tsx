@@ -1,3 +1,4 @@
+import EdoReturnGroupInspection from './EdoReturnGroupInspection';
 import EdoBatchSigning from './EdoBatchSigning';
 import DashboardEdoUpdQueue from "./DashboardEdoUpdQueue";
 import type {SignaturePriorityFeed} from "./useSignaturePriority";
@@ -111,7 +112,7 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
    </>:incomingCount===0?<small>Входящие ЭДО: нет задач.</small>:<b>Входящие ЭДО: {incomingCount??"—"}</b>}
    {matrix&&<div style={{display:"grid",gap:5}}>
     {matrix.returns>0&&<b>Возвраты Ozon: {matrix.returns}</b>}
-    {matrix.groups.map(g=><div key={g.kind} style={{display:"grid",gap:3,borderTop:"1px solid var(--border,#dbe2ea)",paddingTop:4}}><small>{g.kind==="return_unmarked"?"Без маркировки":"Документальная сверка одежды"}: {g.count} · {g.expiredUnsent?"старые титулы просрочены, отправка не подтверждена":"актуальность титулов требует проверки"}</small><button type="button" className="signature-secondary-action" disabled>Подготовить группу ({g.count}) · пока недоступно</button></div>)}
+    <EdoReturnGroupInspection groups={matrix.groups} disabled={busy}/>
     {matrix.ungroupedReturns>0&&<small>Возвраты без подтверждённой группы: {matrix.ungroupedReturns}</small>}
     {matrix.acts>0&&<small>Акты PDF: {matrix.acts} · подписание отдельно</small>}
     {matrix.services>0&&<small>УПД услуг: {matrix.services}{matrix.uncertain.length>0?" · неопределённый статус: "+matrix.uncertain.length:" · требуют проверки"}</small>}

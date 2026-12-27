@@ -66,3 +66,17 @@ test('post-pilot matrix counts exact pending 20, two validated return groups, un
  const bad=incomingReviewMatrix(pendingDocs,{...f,returnTitleWorkflows:groups.map(x=>({...x,sendEnabled:true}))});assert.ok(bad.groups.every(g=>!g.expiredUnsent&&!g.projectionKnown));
  assert.equal(incomingReviewMatrix(pendingDocs,null),null);
 });
+
+test('read-only group inspection pins complete protected scope; no automatic or legal action',async()=>{
+ const {groupInspectRequest,verifyGroupInspection,inspectReturnGroup}=await import('../src/pages/edoReturnGroupInspect.mjs');
+ const now=Date.now(),group={kind:'return_unmarked',count:3,keys:[key(21),key(22),key(23)],batchId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',projectionKnown:true};
+ const request=groupInspectRequest(group);assert.equal(request.endpoint,'edo-ozon-unmarked-return-batch');assert.deepEqual(request.body,{action:'inspect_group',batchId:group.batchId,documentKeys:group.keys});
+ for(const patch of [{projectionKnown:false},{count:2},{keys:[key(21),key(21),key(23)]},{batchId:null},{kind:'unknown'}])assert.equal(groupInspectRequest({...group,...patch}),null);
+ const proof={version:'current-return-group-v1',readOnly:true,kind:group.kind,batchId:group.batchId,count:3,checkedAt:now,sourceVerified:true,journalGroupMatchedToOperator:true,allExpiredUnsent:true,readyForOwnerSignature:false,prepareEnabled:false,sendEnabled:false,rows:group.keys.map((documentKey,i)=>({documentKey,sourceVerified:true,eventAbsent:true,expiredUnsent:true,journalGroupMatchedToOperator:true,sourceNameAckRequired:i===0}))};
+ assert.deepEqual(verifyGroupInspection(proof,group,now),{count:3,checkedAt:now,nameCaveatCount:1});
+ for(const patch of [{prepareEnabled:true},{sendEnabled:true},{readyForOwnerSignature:true},{checkedAt:now-120001},{checkedAt:now+10001},{journalGroupMatchedToOperator:false},{allExpiredUnsent:false},{rows:proof.rows.slice(0,2)},{rows:[...proof.rows.slice(0,2),proof.rows[0]]},{rows:proof.rows.map(r=>({...r,eventAbsent:false}))}])assert.equal(verifyGroupInspection({...proof,...patch},group,now),null);
+ let calls=0;await assert.rejects(()=>inspectReturnGroup({...group,projectionKnown:false},()=>{calls++}));assert.equal(calls,0);
+ assert.deepEqual(await inspectReturnGroup(group,async(endpoint,body)=>{calls++;assert.equal(endpoint,request.endpoint);assert.deepEqual(body,request.body);return {data:proof}},()=>now),{count:3,checkedAt:now,nameCaveatCount:1});assert.equal(calls,1);
+ await assert.rejects(()=>inspectReturnGroup(group,async()=>({error:'422'})),/Группа не подтверждена/);
+ const ui=fs.readFileSync('src/pages/EdoReturnGroupInspection.tsx','utf8');assert.match(ui,/onClick=\{\(\)=>void inspect\(eligible\)\}/);assert.doesNotMatch(ui,/action:'(?:prepare_group|renew_group|dispatch)'|localStorage|signChallenge/);
+});
