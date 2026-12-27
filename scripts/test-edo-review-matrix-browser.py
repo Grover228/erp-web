@@ -47,12 +47,14 @@ for idx,r in enumerate(rows[10:]):
   x={"kind":kind,"batchId":batch,"size":8 if marked else 3,"documentKeys":[],"version":"current-return-group-v1","readOnly":True,"scope":"group","prepareEnabled":False,"sendEnabled":False,"allExpiredUnsent":True};g.append(x)
  x["documentKeys"].append(r["documentKey"])
 feed["returnTitleWorkflows"]=g
-incident_fixture=os.environ.get("ERP_INCIDENT_FIXTURE")=="1"
+recovery_fixture=os.environ.get("ERP_RECOVERY_FIXTURE")=="1"
+incident_fixture=os.environ.get("ERP_INCIDENT_FIXTURE")=="1" or recovery_fixture
 if incident_fixture:
  for d in docs[10:13]:d.update(status=4,needsOurSignature=False)
  feed["rows"]=[r for r in feed["rows"] if r["documentKey"] not in {d["documentKey"] for d in docs[10:13]}]
  g=[x for x in g if x["kind"]=="return_documentary"];group=g[0];incident_key=group["documentKeys"][0]
  group.update(profileProvisionEnabled=False,profileEnableEnabled=False,incidentInspectionAvailable=True,incidentDocumentKey=incident_key,allExpiredUnsent=False)
+ if recovery_fixture:group.update(incidentRecoveryAvailable=True,recoveryScope="documentary_pre_network_abort",authorizedRecoveryTitles=[{"documentKey":k,"buyerHash":f"{i+100:064x}"} for i,k in enumerate(group["documentKeys"])])
  feed["returnTitleWorkflows"]=g;report["needsOurSignature"]=17
  next(r for r in feed["rows"] if r["documentKey"]==incident_key)["journalProjection"]={"readOnly":True,"state":"uncertain","eventKnown":False,"providerStatus":None,"renewalAvailable":False}
 
@@ -60,6 +62,7 @@ def run(browser,width):
  calls=[]
  renewed=False
  prepared=False
+ recovered=False
  prepared_expiry=int(time.time()*1000)+300000
  day=datetime.now(timezone(timedelta(hours=3))).date().isoformat()
  representative="123456789012"
@@ -73,7 +76,7 @@ def run(browser,width):
  def status_reply():
   return {"titleWorkflowVersion":"current-title-v1","workflowDocumentKey":key,"readinessReadOnly":True,"status":"pinned_for_manual_review" if prepared or not renewed else "review","prepareEnabled":True,"sendEnabled":False,"sourceHash":source_hash,"buyerHash":"e"*64 if prepared else None if renewed else "d"*64,"buyerIssueDate":day if prepared else None if renewed else old_issue,"buyerExpiresAt":prepared_expiry if prepared else None if renewed else old_expiry,"localReviewAttested":prepared,"eventKnown":False,"providerStatus":None,"renewalAvailable":not renewed,"renewalScope":"individual","renewalDocumentKey":key}
  def mock(route):
-  nonlocal renewed,prepared
+  nonlocal renewed,prepared,recovered
   req=route.request;url=urlparse(req.url)
   if url.netloc==urlparse(base).netloc:return route.continue_()
   if "supabase.co" not in url.netloc:return route.abort()
@@ -112,13 +115,21 @@ def run(browser,width):
     prepared=True;data={"status":"pinned_for_manual_review","buyerHash":"e"*64,"buyerIssueDate":day,"buyerExpiresAt":prepared_expiry,"localReviewAttested":True,"sendEnabled":False,"expectedBuyerInnHash":"f"*64}
    else:raise AssertionError("no sign/dispatch/readiness/payload in preparation fixture: "+str(a))
   elif url.path.endswith(("/edo-ozon-unmarked-return-batch","/edo-ozon-garment-documentary-batch")):
-   assert a in (("packet_status","inspect_incident") if incident_fixture else ("inspect_group",)),b
+   assert a in (("packet_status","recover_incident") if recovery_fixture else ("packet_status","inspect_incident") if incident_fixture else ("inspect_group",)),b
    kind="return_documentary" if url.path.endswith("/edo-ozon-garment-documentary-batch") else "return_unmarked";group=next(q for q in g if q["kind"]==kind)
    assert b["batchId"]==group["batchId"] and set(b["documentKeys"])==set(group["documentKeys"])
    data={"version":"current-return-group-v1","readOnly":True,"kind":kind,"batchId":group["batchId"],"count":group["size"],"checkedAt":int(time.time()*1000),"sourceVerified":True,"journalGroupMatchedToOperator":True,"allExpiredUnsent":True,"readyForOwnerSignature":False,"prepareEnabled":False,"sendEnabled":False,"rows":[{"documentKey":k,"sourceVerified":True,"eventAbsent":True,"expiredUnsent":True,"journalGroupMatchedToOperator":True,"sourceNameAckRequired":False} for k in group["documentKeys"]]}
    if incident_fixture:
     if a=="packet_status":data={"version":"current-return-group-v1","readOnly":True,"kind":kind,"batchId":group["batchId"],"size":8,"prepareEnabled":False,"profileProvisionEnabled":False,"profileEnableEnabled":False,"sendEnabled":False,"repeatAllowed":False,"packetKnown":True,"packet":{"packetId":"cccccccc-cccc-cccc-cccc-cccccccccccc","state":"stopped","count":8,"nextOrdinal":1,"members":[{"ordinal":i+1,"documentKey":k,"buyerHash":f"{i+100:064x}","state":"pending" if i else "uncertain","eventKnown":False,"providerStatus":None} for i,k in enumerate(group["documentKeys"])]}}
-    else:
+    if recovery_fixture:
+     if a=="packet_status":
+      data["recoveryEnabled"]=True;data["packet"].update(parentPacketId=None,recoveryChild=False)
+      if recovered:data["packet"].update(packetId="dddddddd-dddd-dddd-dddd-dddddddddddd",parentPacketId="cccccccc-cccc-cccc-cccc-cccccccccccc",recoveryChild=True,state="open",expiresAt=int(time.time()*1000)+600000,members=[{**m,"state":"pending"} for m in data["packet"]["members"]])
+     else:
+      assert a=="recover_incident" and b["confirmed"] is True and b["authorizedTitles"]==group["authorizedRecoveryTitles"] and not recovered
+      if width==390:data={"error":"synthetic fail"}
+      else:recovered=True;data={"status":"local_recovery_child_opened","count":8,"packetId":"dddddddd-dddd-dddd-dddd-dddddddddddd","sourceProofConfirmed":True,"providerAction":False,"signed":False,"repeatAllowed":False}
+    elif a=="inspect_incident":
      assert b["documentKey"]==incident_key
      data={"version":"return-incident-v1","readOnly":True,"documentKey":incident_key,"providerStatus":3,"titleSigned":False,"sourceMatched":True,"receiptUnchanged":True,"noBuyerOrUnknownEvents":True,"storedBuyerHashMatched":True,"eventKnown":False,"localPreNetworkReject":True,"attemptedCount":1,"pendingCount":7,"attemptDurationMs":47,"repeatAllowed":False,"recoveryEnabled":False,"checkedAt":int(time.time()*1000)}
      if width==390:data["eventKnown"]=True
@@ -149,6 +160,20 @@ def run(browser,width):
   dashboard=page.get_by_role("region",name="На подпись");dashboard.get_by_text("Входящие ЭДО: 17",exact=True).wait_for(timeout=25000)
   block=dashboard.get_by_role("region",name="Остановленный пакет возвратов")
   assert not any(a in ("packet_status","inspect_incident") for _,a,_ in calls)
+  if recovery_fixture:
+   dashboard.get_by_role("button",name="Восстановить пакет 8 возвратов").click()
+   modal=page.get_by_role("dialog",name="Восстановление пакета 8 возвратов");modal.wait_for(timeout=25000)
+   action=modal.get_by_role("button",name="Восстановить технический пакет")
+   page.once("dialog",lambda d:d.dismiss());action.click();assert not any(a in ("packet_status","recover_incident") for _,a,_ in calls)
+   page.once("dialog",lambda d:d.accept());action.click()
+   if width==390:modal.get_by_text("Результат восстановления не подтверждён.",exact=False).wait_for(timeout=20000)
+   else:modal.get_by_text("Технический пакет восстановлен: 8 титулов, 0 подписей и отправлений.",exact=True).wait_for(timeout=20000)
+   assert [a for _,a,_ in calls if a in ("packet_status","recover_incident")]==(["packet_status","recover_incident"] if width==390 else ["packet_status","recover_incident","packet_status"])
+   assert modal.get_by_role("button",name="Восстановить технический пакет").count()==0
+   assert not any(a in ("prepare","dispatch","buyer_payload","readiness_group","open_packet","renew_group","inspect_group") for _,a,_ in calls)
+   assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
+   assert not errors,errors
+   ctx.close();print(f"PASS {width}px: explicit technical-only child recovery, no sign or repeat");return
   dashboard.get_by_role("button",name="Проверить остановленный документ").click()
   if width==390:dashboard.get_by_text("Статус у оператора не подтверждён.",exact=False).wait_for(timeout=20000)
   else:dashboard.get_by_text("Ошибка до обращения к оператору",exact=False).wait_for(timeout=20000)

@@ -169,3 +169,20 @@ test('incident read-only strict packet and fresh source scope; no calls on inval
  const actual=await inspectReturnIncident(g,invoke,()=>now);assert.deepEqual(actual,{checkedAt:now,providerStatus:3,attemptedCount:1,pendingCount:7});assert.deepEqual(calls,[incidentRequest(g).body,{...incidentRequest(g).body,action:'inspect_incident',documentKey:keys[0]}]);
  let attempts=0;await assert.rejects(()=>inspectReturnIncident(g,async()=>{attempts++;return {data:{...r,sendEnabled:true}}}));assert.equal(attempts,1);
 });
+
+test('exact child recovery only after explicit consent; preserves stopped parent, no signing or repeat',async()=>{
+ const {recoveryRequest,verifyRecoveryParent,verifyRecoveryChild,recoverReturnIncident}=await import('../src/pages/edoReturnRecovery.mjs');
+ const keys=Array.from({length:8},(_,i)=>(i+101).toString(16).padStart(64,'0'));
+ const g={kind:'return_documentary',count:8,keys,batchId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',projectionKnown:true,preparationAvailable:false,signatureAvailable:false,incidentKey:keys[0],recoveryAvailable:true,authorizedRecoveryTitles:keys.map((k,i)=>({documentKey:k,buyerHash:(i+200).toString(16).padStart(64,'0')}))};
+ const now=Date.now(),parent='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',child='cccccccc-cccc-cccc-cccc-cccccccccccc';
+ const r={version:'current-return-group-v1',readOnly:true,kind:g.kind,batchId:g.batchId,size:8,prepareEnabled:false,profileProvisionEnabled:false,profileEnableEnabled:false,sendEnabled:false,recoveryEnabled:true,repeatAllowed:false,packetKnown:true,packet:{packetId:parent,parentPacketId:null,recoveryChild:false,state:'stopped',count:8,nextOrdinal:1,members:g.authorizedRecoveryTitles.map((p,i)=>({...p,ordinal:i+1,state:i?'pending':'uncertain',eventKnown:false,providerStatus:null}))}};
+ const after={...r,packet:{...r.packet,packetId:child,parentPacketId:parent,recoveryChild:true,state:'open',expiresAt:now+600000,members:r.packet.members.map(p=>({...p,state:'pending'}))}};
+ const result={status:'local_recovery_child_opened',count:8,packetId:child,sourceProofConfirmed:true,providerAction:false,signed:false,repeatAllowed:false};
+ assert.ok(recoveryRequest(g));assert.equal(verifyRecoveryParent(r,g),true);assert.ok(verifyRecoveryChild(after,g,child,parent,now));
+ assert.equal(recoveryRequest({...g,recoveryAvailable:false}),null);assert.equal(verifyRecoveryParent({...r,sendEnabled:true},g),false);assert.equal(verifyRecoveryParent(after,g),false);
+ for(const patch of [{packet:{...after.packet,parentPacketId:null}},{packet:{...after.packet,recoveryChild:false}},{packet:{...after.packet,expiresAt:now}},{packet:{...after.packet,nextOrdinal:2}},{sendEnabled:true}])assert.equal(verifyRecoveryChild({...after,...patch},g,child,parent,now),null);
+ let calls=[],opened=false;const invoke=async(e,b)=>{calls.push(b);if(b.action==='packet_status')return {data:opened?after:r};assert.equal(b.action,'recover_incident');assert.equal(b.confirmed,true);assert.deepEqual(b.authorizedTitles,g.authorizedRecoveryTitles);opened=true;return {data:result}};
+ await assert.rejects(()=>recoverReturnIncident(g,false,invoke));assert.equal(calls.length,0);
+ assert.deepEqual(await recoverReturnIncident(g,true,invoke,()=>{},()=>now),{packetId:child,count:8,expiresAt:now+600000});assert.deepEqual(calls.map(b=>b.action),['packet_status','recover_incident','packet_status']);
+ await assert.rejects(()=>recoverReturnIncident(g,true,invoke));assert.deepEqual(calls.map(b=>b.action),['packet_status','recover_incident','packet_status','packet_status']);
+});
