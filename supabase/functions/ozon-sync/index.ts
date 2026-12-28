@@ -1,4 +1,5 @@
 import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
+import { createSkuIdentityRegistry, financeLookupArticles } from "../_shared/ozonSkuIdentity.mjs";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { commissionMoneyField } from "./commission.mjs";
@@ -116,11 +117,8 @@ Deno.serve(async (req: Request) => {
       .select("ozon_product_id,offer_id");
     if (mapError) throw mapError;
 
-    const offerIds = [...new Set(
-      (mappings || [])
-        .map((row) => String(row.offer_id || "").toLowerCase())
-        .filter(Boolean)
-    )];
+    // Include exact ERP article spelling while retaining financial lowercase lookup compatibility.
+    const offerIds = financeLookupArticles((mappings || []).map(row => row.offer_id));
 
     const [{ data: products, error: productError }, { data: resaleItems, error: itemError }] =
       await Promise.all([
@@ -272,36 +270,15 @@ Deno.serve(async (req: Request) => {
         .filter(Boolean)
     )];
 
-    const ozonBySku = new Map<string, string>();
+    const identities = createSkuIdentityRegistry();
     for (let offset = 0; offset < productIds.length; offset += 1000) {
       const chunk = productIds.slice(offset, offset + 1000);
       const details = await ozon("/v3/product/info/list", { product_id: chunk });
       const detailItems = details?.items || details?.result?.items || [];
-
-      for (const detail of detailItems) {
-        const article = String(detail?.offer_id || "").toLowerCase();
-        if (!article) continue;
-
-        const candidateSkus = new Set<string>();
-        if (detail?.sku !== undefined && detail?.sku !== null) {
-          candidateSkus.add(String(detail.sku));
-        }
-        for (const source of detail?.sources || []) {
-          if (source?.sku !== undefined && source?.sku !== null) {
-            candidateSkus.add(String(source.sku));
-          }
-        }
-
-        for (const sku of candidateSkus) {
-          ozonBySku.set(sku, article);
-        }
-      }
+      for (const detail of detailItems) identities.addDetail(detail);
     }
 
-
-    const skuMappingRows = Array.from(ozonBySku.entries()).map(([sku, article]) => ({
-      sku, article, updated_at: new Date().toISOString(),
-    }));
+    const { rows: skuMappingRows, finance: ozonBySku } = identities.finish();
     if (skuMappingRows.length) {
       const { error: saveSkuError } = await admin.from("ozon_sku_mappings")
         .upsert(skuMappingRows, { onConflict: "sku" });

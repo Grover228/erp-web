@@ -1,4 +1,5 @@
 import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
+import { createSkuIdentityRegistry } from "../_shared/ozonSkuIdentity.mjs";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -201,38 +202,23 @@ Deno.serve(async (req: Request) => {
     if (mappingError) throw mappingError;
 
     const productIds = [...new Set((mappings || []).map((row) => String(row.ozon_product_id || "")).filter(Boolean))];
-    const skuToArticle = new Map<string, string>();
+    const identities = createSkuIdentityRegistry();
 
     for (let offset = 0; offset < productIds.length; offset += 1000) {
       const chunk = productIds.slice(offset, offset + 1000);
       const details = await ozon("/v3/product/info/list", { product_id: chunk });
       const detailItems = details?.items || details?.result?.items || [];
-      for (const detail of detailItems) {
-        const article = String(detail?.offer_id || "").toLowerCase();
-        if (!article) continue;
-        if (detail?.sku !== undefined && detail?.sku !== null) {
-          skuToArticle.set(String(detail.sku), article);
-        }
-        for (const source of detail?.sources || []) {
-          if (source?.sku !== undefined && source?.sku !== null) {
-            skuToArticle.set(String(source.sku), article);
-          }
-        }
-      }
+      for (const detail of detailItems) identities.addDetail(detail);
     }
 
-    // Save the actual Ozon SKU -> ERP article mapping for offline financial reconciliation.
-    // This mapping used to exist only in memory during each API request.
-    const skuMappingRows = Array.from(skuToArticle.entries()).map(([sku, article]) => ({
-      sku, article, updated_at: new Date().toISOString(),
-    }));
+    // Persistent identity is exact; existing financial grouping stays normalized.
+    const { rows: skuMappingRows, finance: skuToArticle, articles } = identities.finish();
     if (skuMappingRows.length) {
       const { error: mappingWriteError } = await admin.from("ozon_sku_mappings")
         .upsert(skuMappingRows, { onConflict: "sku" });
       if (mappingWriteError) console.warn("SKU mapping snapshot save failed", mappingWriteError.message);
     }
 
-    const articles = [...new Set(Array.from(skuToArticle.values()))];
     const [{ data: products }, { data: items }] = await Promise.all([
       articles.length ? admin.from("products").select("article,name").in("article", articles) : Promise.resolve({ data: [] as any[] }),
       articles.length ? admin.from("items").select("article,name,item_type").in("article", articles) : Promise.resolve({ data: [] as any[] }),
