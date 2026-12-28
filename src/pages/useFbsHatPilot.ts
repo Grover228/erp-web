@@ -1,6 +1,6 @@
 import {useEffect,useState,useCallback,useRef} from "react";
 import {supabase} from "../supabase";
-import {fbsHatPilotTasks} from "./fbsHatPilot.mjs";
+import {callPilotTaskList} from "./FbsHatPilotTask";
 export type FbsHatTask={postingNumber:string;article:string;shipmentAt:string|null;status:string;needsSignature:boolean;signable:false;noLabelConfirmed:false};
 export function useFbsHatPilot(enabled:boolean){
  const [tasks,setTasks]=useState<FbsHatTask[]|null>(null);
@@ -10,7 +10,9 @@ export function useFbsHatPilot(enabled:boolean){
   const n=++sequence.current;
   try{const {data,error}=await supabase.functions.invoke("ozon-order-sync",{body:{action:"dashboard_fbs"}});
    if(error)throw error;
-   const rows=fbsHatPilotTasks(data);
+   if(data?.fresh!==true||!Array.isArray(data.rows)||data.total!==data.rows.length)throw Error("Заказы не подтверждены");
+   const states=await callPilotTaskList(data.rows.map((r:any)=>r.posting_number));
+   const rows:FbsHatTask[]=data.rows.flatMap((r:any)=>{const s=states[r.posting_number];return s&&s.stage!=="ordinary_marked"&&s.stage!=="bound"?[{postingNumber:r.posting_number,article:s.article??r.products?.[0]?.offer_id??"",shipmentAt:r.shipment_at??null,status:s.stage,needsSignature:true,signable:false,noLabelConfirmed:false}]:[]});
    if(sequence.current===n)setTasks(rows);
   }catch{if(sequence.current===n)setTasks(null);}
  },[enabled]);

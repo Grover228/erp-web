@@ -1,16 +1,16 @@
 import {classifyMarkedMono,validPostingNumber} from "../ozon-fbs-orders/marking.mjs";
 export const PILOT={seller:"2755428",warehouse:1020005000144499,article:"bini-black-54",sku:"2686526088"};
-export function exactPilotContext(posting,settings,number,seller){
+export function exactPilotContext(posting,settings,number,seller,scope=PILOT){
  if(seller!==PILOT.seller||!validPostingNumber(number)||posting?.posting_number!==number||!["awaiting_packaging","awaiting_deliver"].includes(posting.status))throw Error("Отправление не относится к действующему пилоту.");
  // Packaging is eligible ONLY to prepare a CHZ document. Binding requires actual awaiting_deliver.
  const context=classifyMarkedMono({...posting,status:"awaiting_deliver"},settings);
- if(!context.eligible||context.offerId!==PILOT.article||context.sku!==PILOT.sku||context.warehouseId!==PILOT.warehouse||context.quantity!==1)throw Error("Ozon не подтвердил одно точное изделие пилота.");
+ if(!context.eligible||context.offerId!==scope.article||context.sku!==scope.sku||context.warehouseId!==scope.warehouse||context.quantity!==1)throw Error("Ozon не подтвердил одно точное изделие пилота.");
  return {...context,actualStatus:posting.status,noLabelConfirmed:false};
 }
-export function verifyPilotReserve(ops,reservations,warehouse,product){
+export function verifyPilotReserve(ops,reservations,warehouse,product,scope=PILOT){
  const reserve=ops.filter(o=>o.action==="reserve");
  const line=reserve[0]?.products;
- if(ops.length!==1||reserve.length!==1||!Array.isArray(line)||line.length!==1||line[0].offer_id!==PILOT.article||String(line[0].sku)!==PILOT.sku||Number(line[0].quantity)!==1||warehouse?.code!=="PRIMARY"||warehouse.id!==reserve[0].warehouse_id||product?.article!==PILOT.article||reservations.length!==1)return false;
+ if(ops.length!==1||reserve.length!==1||!Array.isArray(line)||line.length!==1||line[0].offer_id!==scope.article||String(line[0].sku)!==scope.sku||Number(line[0].quantity)!==1||warehouse?.code!=="PRIMARY"||warehouse.id!==reserve[0].warehouse_id||product?.article!==scope.article||reservations.length!==1)return false;
  const r=reservations[0];
  return r.source_document_type==="ozon_auto_stock"&&r.source_document_id===reserve[0].id&&r.status==="active"&&r.warehouse_id===warehouse.id&&r.item_type==="product"&&r.product_id===product.id&&r.item_id==null&&Number(r.quantity)===1;
 }
@@ -51,4 +51,12 @@ export async function readPilotControl(server){
 export async function requirePilotControl(server,stock=false){
  const flags=await readPilotControl(server);
  if(!flags.enabled||(stock&&!flags.stockEnabled))throw Error("Пилот приостановлен.");
+}
+
+export function classifyControlledPosting(posting,scopes){
+ if(!["awaiting_packaging","awaiting_deliver"].includes(posting?.status)||!Array.isArray(posting?.products))return null;
+ const matches=posting.products.map(p=>scopes.find(s=>(p.offer_id??p.offerId)===s.article&&String(p.sku)===String(s.sku))).filter(Boolean);
+ if(!matches.length)return null;
+ if(posting.products.length!==1||matches.length!==1||Number(posting.products[0].quantity)!==1)return {kind:"ordinary_marked",scope:null};
+ return {kind:"mono",scope:matches[0]};
 }

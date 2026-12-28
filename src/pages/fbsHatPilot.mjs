@@ -25,11 +25,12 @@ export function deferredHatPublication({article,sku,available,physicalReady,owne
 
 export function pilotTaskLabel(state){
  switch(state?.stage){
+  case "ordinary_marked": return "Маркировка · обычная упаковка";
   case "signature": return "Требуется подпись · документ готов";
   case "verify": return "ЧЗ проверяет документ";
   case "bind": return "Требуется привязка КИЗ";
   case "bound": return "КИЗ и привязка подтверждены";
   case "review": case "binding_review": return "Требуется сверка маркировки";
-  default: return "Требуется подпись · сканировать шапку";
+  default: return "Требуется подпись · сканировать товар";
  }
 }

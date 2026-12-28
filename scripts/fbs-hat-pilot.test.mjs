@@ -12,7 +12,7 @@ test("availability candidate cap one without introduction flag",()=>assert.equal
 test("all readiness evidence required",()=>{for(const key of ["physicalReady","ownershipConfirmed","exactWarehouseZero","cardEligible"])assert.equal(deferredHatPublication({...exact,[key]:false}),0);assert.equal(deferredHatPublication({...exact,blocked:true}),0);assert.equal(deferredHatPublication({...exact,activePilot:true}),0);assert.equal(deferredHatPublication({...exact,article:"other"}),0)});
 
 test("dashboard row never calls a pre-scan task signable, stage labels reflect progress",()=>{
- assert.equal(pilotTaskLabel(null),"Требуется подпись · сканировать шапку");
+ assert.equal(pilotTaskLabel(null),"Требуется подпись · сканировать товар");
  assert.match(pilotTaskLabel({stage:"signature"}),/документ готов/);
  assert.match(pilotTaskLabel({stage:"verify"}),/проверяет/);
  assert.match(pilotTaskLabel({stage:"bind"}),/привязка/);

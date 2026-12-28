@@ -4,12 +4,21 @@ import QueueCamera from "./SignatureQueueCamera";
 import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
 const btn={padding:"8px 12px",borderRadius:9,background:"#fff",border:"1px solid #cbd5e1",fontWeight:700,color:"#0f172a"};
 const primary={...btn,background:"#005bff",color:"#fff",borderColor:"#005bff"};
-export type PilotReply={stage:string;enabled:boolean;actualStatus:string;signable:boolean;bindingConfirmed?:boolean;noLabelConfirmed:boolean;reserveConfirmed?:boolean;documentId?:string|null;documentText?:string;codeCount?:number};
+export type PilotReply={article?:string|null;stage:string;enabled:boolean;actualStatus:string;signable:boolean;bindingConfirmed?:boolean;noLabelConfirmed:boolean;reserveConfirmed?:boolean;documentId?:string|null;documentText?:string;codeCount?:number};
 export async function callPilot(postingNumber:string,action:string,fields:Record<string,unknown>={}):Promise<PilotReply>{
  const {data,error}=await supabase.functions.invoke("ozon-fbs-marking-readonly",{body:{action:"pilot_order_"+action,postingNumber,...fields}});
  if(error){const response=(error as {context?:Response}).context;const info=response&&typeof response.json==="function"?await response.json().catch(()=>null):null;throw Error(String(info?.error||error.message||"Пилот недоступен."))}
  if(!data||data.error||data.postingNumber!==postingNumber)throw Error(String(data?.error||"Отправление не подтверждено."));
  return data;
+}
+export async function callPilotTaskList(postingNumbers:string[]):Promise<Record<string,PilotReply|null>>{
+ if(postingNumbers.length>100){const all=await Promise.all(Array.from({length:Math.ceil(postingNumbers.length/100)},(_,i)=>callPilotTaskList(postingNumbers.slice(i*100,(i+1)*100))));return Object.assign({},...all)}
+ if(!postingNumbers.length)return {};
+ const {data,error}=await supabase.functions.invoke("ozon-fbs-marking-readonly",{body:{action:"pilot_order_tasks",postingNumbers}});
+ if(error||data?.readOnly!==true||!Array.isArray(data.tasks)||data.tasks.length>postingNumbers.length)throw Error("Состояние заказов не подтверждено.");
+ const map:Record<string,PilotReply|null>={};
+ for(const state of data.tasks){if(!postingNumbers.includes(state.postingNumber)||Object.hasOwn(map,state.postingNumber)||state.signable!==false)throw Error("Состав списка изменился.");map[state.postingNumber]=state;}
+ return map;
 }
 export default function PilotHatTask({postingNumber,autoScan=false,onState}:{postingNumber:string;autoScan?:boolean;onState?:(s:PilotReply|null)=>void}){
  const [state,setState]=useState<PilotReply|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
@@ -49,13 +58,13 @@ export default function PilotHatTask({postingNumber,autoScan=false,onState}:{pos
    <small>Отсканируйте Data Matrix именно на этой шапке. Это подготовит документ на одну штуку, но не отправит его.</small>
    <button style={btn} disabled={busy} onClick={()=>setCamera(v=>!v)}>{camera?"Закрыть камеру":"Сканировать КИЗ"}</button>
    {camera&&<QueueCamera mode="single" onCode={value=>{setCamera(false);setCode(value);setPhysical(false)}} onError={m=>{setCamera(false);setError(m)}}/>}
-   <input value={code} type="password" autoComplete="off" spellCheck={false} aria-label="Data Matrix шапки" placeholder="Полный Data Matrix" disabled={busy} style={{...btn,width:"100%",boxSizing:"border-box"}} onChange={e=>{setCode(e.target.value);setPhysical(false)}}/>
-   <label><input type="checkbox" checked={physical} disabled={busy||!code} onChange={e=>setPhysical(e.target.checked)}/> Шапка и этот КИЗ физически в наличии.</label>
+   <input value={code} type="password" autoComplete="off" spellCheck={false} aria-label="Data Matrix товара" placeholder="Полный Data Matrix" disabled={busy} style={{...btn,width:"100%",boxSizing:"border-box"}} onChange={e=>{setCode(e.target.value);setPhysical(false)}}/>
+   <label><input type="checkbox" checked={physical} disabled={busy||!code} onChange={e=>setPhysical(e.target.checked)}/> Товар и этот КИЗ физически в наличии.</label>
    <button type="button" style={primary} disabled={busy||!physical||!code} onClick={()=>void run(async()=>{await action("scan_prepare",{code,physicalConfirmed:true});setCode("");setPhysical(false)})}>Сформировать на подпись</button>
   </>}
   {stage==="prepare"&&<button type="button" style={primary} disabled={busy||!state?.enabled} onClick={()=>void run(()=>action("prepare"))}>Сформировать документ на 1 шт.</button>}
   {stage==="signature"&&<>
-   <b>Документ на 1 шапку, требуется УКЭП.</b>
+   <b>Документ на 1 товар, требуется УКЭП.</b>
    {certs.length>1&&<select value={thumb} style={btn} onChange={e=>setThumb(e.target.value)}><option value="">Выберите УКЭП</option>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName||c.thumbprint}</option>)}</select>}
    <label><input type="checkbox" checked={signatureConfirmed} disabled={busy||!state?.signable} onChange={e=>setSignatureConfirmed(e.target.checked)}/> Подтверждаю ввод этого КИЗ в оборот перед отгрузкой.</label>
    <button type="button" style={primary} disabled={busy||!state?.signable||!signatureConfirmed} onClick={()=>void run(sign)}>Подписать Рутокеном и отправить</button>
@@ -69,7 +78,7 @@ export default function PilotHatTask({postingNumber,autoScan=false,onState}:{pos
    <label><input type="checkbox" checked={packaging} disabled={busy} onChange={e=>setPackaging(e.target.checked)}/> Дополнительная упаковка по требованиям Ozon не обязательна.</label>
    <button style={primary} type="button" disabled={busy||!state?.enabled||state.actualStatus!=="awaiting_deliver"||!bindConfirmed||!exterior||!packaging} onClick={()=>void run(()=>action("bind",{confirmed:true,exteriorConfirmed:true,packagingConfirmed:true}))}>Привязать КИЗ к Ozon</button>
   </>}
-  {stage==="bound"&&<><b>Ввод КИЗ и привязка Ozon подтверждены.</b><small>{state?.noLabelConfirmed?"Для этой шапки дополнительная транспортная этикетка не требуется при подтверждённых условиях упаковки.":"Перед передачей проверьте читаемость КИЗ снаружи и условия упаковки. Обычная транспортная этикетка доступна."}</small></>}
+  {stage==="bound"&&<><b>Ввод КИЗ и привязка Ozon подтверждены.</b><small>{state?.noLabelConfirmed?"Для этого товара дополнительная транспортная этикетка не требуется при подтверждённых условиях упаковки.":"Перед передачей проверьте читаемость КИЗ снаружи и условия упаковки. Обычная транспортная этикетка доступна."}</small></>}
   {["review","binding_review"].includes(stage??"")&&<small>Нужна сверка документа или привязки. Повторная отправка из ERP не доступна; до подтверждения передачу не завершать.</small>}
   {stage!=="bound"&&<small>Транспортная этикетка остаётся обычным вариантом; обязательная маркировка всё равно должна быть подтверждена.</small>}
  </div>

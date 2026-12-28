@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../supabase";
+import QueueCamera from "../SignatureQueueCamera";
 
 type Warehouse = {
   id: string;
@@ -87,6 +88,8 @@ export default function TransfersPage() {
   const [transferDate, setTransferDate] = useState(today());
   const [comment, setComment] = useState("");
   const [drafts, setDrafts] = useState<Record<string, TransferLineDraft>>({});
+  const [markedProducts,setMarkedProducts]=useState<Set<string>|null>(null);
+  const [packNumbers,setPackNumbers]=useState<string[]>([]),[packInput,setPackInput]=useState(""),[packConfirmed,setPackConfirmed]=useState(false),[packCamera,setPackCamera]=useState(false),[skipPack,setSkipPack]=useState(false);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -95,6 +98,7 @@ export default function TransfersPage() {
 
   useEffect(() => {
     void loadData();
+    void supabase.from("chz_product_mappings").select("product_id").eq("good_mark_flag",true).eq("good_turn_flag",true).then(r=>{if(!r.error)setMarkedProducts(new Set((r.data||[]).map(x=>String(x.product_id))))});
   }, []);
 
   async function loadData() {
@@ -186,6 +190,14 @@ export default function TransfersPage() {
     [drafts],
   );
 
+  const manufacturingTransfer=warehouses.some(w=>w.id===fromWarehouseId&&w.code==="PRODUCTION")&&warehouses.some(w=>w.id===toWarehouseId&&w.code==="PRIMARY");
+  const markedLines=manufacturingTransfer&&selectedLines.some(x=>x.item_type==="product"&&(!markedProducts||markedProducts.has(x.product_id||"")));
+  useEffect(()=>{setPackNumbers([]);setPackInput("");setPackConfirmed(false);setSkipPack(false);setPackCamera(false)},[fromWarehouseId,toWarehouseId]);
+  function addPack(value:string){
+    let number=value.trim();try{const j=JSON.parse(number);if(typeof j?.batch_number==="string")number=j.batch_number}catch{}
+    if(!/^PK-[A-Za-z0-9-]{1,70}$/.test(number)){setError("QR не содержит номера пачки PK-…");return}
+    setPackNumbers(old=>old.includes(number)?old:[...old,number]);setPackInput("");setPackConfirmed(false);setError("");
+  }
   const totalQty = useMemo(
     () => selectedLines.reduce((sum, row) => sum + Number(row.quantity.replace(",", ".") || 0), 0),
     [selectedLines],
@@ -225,6 +237,7 @@ export default function TransfersPage() {
         if (qty > line.available) throw new Error(`Недостаточно остатка: ${line.article || line.name}. Доступно ${formatQty(line.available)}.`);
       }
 
+      if(markedLines&&!skipPack&&(!packNumbers.length||!packConfirmed))throw new Error("Отсканируйте готовые пачки и подтвердите их наличие, либо явно оставьте атрибуцию на проверку.");
       setSaving(true);
 
       const lines = selectedLines.map((line) => ({
@@ -243,6 +256,7 @@ export default function TransfersPage() {
           transferDate,
           comment,
           lines,
+          ...(manufacturingTransfer&&packConfirmed&&!skipPack&&packNumbers.length?{packManifest:packNumbers}:{}),
         },
       });
 
@@ -250,7 +264,7 @@ export default function TransfersPage() {
       if (invokeError) throw invokeError;
 
       setMessage(`Перемещение ${data?.transferNumber || ""} проведено. Позиций: ${data?.lineCount || selectedLines.length}, количество: ${formatQty(totalQty)}.`);
-      setDrafts({});
+      setDrafts({});setPackNumbers([]);setPackConfirmed(false);setSkipPack(false);setPackInput("");
       setComment("");
       await loadData();
     } catch (cause) {
@@ -262,6 +276,7 @@ export default function TransfersPage() {
 
   const warehouseName = (id: string) => warehouses.find((row) => row.id === id)?.name || "—";
   const quickRoutes = [
+    { from: "PRODUCTION", to: "PRIMARY", label: "Производство → Основной" },
     { from: "PRIMARY", to: "OZON_FBS", label: "Основной → FBS" },
     { from: "OZON_FBS", to: "PRIMARY", label: "FBS → Основной" },
     { from: "PRIMARY", to: "OZON_FBO", label: "Основной → FBO" },
@@ -370,6 +385,15 @@ export default function TransfersPage() {
           </table>
         </div>
 
+        {markedLines&&<div style={{padding:18,display:"grid",gap:8,borderTop:"1px solid #e2e8f0"}}>
+          <b>Готовые маркированные пачки</b><small>Отсканируйте QR каждой целой пачки. ERP проверит количество и поставит на автоматический обмен после подтверждения карточки и КИЗ. Ввод в оборот — только перед отгрузкой.</small>
+          <label><input type="checkbox" checked={skipPack} onChange={e=>{setSkipPack(e.target.checked);setPackCamera(false);setPackConfirmed(false)}}/> Провести без атрибуции (пачки не выставятся автоматически)</label>
+          {!skipPack&&<><button type="button" style={inputStyle} onClick={()=>setPackCamera(x=>!x)}>{packCamera?"Закрыть камеру":"Сканировать QR пачки"}</button>
+          {packCamera&&<QueueCamera mode="batch" onCode={v=>{setPackCamera(false);addPack(v)}} onError={v=>{setPackCamera(false);setError(v)}}/>}
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><input value={packInput} onChange={e=>setPackInput(e.target.value)} placeholder="PK-…" style={inputStyle}/><button type="button" style={inputStyle} onClick={()=>addPack(packInput)}>Добавить</button></div>
+          {packNumbers.map(n=><div key={n}>{n} <button type="button" onClick={()=>{setPackNumbers(old=>old.filter(x=>x!==n));setPackConfirmed(false)}}>Убрать</button></div>)}
+          <label><input type="checkbox" disabled={!packNumbers.length} checked={packConfirmed} onChange={e=>setPackConfirmed(e.target.checked)}/> Все перечисленные пачки физически перемещены целиком.</label></>}
+        </div>}
         <div style={{ padding: 18, borderTop: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ color: "#475569" }}>
             Выбрано позиций: <b>{selectedLines.length}</b> · Всего: <b style={{ color: "#005bff", fontSize: 20 }}>{formatQty(totalQty)}</b>

@@ -2,6 +2,8 @@ import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import {readWarehouseStock} from "./logic.mjs";
 import {autoPublish} from "./auto.mjs";
+import {sharedAutoPublish} from "./shared-auto.mjs";
+import {autoEnrollMarked} from "./primary-marked-auto.mjs";
 import {inspectImportLink} from "./import-link.mjs";
 import {catalogFbs,explicitStock} from "./explicit-stock.mjs";
 const seller="2755428",warehouse="1020005000144499";
@@ -22,6 +24,34 @@ Deno.serve(async (req:Request)=>{
   return call(path,body);
  },wh);
  try {
+ const mode=await db.from("shared_fbs_mode").select("mode,enabled").eq("seller",seller).maybeSingle();
+ if(mode.error)throw Error("shared_mode_unavailable");
+ if(mode.data?.mode==="paused")return json({status:"paused"});
+ if(mode.data?.mode==="shared"){
+  const result=await sharedAutoPublish({warehouse,read,send:call,db:{
+   control:async()=>mode.data,
+   refreshOrders:async()=>{
+    const mirror=await db.from("ozon_order_sync_state").select("status,refreshed_at").eq("seller_client_id",seller).eq("scheme","FBS").maybeSingle();
+    const age=Date.now()-Date.parse(mirror.data?.refreshed_at??"");
+    if(mirror.error||mirror.data?.status!=="completed"||!Number.isFinite(age)||age<0||age>180000)return false;
+    const posted=await db.rpc("ozon_run_new_fbs_auto",{p_seller:seller});
+    if(posted.error||posted.data?.status!=="completed"||Number(posted.data?.errors)!==0||!posted.data?.runId)return false;
+    const review=await db.from("ozon_stock_worker_results").select("result").eq("run_id",posted.data.runId).in("result",["review","error"]).limit(1);
+    return !review.error&&review.data?.length===0;
+   },
+   previewShared:async(remote:unknown)=>{const r=await db.rpc("shared_fbs_preview",{p_seller:seller,p_remote:remote});if(r.error)throw Error("shared_preview_failed");return r.data;},
+   claimShared:async(id:string,fresh:unknown)=>{const r=await db.rpc("shared_fbs_claim",{p_seller:seller,p_id:id,p_fresh:fresh});if(r.error)throw Error("shared_claim_failed");return r.data;},
+   finish:async(id:string,state:string,detail:string)=>{const r=await db.rpc("shared_fbs_finish",{p_seller:seller,p_id:id,p_state:state,p_detail:detail});if(r.error||r.data!==true)throw Error("shared_finish_failed");}
+  }});
+  // Existing shared publication and reserve reconciliation always finish first.
+  // One new manifest is checked afterward; its verified stock is published on a subsequent cycle.
+  let markedEnrollment:unknown={status:"unavailable"};
+  try{if(["nothing_to_publish","verified"].includes(result.status))markedEnrollment=await autoEnrollMarked({server:db,seller,warehouse,readWarehouse:read,call:(path:string,body:unknown)=>{
+   if(!["/v3/product/info/list","/v4/product/info/attributes","/v1/description-category/attribute","/v1/posting/fbs/settings/get"].includes(path))throw Error("marked_read_scope");
+   return call(path,body);
+  }});}catch{markedEnrollment={status:"review"};}
+  return json((markedEnrollment as any)?.status==="verified"||(markedEnrollment as any)?.status==="review"?{...result,markedEnrollment}:result);
+ }
  const special=await db.from("ozon_fbs_explicit_stock").select("*").eq("seller",seller).eq("warehouse",warehouse)
   .eq("state","pending").order("created_at").limit(1).maybeSingle();
  if(special.error)throw Error("stock_command_queue_unavailable");

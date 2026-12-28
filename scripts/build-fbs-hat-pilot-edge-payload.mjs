@@ -15,6 +15,10 @@ const specs=[
  ["hat-pilot-logic.mjs","supabase/functions/ozon-fbs-hat-pilot/logic.mjs"],
  ["hat-pilot-stock.ts","supabase/functions/ozon-fbs-hat-pilot-stock/index.ts"],
  ["hat-pilot-stock-logic.mjs","supabase/functions/ozon-fbs-hat-pilot-stock/logic.mjs"],
+ ["hat-cohort-proof.mjs","supabase/functions/ozon-fbs-hat-pilot-stock/cohort-proof.mjs"],
+ ["primary-enrollment.mjs","supabase/functions/ozon-fbs-hat-pilot-stock/primary-enrollment.mjs"],
+ ["manifest-proof.mjs","supabase/functions/ozon-fbs-hat-pilot-stock/manifest-proof.mjs"],
+ ["primary-marked-auto.mjs","supabase/functions/ozon-fbs-stock-auto/primary-marked-auto.mjs"],
  ["stock-reconcile-logic.mjs","supabase/functions/ozon-fbs-stock-auto/logic.mjs"]
 ];
 import path from "node:path";
