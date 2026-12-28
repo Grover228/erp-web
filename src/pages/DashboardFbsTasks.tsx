@@ -90,7 +90,7 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
   }
 
   return <section className="production-fbs-tasks" aria-label="Текущие дела Ozon ФБС" style={{padding:open?undefined:0}}>
-    <button type="button" aria-expanded={open} onClick={toggle} style={{display:"flex",justifyContent:"space-between",gap:8,width:"100%",alignItems:"center",textAlign:"left",padding:"8px 12px",borderRadius:9,border:"1px solid #cbd5e1",background:"#fff",fontWeight:700}}><span>Ozon ФБС: {count??"—"}{known&&count!==0?` · сканировать ${exactScanCount??(scanCount>0?scanCount+" подтвержд.":"—")}`:""}</span><span>{open?"⌃":"⌄"}</span></button>
+    <button type="button" aria-expanded={open} onClick={toggle} style={{display:"flex",justifyContent:"space-between",gap:8,width:"100%",alignItems:"center",textAlign:"left",padding:"8px 12px",borderRadius:9,border:"1px solid #cbd5e1",background:"#fff",fontWeight:700}}><span>Ozon ФБС: {count??"—"}{known&&count!==0?` · сканировать ${exactScanCount??(scanCount>0?scanCount+" подтвержд.":"—")}`:""}</span><span>{open?"−":"+"}</span></button>
     {open&&<>
     <header className="production-dashboard-panel-header">
       <h2>К сборке и отгрузке · Ozon ФБС</h2>

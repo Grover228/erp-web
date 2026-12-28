@@ -1,0 +1,18 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {createRequire} from "node:module";
+import {pathToFileURL} from "node:url";
+const req=createRequire(import.meta.url),ts=(await import(pathToFileURL(process.env.TYPESCRIPT_MODULE||req.resolve("typescript")).href)).default;
+let handler,owner=true,invocations=0,calledRPC=0;
+const source=new URL("../supabase/functions/yandex-badge-control/index.ts",import.meta.url);
+const oldDeno=globalThis.Deno;
+globalThis.Deno={env:{get:k=>({SUPABASE_URL:"https://fixture.invalid",SUPABASE_ANON_KEY:"fixture-anon",SUPABASE_SERVICE_ROLE_KEY:"fixture-service"}[k])},serve:f=>handler=f};
+globalThis.__mockCreateClient=(_,key)=>key==="fixture-anon"?{auth:{getUser:async()=>({data:{user:{id:"owner"}},error:null})},from:()=>{const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:{app_role:owner?"admin":"staff"},error:null})};return q},rpc:async()=>({data:owner,error:null})}:{functions:{invoke:async(slug,input)=>{invocations++;assert.equal(slug,"yandex-badge-fbs");assert.deepEqual(input,{body:{action:"scope_preview"}});return{data:{mode:"scope_preview",writes:false,verifiedStockWriteScope:true,checkedAt:"2026-12-28T12:00:00Z",secrets:"UNSAFE",rows:[{itemId:"a",article:"led-a",scopeState:"active",remoteFree:0,primaryFree:0,unexpected:"UNSAFE"}]},error:null}}},rpc:async()=>{calledRPC++;throw Error("must not invoke write RPC")}};
+const raw=readFileSync(source,"utf8").replace(/import \{createClient\} from '[^']+';/,"const createClient=globalThis.__mockCreateClient;");
+const out=ts.transpileModule(raw,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext},reportDiagnostics:true});assert.deepEqual(out.diagnostics,[]);
+await import("data:text/javascript;base64,"+Buffer.from(out.outputText).toString("base64"));
+const make=()=>new Request("https://fixture.invalid",{method:"POST",headers:{origin:"https://streetstream.ru",authorization:"Bearer fixturetoken012345678901234567890"},body:'{"action":"scope_preview"}'});
+test("owner only sanitized read-only proxy invokes existing worker without stock/RPC mutation",async()=>{const r=await handler(make());const data=await r.json();assert.equal(r.status,200);assert.equal(data.verifiedStockWriteScope,true);assert.equal(data.readOnly,true);assert.ok(!JSON.stringify(data).includes("UNSAFE"));assert.equal(invocations,1);assert.equal(calledRPC,0)});
+test("staff denied before service invocation",async()=>{owner=false;const r=await handler(make());assert.equal(r.status,403);assert.equal(invocations,1)});
+test.after(()=>{globalThis.Deno=oldDeno;delete globalThis.__mockCreateClient});

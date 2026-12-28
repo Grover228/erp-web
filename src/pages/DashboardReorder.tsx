@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,type ReactNode,type PointerEvent} from "react";
 import {normalizeOrder,reorderBlock} from "./dashboardOrder";
+import {TaskDisclosureKey} from "./useTaskDisclosure";
 type Block={id:string;label:string;content:ReactNode};
 export default function DashboardReorder({userId,blocks}:{userId:string|null;blocks:Block[]}){
  const available=blocks.map(b=>b.id),signature=available.join("|"),key=userId?"erp-dashboard-order-v1:"+userId:null;
@@ -24,7 +25,7 @@ export default function DashboardReorder({userId,blocks}:{userId:string|null;blo
  <button type="button" aria-label={"Выше: "+b.label} disabled={order[0]===id} onClick={()=>move(id,-1)}>↑</button>
  <button type="button" aria-label={"Ниже: "+b.label} disabled={order.at(-1)===id} onClick={()=>move(id,1)}>↓</button>
  </div>}
- {b.content}
+ <TaskDisclosureKey.Provider value={userId?"erp-dashboard-disclosure-v1:"+userId+":"+id:null}>{b.content}</TaskDisclosureKey.Provider>
  </div>;})}
  </div>;
 }

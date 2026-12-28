@@ -59,7 +59,7 @@ with sync_playwright() as p:
     queue=page.locator("[data-dashboard-block='signature']"); header=queue.locator("button").first
     header.wait_for();page.get_by_text("На подпись: 0 кодов",exact=True).wait_for()
     assert header.get_attribute("aria-expanded")=="false"
-    assert page.locator("[data-dashboard-block]").evaluate_all("(els)=>els.slice(0,3).map(e=>e.dataset.dashboardBlock)")==["signature","fbs","active"]
+    assert page.locator("[data-dashboard-block]").evaluate_all("(els)=>els.slice(0,3).map(e=>e.dataset.dashboardBlock)")==["signature","fbs","fbs-returns"]
     assert queue.bounding_box()["height"]<75,queue.bounding_box()
     assert page.locator("html").get_attribute("data-erp-theme")=="dark"
     for width in (320,390):

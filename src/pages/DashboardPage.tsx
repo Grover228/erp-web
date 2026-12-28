@@ -7,9 +7,8 @@ import DashboardChzSignatureQueue from "./DashboardChzSignatureQueue";
 import type {SignaturePriorityFeed} from "./useSignaturePriority";
 import DashboardReorder from "./DashboardReorder";
 import WebsiteOrdersReadOnly from "./warehouse/WebsiteOrdersReadOnly";
-import DashboardActiveOperation from "./DashboardActiveOperation";
-import type {ActiveOperationTarget} from "./activeOperationTarget";
-import DashboardBatchLabels from "./DashboardBatchLabels";
+import DashboardYandexOrders from "./DashboardYandexOrders";
+import {useTaskDisclosure} from "./useTaskDisclosure";
 import DashboardPrintConsumption from "./DashboardPrintConsumption";
 
 type Employee = {
@@ -31,16 +30,14 @@ type DashboardPageProps = {
   onOpenFbs?: () => void;
   onOpenReturns?:()=>void;
   fbsPickupFeed?:FbsPickupFeed;
-  onOpenShift?: (target?:ActiveOperationTarget)=>void;
+  onOpenYandex?:()=>void;
+  onOpenLabelPrint?:()=>void;
   dashboardUserId?:string|null;
   showSignatureQueue?:boolean;
   showPrintConsumption?:boolean;
   signaturePriority?:SignaturePriorityFeed;
   signatureOpenRequest?:number;
   onOpenIncomingEdo?:()=>void;
-  onOpenDashboardScanner?:()=>void;
-  onStartDashboardCutting?:()=>void;
-  showBatchLabels?: boolean;
   showWebsiteOrders?: boolean;
   alerts?: string[];
   alertsOpen?: boolean;
@@ -350,19 +347,44 @@ function getHoursFromNow(value: string | null) {
   return (Date.now() - new Date(value).getTime()) / 1000 / 60 / 60;
 }
 
-export default function DashboardPage({
-  view = "production",
-  onOpenFbs,
-  onOpenReturns,fbsPickupFeed,
-  onOpenShift,
-  dashboardUserId,
-  showSignatureQueue=false,
-  showPrintConsumption=false,
-  signaturePriority,signatureOpenRequest=0,onOpenIncomingEdo,
-  onOpenDashboardScanner,
-  onStartDashboardCutting,
-  showBatchLabels = false,
-  showWebsiteOrders = false,
+export default function DashboardPage(props: DashboardPageProps) {
+  // The workshop dashboard is a work queue, not a production/shift monitor.
+  // Payroll retains the previous component and its own data lifecycle.
+  if (props.view === "payroll") return <PayrollDashboard {...props}/>;
+  return <DashboardHome {...props}/>;
+}
+
+function DashboardHome({
+  onOpenFbs,onOpenReturns,fbsPickupFeed,onOpenYandex,onOpenLabelPrint,
+  dashboardUserId,showSignatureQueue=false,showPrintConsumption=false,
+  signaturePriority,signatureOpenRequest=0,onOpenIncomingEdo,showWebsiteOrders=false,
+}: DashboardPageProps) {
+  const blocks = [
+    ...(showSignatureQueue&&signaturePriority?[{id:"signature",label:"На подпись",content:<DashboardChzSignatureQueue priority={signaturePriority} openRequest={signatureOpenRequest} onOpenIncomingEdo={onOpenIncomingEdo}/>}]:[]),
+    ...(onOpenFbs?[{id:"fbs",label:"Ozon ФБС",content:<DashboardFbsTasks openOrders={onOpenFbs} refreshed={null}/>}]:[]),
+    ...(onOpenReturns&&fbsPickupFeed?[{id:"fbs-returns",label:"Возвраты ФБС",content:<DashboardFbsPickupReturns feed={fbsPickupFeed} onOpen={onOpenReturns}/>}]:[]),
+    ...(onOpenYandex?[{id:"yandex-orders",label:"Яндекс Маркет",content:<DashboardYandexOrders openOrders={onOpenYandex}/>}]:[]),
+    ...(showWebsiteOrders?[{id:"website-orders",label:"Заказы с сайта",content:<WebsiteOrdersReadOnly compact/>}]:[]),
+    ...(onOpenLabelPrint||showPrintConsumption&&dashboardUserId?[{id:"print-consumption",label:"Печать этикеток",content:<DashboardLabels onOpen={onOpenLabelPrint} ownerId={showPrintConsumption?dashboardUserId??null:null}/>}]:[]),
+  ];
+  return <div className="production-dashboard">
+    {blocks.length?<DashboardReorder userId={dashboardUserId??null} blocks={blocks}/>:<p>Нет доступных задач по заказам и документам.</p>}
+  </div>;
+}
+
+function DashboardLabels({onOpen,ownerId}:{onOpen?:()=>void;ownerId:string|null}){
+ const {open,toggle}=useTaskDisclosure(false);
+ return <section className="production-fbs-tasks" aria-label="Печать этикеток">
+  <button type="button" className="dashboard-card-heading" aria-expanded={open} onClick={toggle}><span>Печать этикеток</span><span aria-hidden>{open?"−":"+"}</span></button>
+  {open&&<div style={{display:"grid",gap:6,minWidth:0,paddingTop:6}}>
+   {onOpen&&<button type="button" onClick={onOpen}>Печать этикеток ЧЗ</button>}
+   {ownerId&&<DashboardPrintConsumption key={ownerId} ownerId={ownerId} queueOnly/>}
+  </div>}
+ </section>
+}
+
+function PayrollDashboard({
+  view = "payroll",
   alerts = [],
   alertsOpen: externalAlertsOpen,
   setAlertsOpen: externalSetAlertsOpen,
@@ -1051,111 +1073,6 @@ export default function DashboardPage({
         </div>
       )}
 
-
-      {!isPayroll && <div className="production-dashboard">
-        <DashboardReorder userId={dashboardUserId??null} blocks={[
-          ...(showSignatureQueue&&signaturePriority?[{id:"signature",label:"На подпись",content:<DashboardChzSignatureQueue priority={signaturePriority} openRequest={signatureOpenRequest} onOpenIncomingEdo={onOpenIncomingEdo}/>}]:[]),
-          ...(onOpenFbs?[{id:"fbs",label:"Ozon ФБС",content:<DashboardFbsTasks openOrders={onOpenFbs} refreshed={lastUpdated} />}]:[]),
-          ...(onOpenReturns&&fbsPickupFeed?[{id:"fbs-returns",label:"Возвраты ФБС",content:<DashboardFbsPickupReturns feed={fbsPickupFeed} onOpen={onOpenReturns}/>}]:[]),
-          ...(showWebsiteOrders?[{id:"website-orders",label:"Заказы с сайта",content:<WebsiteOrdersReadOnly compact />}]:[]),
-          ...(onOpenShift?[{id:"active",label:"Моя операция",content:<DashboardActiveOperation openShift={onOpenShift} openScanner={onOpenDashboardScanner??(()=>onOpenShift())} startCutting={onStartDashboardCutting??(()=>onOpenShift())} />}]:[]),
-          ...(showBatchLabels?[{id:"labels",label:"Пачки",content:<DashboardBatchLabels />}]:[]),
-          ...(showPrintConsumption&&dashboardUserId?[{id:"print-consumption",label:"Расход этикеток",content:<DashboardPrintConsumption key={dashboardUserId} ownerId={dashboardUserId} />}]:[]),
-          {id:"overview",label:"Производство",content:<Panel title="Дашборд производства" action={
-          <button type="button" onClick={() => void loadDashboardData()} disabled={loading} style={secondaryButtonStyle}>
-            {loading ? "Обновляю…" : "Обновить"}
-          </button>
-        }>
-          <p style={{ color: "#64748b", fontSize: 13, marginBottom: 12 }}>
-            {lastUpdated ? `Обновлено: ${formatDateTime(lastUpdated)}` : loading ? "Загружаю данные цеха…" : "Данные ещё не обновлены"}
-          </p>
-          <div className="production-dashboard-stats">
-            <StatCard label="Активные заказы" value={lastUpdated ? String(activeOrders.length) : "—"} />
-            <StatCard label="Пачки в очереди" value={lastUpdated ? String(waitingBatches.length) : "—"} />
-            <StatCard label="Пачки в работе" value={lastUpdated ? String(inProgressBatches.length) : "—"} />
-            <StatCard label="Пачки на паузе" value={lastUpdated ? String(partialBatches.length) : "—"} />
-          </div>
-        </Panel>},
-          {id:"staff",label:"Операции и смены",content:<div className="production-dashboard-columns">
-          <Panel title="Очередь по операциям">
-            {operationQueue.length === 0 && (
-              <EmptyText text={lastUpdated ? "Очередь по операциям пока пустая" : "Данные очереди ещё не загружены"} />
-            )}
-
-            {operationQueue.length > 0 && (
-              <div style={{ display: "grid", gap: 10 }}>
-                {operationQueue.map((item) => (
-                  <div key={item.operationName} style={queueRowStyle}>
-                    <div style={{ fontWeight: 800, color: "#111827" }}>
-                      {item.operationName}
-                    </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: 8,
-                        flexWrap: "wrap",
-                        justifyContent: "flex-end",
-                      }}
-                    >
-                      <Badge label={`Ждёт: ${item.waiting}`} />
-                      <Badge label={`Пауза: ${item.partial}`} />
-                      <Badge label={`В работе: ${item.inProgress}`} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Panel>
-          <Panel title="На смене сейчас">
-            {employeesOnShift.length === 0 && (
-              <EmptyText text={lastUpdated ? "Сейчас нет сотрудников с открытой сменой" : "Данные смен ещё не загружены"} />
-            )}
-
-            {employeesOnShift.length > 0 && (
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
-                  gap: 12,
-                }}
-              >
-                {employeesOnShift.map((item) => (
-                  <button
-                    key={item.shift.id}
-                    type="button"
-                    onClick={() => setSelectedShiftEmployee(item)}
-                    style={shiftEmployeeCardStyle}
-                  >
-                    <div style={shiftEmployeeNameStyle}>{item.name}</div>
-                    <div style={shiftEmployeeMetaStyle}>
-                      Смена открыта: {formatDateTime(item.shift.opened_at)}
-                    </div>
-                    <div style={shiftEmployeeStatsStyle}>
-                      <span>{item.operationsCount} опер.</span>
-                      <span>{item.quantity} шт</span>
-                        </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </Panel>
-        </div>},
-          {id:"recent",label:"Последние действия",content:<details className="production-dashboard-details">
-          <summary>Последние действия <small>· {recentActions.length}</small></summary>
-          <div className="production-dashboard-details-body">
-            {recentActions.length === 0
-              ? <EmptyText text="Сегодня пока нет действий" />
-              : recentActions.map(item => (
-                <div key={item.id} style={recentRowStyle}>
-                  <div style={{ color: "#64748b", fontSize: 13 }}>{item.time}</div>
-                  <div style={{ fontWeight: 700, color: "#111827" }}>{item.text}</div>
-                </div>
-              ))}
-          </div>
-        </details>}
-        ]}/>
-      </div>}
 
       {isPayroll && (
         <div className="production-dashboard">

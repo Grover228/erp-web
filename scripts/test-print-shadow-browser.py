@@ -48,15 +48,16 @@ def run(browser,width,business,authorized,capability=True):
  context.add_init_script("localStorage.setItem('sb-jjwmaibsqdaofilxuvaw-auth-token',"+json.dumps(json.dumps(session))+");localStorage.setItem('erp:last-screen','dashboard');")
  context.route("**/*",mock);page=context.new_page();page.goto(base+"/erp/?erp_screen=dashboard")
  page.wait_for_selector("button[aria-label='Профиль пользователя']",timeout=25000)
- region=page.get_by_role('region',name='Расход этикеток')
+ if business:page.get_by_role('region',name='Печать этикеток').get_by_role('button',name='Печать этикеток',exact=True).click()
+ region=page.get_by_role('region',name='Очередь печати')
  if business and capability:
   region.wait_for(timeout=25000);assert state['calls']==[{"action":"capability"}]
-  region.get_by_role('button',name='Расход этикеток · наблюдение').click()
+  region.get_by_role('button',name='Очередь печати').click()
   if authorized:
-   region.get_by_text('Фактический расход бумаги',exact=True).wait_for(timeout=25000)
-   assert region.get_by_text('Не подтверждено',exact=True).count()>0
+   region.get_by_text('Ожидают / приняты агентом',exact=True).wait_for(timeout=25000)
+   assert region.get_by_text('Это не подтверждение физической печати.',exact=False).count()>0
   else:
-   region.get_by_text('Данные журнала не подтверждены. Повторите проверку.',exact=True).wait_for(timeout=25000)
+   region.get_by_text('Состояние очереди не подтверждено.',exact=True).wait_for(timeout=25000)
   assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'),"overflow"
   assert state['calls']==[{"action":"capability"},{"days":7}]
  else:

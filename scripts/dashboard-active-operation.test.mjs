@@ -11,15 +11,15 @@ test("dashboard timer and target require same exact operation and start",()=>{
 test("dashboard only reads staff-specific operation and routes to existing completion dialogs",()=>{
  const card=source("src/pages/DashboardActiveOperation.tsx"),app=source("src/App.tsx"),shift=source("src/pages/EmployeeMobilePage.tsx"),cut=source("src/pages/production/CuttingQuickStart.tsx");
  const read=source("src/pages/activeOperationRead.ts");assert.match(read,/supabase.auth.getUser/);assert.match(read,/eq\("assigned_user_id",user.id\)/);assert.ok(!/\.(?:insert|update|delete|rpc)\(/.test(card));
- assert.match(app,/setDashboardFinishTarget\(target\?\?null\);setCurrentScreen\("employee-home"\)/);
+ assert.doesNotMatch(app,/setDashboardFinishTarget\(target\?\?null\);setCurrentScreen\("employee-home"\)/);assert.match(app,/dashboardFinishTarget=\{dashboardFinishTarget\}/);
  assert.match(shift,/sameTarget\(dashboardFinishTarget/);assert.match(shift,/openCloseModal\(activeBatch\)/);assert.match(shift,/finishLock.current=true/);assert.match(shift,/current.data.started_at!==batch.started_at/);
  assert.match(cut,/sameTarget\(dashboardFinishTarget/);assert.match(cut,/setFinishId\(running.operation.id\)/);assert.match(cut,/eq\("status", "in_progress"\)/);
 });
 test("compact FBS and active operation disclose only with actual work, preserve counts and legacy details",()=>{
  const dash=source("src/pages/DashboardPage.tsx"),fbs=source("src/pages/DashboardFbsTasks.tsx"),card=source("src/pages/DashboardActiveOperation.tsx");
- assert.ok(dash.indexOf("<DashboardFbsTasks")<dash.indexOf("<DashboardActiveOperation"));
+ assert.match(dash,/<DashboardFbsTasks/);assert.doesNotMatch(dash,/<DashboardActiveOperation/);
  assert.match(fbs,/count\?\?"—"/);assert.match(fbs,/aria-expanded=\{open\}/);assert.match(fbs,/DashboardFbsPicking/);
  assert.match(card,/aria-expanded=\{open\}/);assert.match(card,/flexWrap:"wrap"/);
 });
 
-test("idle actions require fresh shift and no active operation; reuse scanner and cutting entrypoints",()=>{const card=source("src/pages/DashboardActiveOperation.tsx"),app=source("src/App.tsx"),scanner=source("src/QRScanner.tsx"),cut=source("src/pages/production/CuttingQuickStart.tsx");assert.match(card,/latest.shiftOpen&&!latest.paused&&!latest.active/);assert.match(card,/Сканировать пачку/);assert.match(card,/Начать раскрой/);assert.match(app,/onOpenDashboardScanner=\{canUseScanner\?/);assert.ok(scanner.indexOf("const current=await readCurrent()")<scanner.indexOf('supabase.rpc(method'));assert.match(cut,/if\(!hasActiveBatch&&!someOperationRunning\)/);});
+test("idle actions require fresh shift and no active operation; reuse scanner and cutting entrypoints",()=>{const card=source("src/pages/DashboardActiveOperation.tsx"),app=source("src/App.tsx"),scanner=source("src/QRScanner.tsx"),cut=source("src/pages/production/CuttingQuickStart.tsx");assert.match(card,/latest.shiftOpen&&!latest.paused&&!latest.active/);assert.match(card,/Сканировать пачку/);assert.match(card,/Начать раскрой/);assert.doesNotMatch(app,/onOpenDashboardScanner=\{canUseScanner\?/);assert.ok(scanner.indexOf("const current=await readCurrent()")<scanner.indexOf('supabase.rpc(method'));assert.match(cut,/if\(!hasActiveBatch&&!someOperationRunning\)/);});

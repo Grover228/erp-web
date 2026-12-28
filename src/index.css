@@ -351,3 +351,25 @@ tr:hover td {
 .production-dashboard-workbench-card .production-dashboard-details-body{padding:0 8px 8px;gap:5px}
 @media(max-width:520px){.production-dashboard-workbench-card .production-fbs-list li{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){.production-dashboard-workbench{grid-template-columns:minmax(0,1fr);gap:7px}.production-dashboard-workbench-card .production-fbs-open,.production-dashboard-workbench-card .fbs-pickup-open,.production-dashboard-workbench-card .fbs-pickup-title button{min-height:40px}.production-dashboard-workbench-card .production-fbs-tasks>button[aria-expanded],.production-dashboard-workbench-card .fbs-pickup-header{min-height:42px}}
+
+/* Focused cards: full header tap target; only explicit reorder handles grab touch. */
+.production-dashboard-workbench-card>.production-fbs-tasks{
+ border:1px solid var(--erp-border);background:var(--erp-surface);border-radius:14px!important;overflow:visible;
+}
+.production-dashboard-workbench-card>.production-fbs-tasks>button[aria-expanded],
+.dashboard-card-heading{
+ display:flex!important;width:100%;min-height:46px!important;align-items:center;justify-content:space-between;
+ gap:8px;padding:10px 12px!important;border:1px solid var(--erp-border)!important;border-radius:12px!important;
+ background:var(--erp-surface)!important;color:var(--erp-text)!important;font-weight:750!important;text-align:left;cursor:pointer;
+ transition:background-color .14s ease,border-color .14s ease,box-shadow .14s ease;
+}
+.production-dashboard-workbench-card>.production-fbs-tasks>button[aria-expanded]:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.production-dashboard-workbench-card>.production-fbs-tasks>button[aria-expanded]>span:last-child{
+ display:grid;place-items:center;flex:0 0 26px;height:26px;border-radius:8px;
+ font-size:20px;line-height:1;background:color-mix(in srgb,var(--erp-text) 7%,transparent);
+}
+.production-dashboard-workbench-card>.production-fbs-tasks>button[aria-expanded="true"]~*{animation:dashboard-card-enter .16s ease-out;}
+@keyframes dashboard-card-enter{from{opacity:.25;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.production-dashboard-workbench-card>.production-fbs-tasks>button[aria-expanded="true"]~*{animation:none}.production-dashboard-workbench-card>.production-fbs-tasks>button[aria-expanded]{transition:none}}
+.production-dashboard-workbench-card>.production-fbs-tasks>button.signature-priority-header[data-important="true"]{border-color:#b91c1c!important;box-shadow:0 0 0 1px #fecaca!important;color:#7f1d1d!important;background:#fee2e2!important}
+html[data-erp-theme="dark"] .production-dashboard-workbench-card>.production-fbs-tasks>button.signature-priority-header[data-important="true"]{border-color:#f87171!important;box-shadow:none!important;color:#fff1f2!important;background:#501a20!important}

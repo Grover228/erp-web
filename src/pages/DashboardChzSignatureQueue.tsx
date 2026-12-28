@@ -101,13 +101,13 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
 
   <button type="button" className="signature-priority-header signature-workbench-header" data-important={priority.summary.important} aria-expanded={open} onClick={()=>{toggle();if(!open&&!lock.current)void work(list);}}>
    <span className="signature-priority-count"><b>На подпись</b>{readyCount>0&&<span className="signature-workbench-count">К проверке: {readyLabel(readyCount)}</span>}{reviewCount!==null&&reviewCount>0&&<small>{reviewCount} требуют проверки</small>}{outgoingCount>0&&<small>Исходящие УПД: {signatureUpdText(priority.summary)}</small>}{codeCount!==null&&codeCount>0&&<small>Маркировка: {codeCount} кодов</small>}{pilotTasks!==null&&pilotTasks.filter(t=>t.needsSignature).length>0&&<small>Маркированные FBS: {pilotTasks.filter(t=>t.needsSignature).length} требуют подготовки</small>}{pilotTasks===null&&<small>Заказы FBS: проверка не завершена</small>}{priority.summary.unknown&&<small>Часть статусов неизвестна</small>}{!priority.summary.important&&!priority.summary.unknown&&<small>Нет ожидающих документов</small>}</span>
-   <span aria-hidden="true">{open?"⌃":"⌄"}</span>
+   <span aria-hidden="true">{open?"−":"+"}</span>
   </button>
   {open&&pilotTasks!==null&&pilotTasks.length>0&&<div className="signature-incoming-card" aria-label="Маркировка заказов FBS">
    <b>Маркировка заказов FBS</b>{pilotTasks.map(t=><div key={t.postingNumber} style={{borderBottom:"1px solid var(--border,#dbe2ea)",padding:"8px 0"}}><b>{t.postingNumber} · {t.article}</b><small style={{display:"block"}}>{t.needsSignature?"Требует проверки маркировки и подписи перед отгрузкой.":"Несколько изделий: обычная отгрузка с этикеткой."}</small>{t.needsSignature&&<button type="button" className="fbs-hat-pilot-order__action" onClick={()=>setPilotOpen(t.postingNumber)}>{pilotTaskLabel(pilotProof[t.postingNumber])}</button>}<a href="/erp/?erp_screen=ozon&ozon_tab=fbs">Перейти к заказу FBS</a></div>)}
   </div>}
   {pilotOpen&&pilotTasks?.some(t=>t.postingNumber===pilotOpen&&t.needsSignature)&&<PilotHatModal key={pilotOpen} postingNumber={pilotOpen} onClose={()=>setPilotOpen("")} onState={next=>setPilotProof(old=>({...old,[pilotOpen]:next}))}/>}
-  {onOpenIncomingEdo&&(incomingCount!==0||open)&&<div className="signature-incoming-card" aria-label="Входящие ЭДО">
+  {open&&onOpenIncomingEdo&&<div className="signature-incoming-card" aria-label="Входящие ЭДО">
    {readyCount>0?<><div className="signature-incoming-card__intro"><b>Готовы к подписи: {readyCount}</b><small>Сначала проверка, затем подтверждение Рутокеном.</small></div>
     <button type="button" className="signature-main-action" onClick={()=>setBatchEdoOpen(true)}>Подписать {readyLabel(readyCount)}</button>
    </>:incomingCount===0?<small>Входящие ЭДО: нет задач.</small>:<b>Входящие ЭДО: {incomingCount??"—"}</b>}
@@ -130,9 +130,11 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
    <div className="signature-incoming-card__secondary"><small>{reviewCount===null?"Статус проверки не подтверждён":reviewCount>0?"Требуется проверка: "+reviewCount:"Все доступные документы сверены"}</small><button type="button" className="signature-secondary-action" onClick={onOpenIncomingEdo}>Все документы{incomingCount!=null?" ("+incomingCount+")":""} →</button></div>
    {priority.summary.incomingUnknown&&<small>Часть статусов ещё не подтверждена.</small>}
   </div>}
+  {open&&<>
   <DashboardEdoUpdQueue feed={priority.edo}/>
   <HistoricalWithdrawalReview/>
   <EdoIncomingQueueSummary queue={priority.unified} loading={priority.incoming.loading} preflighting={priority.incoming.preflighting} onOpenIncoming={onOpenIncomingEdo}/>
+  </>}
   {batchEdoOpen&&incomingReady.length>0&&<EdoBatchSigning candidates={incomingReady} initialSelected={incomingReady.map(c=>c.documentKey)} onClose={()=>{setBatchEdoOpen(false);void priority.incoming.reload()}}/>}
   {open&&<div className="signature-marking-card">
    <button className="signature-marking-toggle" aria-expanded={markingOpen} type="button" onClick={()=>{setMarkingOpen(x=>!x);if(!markingOpen&&!lock.current)void work(list)}}>

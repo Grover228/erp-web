@@ -18,7 +18,7 @@ function valid(x:unknown,days:7|30):x is Report {
  if(v.qrLogs!==null&&(!v.qrLogs||!nonneg(v.qrLogs.records)))return false;
  return true;
 }
-export default function DashboardPrintConsumption({ownerId}:{ownerId:string}){
+export default function DashboardPrintConsumption({ownerId,queueOnly=false}:{ownerId:string;queueOnly?:boolean}){
  const [capability,setCapability]=useState<{owner:string;enabled:boolean}|null>(null);
  const enabled=capability?.owner===ownerId&&capability.enabled;
  useEffect(()=>{if(!ownerId)return;let alive=true;void supabase.functions.invoke("print-consumption-shadow",{body:{action:"capability"}}).then(({data,error})=>{if(alive)setCapability({owner:ownerId,enabled:!error&&data?.readOnly===true&&data?.enabled===true})}).catch(()=>{});return()=>{alive=false}},[ownerId]);
@@ -35,6 +35,13 @@ export default function DashboardPrintConsumption({ownerId}:{ownerId:string}){
  const line={display:"flex",justifyContent:"space-between",gap:10,alignItems:"start",flexWrap:"wrap" as const};
  const cell={display:"grid",gap:5,padding:8,border:"1px solid currentColor",borderRadius:8,minWidth:0};
  if(!enabled)return null;
+ if(queueOnly)return <section className="production-fbs-tasks" aria-label="Очередь печати" style={{padding:open?undefined:0}}>
+ <button type="button" className="production-fbs-open" aria-expanded={open} onClick={()=>setOpen(x=>!x)}>Очередь печати <span aria-hidden>{open?"▾":"▸"}</span></button>
+ {open&&<div style={{display:"grid",gap:6,padding:8}}>
+ <button type="button" onClick={()=>setRefresh(x=>x+1)}>Обновить очередь</button>
+ {!current||current.status==="loading"?<p role="status">Проверяю очередь…</p>:current.status==="error"||!data?.queue?<p role="status">Состояние очереди не подтверждено.</p>:<><div style={line}><span>Ожидают / приняты агентом</span><b>{num(data.queue.pending)} / {num(data.queue.claimed)}</b></div><small>По заданиям созданным за последние 7 суток. Это не подтверждение физической печати.</small></>}
+ </div>}
+ </section>;
  return <section className="production-fbs-tasks" aria-label="Расход этикеток" style={{padding:open?undefined:0}}>
  <button type="button" className="production-fbs-open" aria-expanded={open} onClick={()=>setOpen(x=>!x)}><strong>Расход этикеток · наблюдение</strong><span aria-hidden>{open?"▾":"▸"}</span></button>
  {open&&<div style={{display:"grid",gap:10,padding:10}}>

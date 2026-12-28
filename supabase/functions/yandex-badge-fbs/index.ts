@@ -1,5 +1,5 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
-import {SHOP,isBadge,makeBadgePreview,paginateMarket,normalizeOrders,publicationPayload,publicationResult} from './logic.mjs';
+import {SHOP,isBadge,makeBadgePreview,paginateMarket,normalizeOrders,publicationBatchPayload,publicationBatchResult,exactMarketReadback,stableOrderFingerprint} from './logic.mjs';
 const env=(name:string)=>Deno.env.get(name)||'';
 const json=(v:unknown,status=200)=>Response.json(v,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 function serverAuth(req:Request){
@@ -75,9 +75,9 @@ async function ordersSnapshot(read:any,preview:any,db?:any){
    orders.push(...extra);
   }
  }
- return normalizeOrders(orders,preview).filter((o:any)=>o.lines.some((l:any)=>/^led-/i.test(l.offerId)));
+ return normalizeOrders(orders,preview).filter((o:any)=>o.lines.some((l:any)=>/^led-/i.test(l.offerId)||["2090133012","ford"].includes(l.offerId)));
 }
-const rpc=async(db:any,name:string,args:Record<string,unknown>)=>{const r=await db.rpc(name,args);if(r.error)throw Error(name+"_failed");return r.data;};
+const rpc=async(db:any,name:string,args:Record<string,unknown>)=>{const r=await db.rpc(name,args);if(r.error)throw Error(r.error.message==="shared_primary_insufficient"?"shared_primary_insufficient":name+"_failed");return r.data;};
 async function sync(db:any,preview:any,orders:any[],lease:string,ordersObservedAt:string){
  const now=preview.checkedAt;
  const evidence=preview.rows.filter((x:any)=>x.marketOfferId===x.article&&x.erpFree!==null&&x.marketFree!==null).map((x:any)=>({item_id:x.itemId,article:x.article,warehouse_id:SHOP.warehouseId,remote_free:x.marketFree,remote_status:x.marketStatus,observed_at:now,eligible:preview.verifiedScope&&x.blocker!=="market_card_blocked"&&x.blocker!=="market_stock_or_warehouse_unverified"}));
@@ -85,7 +85,7 @@ async function sync(db:any,preview:any,orders:any[],lease:string,ordersObservedA
  const results:any[]=[];let review=false;
  for(const o of [...orders].sort((a,b)=>a.createdAt.localeCompare(b.createdAt))){
   try{const result=await rpc(db,"yandex_badge_fbs_apply_order",{p_lease:lease,p_order:o});results.push({orderId:o.orderId,status:result.status});if(result.status==="review")review=true}
-  catch{const r=await db.from("yandex_badge_fbs_reviews").upsert({order_number:o.orderId,reason:"order_stock_action_failed",observed_at:new Date().toISOString(),resolved_at:null},{onConflict:"order_number"});if(r.error)throw Error("review_record_failed");results.push({orderId:o.orderId,status:"review"});review=true;}
+  catch(error){const reason=error instanceof Error&&error.message==="shared_primary_insufficient"?"shared_primary_insufficient":"order_stock_action_failed";const r=await db.from("yandex_badge_fbs_reviews").upsert({order_number:o.orderId,reason,observed_at:new Date().toISOString(),resolved_at:null},{onConflict:"order_number"});if(r.error)throw Error("review_record_failed");results.push({orderId:o.orderId,status:"review"});review=true;}
  }
  const unresolved=await db.from("yandex_badge_fbs_orders").select("id",{count:"exact",head:true}).not("review_reason","is",null);
  if(unresolved.error)throw Error("review_state_unavailable");
@@ -102,31 +102,74 @@ async function verifiedWriteKey(){
  if(!Array.isArray(scopes)||!scopes.some((v:unknown)=>v==="ALL_METHODS"||v==="OFFERS_AND_CARDS_MANAGEMENT"||v==="all-methods"||v==="offers-and-cards-management"))throw Error("write_stock_scope_missing");
  return key;
 }
-async function publishClaim(db:any,claim:any,key:string){
- let state="uncertain";
+async function publishClaims(db:any,claims:any[],key:string){
+ let states=claims.map(c=>({article:c.article,state:"uncertain"}));
  try{
-  const response=await fetch("https://api.partner.market.yandex.ru"+paths.update,{method:"POST",headers:{"Api-Key":key,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(publicationPayload(claim)),redirect:"error",signal:AbortSignal.timeout(15000)});
-  if(response.ok)state=publicationResult(await response.json(),claim.article);
-  else if([400,401,403,404,422].includes(response.status))state="rejected";
- }catch{state="uncertain";}
- await rpc(db,"yandex_badge_fbs_finish",{p_attempt:claim.id,p_state:state});
- return{article:claim.article,target:claim.target,state,verified:false};
+  const response=await fetch("https://api.partner.market.yandex.ru"+paths.update,{method:"POST",headers:{"Api-Key":key,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(publicationBatchPayload(claims)),redirect:"error",signal:AbortSignal.timeout(15000)});
+  if(response.ok)states=publicationBatchResult(await response.json(),claims.map(c=>c.article));
+  else if([400,401,403,404,422].includes(response.status))states=states.map(x=>({...x,state:"rejected"}));
+ }catch{/* Dispatch fence remains durable; unknown HTTP must never be retried blindly. */}
+ for(const claim of claims){
+  const result=states.find(s=>s.article===claim.article);
+  if(await rpc(db,"yandex_badge_fbs_finish",{p_attempt:claim.id,p_state:result?.state??"uncertain"})!==true)throw Error("attempt_finish_not_recorded");
+ }
+ return claims.map(c=>({article:c.article,target:c.target,state:states.find(s=>s.article===c.article)?.state??"uncertain",verified:false}));
+}
+async function sharedPublication(db:any,read:any,preview:any,orders:any[],allocations:any[],key:string){
+ // Before preparing any write, compare a second independent complete order snapshot.
+ // If checkout, cancellation or another state change occurred, the next cycle reserves it first.
+ const freshOrders=await ordersSnapshot(read,preview,db);
+ if(stableOrderFingerprint(freshOrders)!==stableOrderFingerprint(orders))return {mode:"publication_blocked",reason:"orders_changed"};
+ if(!Array.isArray(allocations)||allocations.length>100)throw Error("shared_scope_limit");
+ const claims:any[]=[],results:any[]=[];
+ let fenced=false;
+ try{
+  for(const row of allocations){
+   const claim=await rpc(db,"yandex_badge_fbs_claim",{p_item:row.item_id});
+   if(claim.status==="claimed")claims.push(claim);
+   else results.push({itemId:row.item_id,status:claim.status});
+  }
+  if(!claims.length)return {mode:"no_safe_update",results};
+  // Fresh exact remote stock immediately before one bounded write.
+  const remote=exactMarketReadback((await read(paths.stocks,{offerIds:claims.map(c=>c.article),partnerWarehouseId:SHOP.warehouseId})).result,claims.map(c=>c.article));
+  const rows=claims.map(c=>({id:c.id,article:c.article,remoteFree:remote.find(r=>r.article===c.article)?.remoteFree}));
+  if(await rpc(db,"yandex_badge_shared_dispatch",{p_rows:rows,p_observed_at:new Date().toISOString()})!==true)return {mode:"publication_blocked",reason:"preflight_changed",results};
+  fenced=true;
+  const attempted=await publishClaims(db,claims,key);
+  return {mode:"publication_attempt",results,attempted,verified:false};
+ }finally{
+  // Never clear dispatched claims; delayed or lost responses must be reconciled first.
+  if(!fenced&&claims.length)await rpc(db,"yandex_badge_shared_cancel_unsent",{p_ids:claims.map(c=>c.id)});
+ }
 }
 let busy=false;
 Deno.serve(async(req)=>{
  if(req.method!=="POST")return json({error:"method"},405);
  if(!serverAuth(req))return json({error:"unauthorized"},401);
  if(busy)return json({error:"busy"},409);
- let action:string;try{const b=await req.json();if(Object.keys(b).join(",")!=="action"||!["preview","orders_preview","sync","publish"].includes(b.action))return json({error:"invalid_request"},400);action=b.action}catch{return json({error:"invalid_request"},400)}
+ let action:string;try{const b=await req.json();if(Object.keys(b).join(",")!=="action"||!["preview","orders_preview","scope_preview","sync","publish"].includes(b.action))return json({error:"invalid_request"},400);action=b.action}catch{return json({error:"invalid_request"},400)}
  const key=env("YANDEX_MARKET_API_KEY"),service=env("SUPABASE_SERVICE_ROLE_KEY");
  if(!key||!service)return json({error:"configuration_missing"},503);
  const db=createClient(env("SUPABASE_URL"),service,{auth:{persistSession:false,autoRefreshToken:false}});
  busy=true;
  try{
   const read=makeReader(key);
-  if(action==="preview"||action==="orders_preview"){
+  if(action==="preview"||action==="orders_preview"||action==="scope_preview"){
    const preview=await snapshot(db,read);
    if(action==="preview")return json({mode:"preview_only",...SHOP,...preview,writeEnabled:false});
+   if(action==="scope_preview"){
+    const mappings=await allRows((a,b)=>db.from("ozon_sku_mappings").select("sku,article").ilike("article","led-%").order("sku").range(a,b));
+    const shared=await allRows((a,b)=>db.from("shared_fbs_catalog").select("article,item_id,sku,enabled,last_agreed_free,kind").eq("seller","2755428").ilike("article","led-%").order("article").range(a,b));
+    const rows=preview.rows.map((r:any)=>{
+     const exact=mappings.filter((m:any)=>m.article===r.article);
+     const sc=shared.filter((m:any)=>m.item_id===r.itemId&&m.article===r.article&&m.kind==="resale_product"&&m.enabled);
+     const exactCard=preview.verifiedScope&&r.marketOfferId===r.article&&["PUBLISHED","READY","NO_STOCKS"].includes(r.marketStatus)&&r.marketFree!==null&&r.marketReserved===0&&r.blocker!=="market_card_blocked"&&r.blocker!=="market_stock_or_warehouse_unverified";
+     const scopeState=!/ш[им]льдик/i.test(r.name||"")?"excluded_not_badge":exactCard&&exact.length===1&&r.erpFree!==null?"active":r.marketOfferId===null&&r.erpOnHand===0&&r.erpReserved===0?"awaiting_card":"review";
+     return {itemId:r.itemId,article:r.article,scopeState,marketOfferId:r.marketOfferId,marketStatus:r.marketStatus,marketReserved:r.marketReserved,remoteFree:r.marketFree,primaryFree:r.erpFree,ozonSku:exact.length===1?exact[0].sku:null,ozonSharedEnabled:sc.length===1,ozonLastAgreedFree:sc.length===1?sc[0].last_agreed_free:null,ozonLegacyObservedFree:r.ozonEvidenceFresh?r.ozonFree:null};
+    });
+    let verifiedStockWriteScope=false;try{await verifiedWriteKey();verifiedStockWriteScope=true}catch{/* sanitized boolean only */}
+    return json({mode:"scope_preview",...SHOP,rows,verifiedStockWriteScope,checkedAt:preview.checkedAt,writes:false});
+   }
    const orders=await ordersSnapshot(read,preview);return json({mode:"orders_preview",...SHOP,orders,writes:false,checkedAt:new Date().toISOString()});
   }
   if(env("YANDEX_BADGE_FBS_EXECUTE")!=="true")return json({error:"execution_disabled"},403);
@@ -140,9 +183,10 @@ Deno.serve(async(req)=>{
   const result=await sync(db,preview,orders,lease,new Date().toISOString());
   if(action==="sync"||result.review)return json({mode:action==="sync"?"sync":"publication_blocked",...result});
   const allocations=await db.from("yandex_badge_fbs_allocations").select("item_id").order("article");if(allocations.error)throw Error("allocations_unavailable");
+  if(ctrl.data.exchange_mode==="shared_primary")return json(await sharedPublication(db,read,preview,orders,allocations.data||[],verifiedKey!));
   for(const row of allocations.data||[]){
    let claim:any;try{claim=await rpc(db,"yandex_badge_fbs_claim",{p_item:row.item_id})}catch{continue}
-   if(claim.status==="claimed")return json({mode:"publication_attempt",...await publishClaim(db,claim,verifiedKey!)});
+   if(claim.status==="claimed")return json({mode:"publication_attempt",...(await publishClaims(db,[claim],verifiedKey!))[0]});
   }
   return json({mode:"no_safe_update"});
  }catch{return json({error:"yandex_badge_operation_failed"},502)}

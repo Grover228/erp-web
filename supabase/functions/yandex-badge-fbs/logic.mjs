@@ -108,3 +108,34 @@ export function publicationResult(result,article){
  if(rows.length===1&&rows[0]?.offerId===article)return "rejected";
  return "uncertain";
 }
+
+// One transport for both modes: shared mode may send all changed exact eligible badges 
+// in a single bounded v4 request, exclusive mode still submits just one.
+export function publicationBatchPayload(claims){
+ if(!Array.isArray(claims)||!claims.length||claims.length>100||new Set(claims.map(c=>c.article)).size!==claims.length)throw Error("invalid_publication_batch");
+ return {offers:claims.flatMap(c=>publicationPayload(c).offers)};
+}
+export function publicationBatchResult(result,articles){
+ const uncertain=()=>articles.map(article=>({article,state:"uncertain"}));
+ if(result?.status!=="OK"||new Set(articles).size!==articles.length)return uncertain();
+ if(result.result===undefined)return articles.map(article=>({article,state:"accepted"}));
+ const rejected=result.result?.rejectedOffers;
+ if(!Array.isArray(rejected)||new Set(rejected.map(x=>x?.offerId)).size!==rejected.length||rejected.some(x=>!articles.includes(x?.offerId)||x.partnerWarehouseId!==SHOP.warehouseId))return uncertain();
+ const ids=new Set(rejected.map(x=>x.offerId));return articles.map(article=>({article,state:ids.has(article)?"rejected":"accepted"}));
+}
+export function exactMarketReadback(result,articles){
+ if(result?.partnerWarehouseId!==SHOP.warehouseId||result.paging?.nextPageToken||!Array.isArray(result.offers)||result.offers.length!==articles.length||new Set(articles).size!==articles.length)throw Error("market_stock_scope_incomplete");
+ return articles.map(article=>{
+  const row=one(result.offers,x=>x.offerId===article);
+  const st=row?.stocks;
+  if(!Array.isArray(st)||new Set(st.map(x=>x.type)).size!==st.length)throw Error("market_stock_invalid");
+  const avail=one(st,x=>x.type==="AVAILABLE"),fit=one(st,x=>x.type==="FIT"),freeze=one(st,x=>x.type==="FREEZE");const f=whole(fit?.count),z=whole(freeze?.count);
+  const free=avail?whole(avail.count):f!==null&&z!==null&&f>=z?f-z:null;
+  if(free===null)throw Error("market_stock_unknown");
+  return {article,remoteFree:free};
+ });
+}
+export function stableOrderFingerprint(orders){
+ if(!Array.isArray(orders))throw Error("orders_incomplete");
+ return JSON.stringify([...orders].sort((a,b)=>a.orderId.localeCompare(b.orderId)));
+}
