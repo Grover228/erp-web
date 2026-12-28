@@ -2,6 +2,8 @@ import {useEffect,useState} from "react";
 import {supabase} from "../supabase";
 import "./businessManagement.css";
 import BusinessCashForecast,{type FinanceForecast,type FinanceBaseline,type FinanceActuals} from "./BusinessCashForecast";
+import BusinessTaskCalendar from "./BusinessTaskCalendar";
+import {businessTaskDay,moscowBusinessDate,addBusinessDays} from "./businessTaskCalendar.mjs";
 
 type Status = "done" | "active" | "planned" | "risk";
 type Task = {id:string; parent_id:string|null; title:string; branch:string; description:string; next_step:string; status:Status; due_on:string|null; remind_on:string|null; completed_at:string|null;is_goal:boolean;goal_quantity:number|null;goal_unit:string;goal_budget:string;goal_return:string};
@@ -10,7 +12,7 @@ type Plan = {updated:string; metrics:Metric[];finance?:FinanceForecast;financePl
 type Comment = {id:string;task_id:string;body:string;created_at:string};
 type Draft = Pick<Task,"title"|"branch"|"description"|"next_step"|"status"|"due_on"|"remind_on"|"is_goal"|"goal_quantity"|"goal_unit"|"goal_budget"|"goal_return">;
 const statusLabel:Record<Status,string>={done:"Выполнено",active:"В работе",planned:"Запланировано",risk:"Требует решения"};
-const tabs=["Карта развития","Финансовый календарь","Таймлайн","План-факт","Риски и решения","Список задач"] as const;
+const tabs=["Карта развития","Календарь задач","Финансовый календарь","Таймлайн","План-факт","Риски и решения","Список задач"] as const;
 const initialDraft:Draft={title:"",branch:"",description:"",next_step:"",status:"planned",due_on:null,remind_on:null,is_goal:false,goal_quantity:null,goal_unit:"шт.",goal_budget:"",goal_return:""};
 const formatDate=(s:string|null)=>s?s.split("-").reverse().join("."):"Без срока";
 export default function BusinessManagementPage(){
@@ -29,9 +31,9 @@ export default function BusinessManagementPage(){
  const descendants=(id:string,seen=new Set<string>()):Task[]=>{if(seen.has(id))return [];seen.add(id);return children(id).flatMap(t=>[t,...descendants(t.id,seen)])};
  const strategicIds=new Set(goals.flatMap(t=>[t.id,...descendants(t.id).map(x=>x.id)]));
  // Operational history is separate from strategic milestones. Record actual completion day in Moscow time.
- const taskDay=(t:Task):string|null=>{if(t.status==="done"&&t.completed_at){const d=new Date(t.completed_at);if(!Number.isNaN(d.valueOf()))return new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow",year:"numeric",month:"2-digit",day:"2-digit"}).format(d)}return t.due_on};
- const todayMoscow=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
- const operationalTasks=tasks.filter(t=>!t.is_goal&&taskDay(t)&&(t.status==="done"||!strategicIds.has(t.id)||taskDay(t)!<=new Date(Date.now()+7*86400000).toISOString().slice(0,10)));
+ const taskDay=businessTaskDay;
+ const todayMoscow=moscowBusinessDate()??new Date().toISOString().slice(0,10);
+ const operationalTasks=tasks.filter(t=>!t.is_goal&&taskDay(t)&&(t.status==="done"||!strategicIds.has(t.id)||taskDay(t)!<=(addBusinessDays(todayMoscow,7)??todayMoscow)));
  const operationalDays=[...new Set(operationalTasks.map(t=>taskDay(t)!))].sort((a,b)=>{if(a===todayMoscow)return -1;if(b===todayMoscow)return 1;const af=a>todayMoscow,bf=b>todayMoscow;return af!==bf?(af?-1:1):af?a.localeCompare(b):b.localeCompare(a)});
 
  const open=(t:Task)=>{setSelected(t.id);setAdding(false);setParent(null);setDraft({title:t.title,branch:t.branch,description:t.description,next_step:t.next_step,status:t.status,due_on:t.due_on,remind_on:t.remind_on,is_goal:t.is_goal,goal_quantity:t.goal_quantity,goal_unit:t.goal_unit,goal_budget:t.goal_budget,goal_return:t.goal_return})};
@@ -44,7 +46,7 @@ export default function BusinessManagementPage(){
  function tree(t:Task,depth=0){return <div key={t.id} style={{marginLeft:Math.min(depth,3)*16}}><div className="bm-check-row"><input type="checkbox" checked={t.status==="done"} onChange={()=>void toggle(t)} disabled={busy} aria-label={"Выполнено: "+t.title}/>{card(t)}</div>{children(t.id).map(c=>tree(c,depth+1))}</div>}
  return <div className="bm">
   <header className="bm-hero"><div><div className="bm-kicker">СТРИТСТРИМ · СТРАТЕГИЯ</div><h1>Управление бизнесом</h1><p>Что запускаем, сколько вкладываем и к каким срокам</p></div><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button type="button" onClick={()=>start(null,tab==="Карта развития")}>{tab==="Карта развития"?"+ Новая цель":"+ Новая задача"}</button><button type="button" onClick={()=>void load()} disabled={loading}>Обновить</button></div></header>
-  <nav className="bm-tabs" aria-label="Управление бизнесом">{tabs.map(t=><button type="button" key={t} className={tab===t?"active":""} onClick={()=>{setTab(t);setSelected(null);setAdding(false)}}>{t}</button>)}</nav>
+  <nav className="bm-tabs" aria-label="Управление бизнесом">{tabs.map(t=><button type="button" key={t} className={tab===t?"active":""} aria-pressed={tab===t} onClick={()=>{setTab(t);setSelected(null);setAdding(false)}}>{t}</button>)}</nav>
   {loading&&<p>Загружаю актуальный план…</p>}{error&&<div role="alert" className="bm-alert">{error}</div>}
   {plan&&<small className="bm-updated">Актуальность показателей: {plan.updated} · цели и прогнозы не равны факту</small>}
   {tab==="Карта развития"&&<section className="bm-strategic">
@@ -58,6 +60,7 @@ export default function BusinessManagementPage(){
     </article>})}</div>
     <div className="bm-goal-bottom"><strong>Не смешиваем планы и текущие дела.</strong> Оперативные задачи производства, отгрузок и ERP находятся в «Списке задач».</div>
   </section>}
+  {tab==="Календарь задач"&&!loading&&(!error||tasks.length>0)&&<>{error&&<small className="bm-updated">Показаны данные последней успешной загрузки.</small>}<BusinessTaskCalendar tasks={tasks} today={todayMoscow} onOpen={t=>{open(t);if(selected===t.id)document.getElementById("business-task-editor")?.scrollIntoView({block:"start",behavior:"smooth"})}}/></>}
   {tab==="Финансовый календарь"&&<BusinessCashForecast model={plan?.finance} baseline={plan?.financePlanBaseline} actuals={plan?.financeActuals}/>}
   {tab==="Таймлайн"&&<div className="bm-project-timeline"><section className="bm-branch"><h2>Рабочий дневник · план-факт</h2><p className="bm-updated">Завершённые дела по фактической дате, запланированные — по сроку. Все записи можно открыть.</p>{operationalDays.length===0?<p>Нет оперативных задач с датой.</p>:<div className="bm-timeline">{operationalDays.map(day=>{const dayTasks=operationalTasks.filter(t=>taskDay(t)===day);return <div className="bm-timeline-row" key={day}><time>{formatDate(day)}</time><div><small className="bm-updated">{dayTasks.filter(t=>t.status==="done").length}/{dayTasks.length} выполнено</small>{dayTasks.map(t=>card(t))}</div></div>})}</div>}</section>{goals.map(g=><section key={g.id} className="bm-branch"><h2>{g.title} · {g.goal_quantity?.toLocaleString("ru-RU")} {g.goal_unit}</h2><div className="bm-timeline">{[...descendants(g.id).filter(t=>t.due_on),g].filter(t=>t.due_on).sort((a,b)=>a.due_on!.localeCompare(b.due_on!)).map(t=><div className="bm-timeline-row" key={t.id}><time>{formatDate(t.due_on)}</time><div>{card(t)}</div></div>)}</div><small className="bm-updated">Этапы без согласованных дат — внутри проекта.</small></section>)}</div>}
   {tab==="План-факт"&&<><div className="bm-metrics">{(plan?.metrics??[]).map(m=><article key={m.label}><h2>{m.label}</h2><div><span>План <strong>{m.plan.toLocaleString("ru-RU")} {m.unit}</strong></span><span>Факт <strong>{m.actual===null?"Не сверено":m.actual.toLocaleString("ru-RU")+" "+m.unit}</strong></span></div>{m.actual!==null&&m.plan>0&&<><progress value={Math.max(0,Math.min(100,m.actual/m.plan*100))} max={100}/><small>{Math.round(m.actual/m.plan*100)}% плана · {m.actual-m.plan>0?"+":""}{(m.actual-m.plan).toLocaleString("ru-RU")} {m.unit}</small></>}<p>{m.note}</p></article>)}</div><p className="bm-updated">Деньги предприятия — данные ERP; внешние и личные остатки — отдельная сверка «Фабрики к маю». Не складываем дважды.</p></>}

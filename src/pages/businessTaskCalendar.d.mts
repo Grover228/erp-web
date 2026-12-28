@@ -1,0 +1,12 @@
+export type BusinessTaskStatus='done'|'active'|'planned'|'risk';
+export type BusinessCalendarTask={id:string;parent_id:string|null;title:string;branch:string;status:BusinessTaskStatus;due_on:string|null;remind_on:string|null;completed_at:string|null};
+export type BusinessCalendarEvent<T extends BusinessCalendarTask=BusinessCalendarTask>={key:string;taskId:string;date:string;kinds:('reminder'|'deadline'|'completion')[];task:T;done:boolean;overdue:boolean};
+export function validBusinessDate(s:unknown):s is string;
+export function moscowBusinessDate(value?:string|number|Date):string|null;
+export function addBusinessDays(date:string,n:number):string|null;
+export function shiftBusinessMonth(month:string,n:number):string|null;
+export function businessTaskDay(task:BusinessCalendarTask):string|null;
+export function businessMonthGrid(month:string):{date:string;day:number;inMonth:boolean}[];
+export function projectBusinessCalendar<T extends BusinessCalendarTask>(tasks:T[],today:string):BusinessCalendarEvent<T>[];
+export function businessCalendarAttention<T extends BusinessCalendarTask>(tasks:T[],today:string,days?:number):{overdue:T[];upcoming:T[];reminders:T[];unscheduled:T[]};
+export function businessTaskBreadcrumb(task:BusinessCalendarTask,tasks:BusinessCalendarTask[]):string;
