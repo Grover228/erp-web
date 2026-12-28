@@ -1,6 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import {handleConnection,resolveVerifiedIdentity} from "./tochka-logic.mjs";
+import {certs} from "./tochka-ca.ts";
+import {createBankTransport} from "./tochka-bank-transport.mjs";
 const origins=new Set(["https://streetstream.ru","https://www.streetstream.ru"]);
 const env=(name:string)=>Deno.env.get(name)||"";
 const fail=(code:string,status:number)=>Object.assign(new Error(code),{code,status});
@@ -13,6 +15,7 @@ export async function handleTochkaRequest(req:Request){
  if(!origins.has(origin))return reply(403,{ok:false,code:"invalid_origin"});
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  if(req.method!=="POST")return reply(405,{ok:false,code:"invalid_request"});
+ const bank=createBankTransport(certs,(options)=>Deno.createHttpClient(options),fetch);
  try{
  const auth=req.headers.get("authorization")||"";
  if(!/^Bearer [A-Za-z0-9._-]{20,4096}$/.test(auth))return reply(401,{ok:false,code:"auth_required"});
@@ -20,7 +23,7 @@ export async function handleTochkaRequest(req:Request){
  const user=createClient(env("SUPABASE_URL"),env("SUPABASE_ANON_KEY"),{global:{headers:{Authorization:auth}},auth:{persistSession:false,autoRefreshToken:false}});
  let expectedTaxCode="";
  const result=await handleConnection(req,{
-  get expectedTaxCode(){return expectedTaxCode},fetcher:fetch,
+  get expectedTaxCode(){return expectedTaxCode},fetcher:bank.fetch,
   authorize:async()=>{
    const {data,error}=await user.auth.getUser();if(error||!data.user)return 401;
    const [admins,ownerEvidence,sellerEvidence]=await Promise.all([
@@ -44,5 +47,5 @@ export async function handleTochkaRequest(req:Request){
   }
  });
  return reply(result.status,result.body);
- }catch{return reply(503,{ok:false,code:"storage_unavailable"})}
+ }catch{return reply(503,{ok:false,code:"storage_unavailable"})}finally{bank.close()}
 }
