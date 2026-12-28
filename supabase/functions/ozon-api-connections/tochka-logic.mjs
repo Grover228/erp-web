@@ -3,13 +3,13 @@ const TOKEN=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const CLIENT=/^[A-Za-z0-9_.:-]{1,128}$/;
 const CODE=/^[A-Za-z0-9]{9}$/;
 const MERCHANT=/^\d{15}$/;
-const ALLOWED_ACTIONS=new Set(["tochka_status","tochka_verify_and_save"]);
+const ALLOWED_ACTIONS=new Set(["tochka_status","tochka_verify_and_save","tochka_cashbox_status"]);
 function fault(code,status=400){const e=new Error(code);e.code=code;e.status=status;return e}
 function exact(obj,keys){return !!obj&&typeof obj==="object"&&!Array.isArray(obj)&&Object.keys(obj).sort().join(",")===keys.sort().join(",")}
 function validToken(token){return typeof token==="string"&&token.length>=32&&token.length<=16384&&TOKEN.test(token)}
 function parseInput(body){
  if(!body||!ALLOWED_ACTIONS.has(body.action))throw fault("invalid_request");
- if(body.action==="tochka_status"){if(!exact(body,["action"]))throw fault("invalid_request");return body;}
+ if(body.action==="tochka_status"||body.action==="tochka_cashbox_status"){if(!exact(body,["action"]))throw fault("invalid_request");return body;}
  if(!exact(body,["action","token","clientId"])||!validToken(body.token)||typeof body.clientId!=="string"||!CLIENT.test(body.clientId))throw fault("invalid_input");
  // Only a syntactic consistency check; never trust unsigned claims for auth.
  try { const part=body.token.split(".")[1];const bytes=Uint8Array.from(atob(part.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));const claims=JSON.parse(new TextDecoder().decode(bytes));if(typeof claims.client_id==="string"&&claims.client_id!==body.clientId)throw fault("client_id_mismatch"); } catch(e){if(e.code==="client_id_mismatch")throw e;throw fault("invalid_input");}
@@ -44,6 +44,18 @@ export async function verifyCredential(token,clientId,expectedTaxCode,fetcher){
  if(new Set(ids).size!==ids.length)throw fault("bank_response_unconfirmed",502);
  return {token,clientId,customerCode,merchantIds:ids};
 }
+// Existing active merchant only. Cashbox metadata is a presence signal, not fiscal readiness.
+export async function cashboxMetadata(secret,fetcher,now=()=>new Date().toISOString()){
+ if(!secret||!validToken(secret.token)||!CODE.test(secret.customerCode||"")||!Array.isArray(secret.merchantIds)||secret.merchantIds.length!==1||!MERCHANT.test(secret.merchantIds[0]||""))throw fault("bank_acquiring_not_confirmed",422);
+ const response=await get(fetcher,"/acquiring/v1.0/retailers?customerCode="+encodeURIComponent(secret.customerCode),secret.token);
+ const key=Array.isArray(response?.Data?.Retailer)?"Retailer":"Retailers";
+ const list=readList(response,key);
+ const matches=list.filter(x=>x?.merchantId===secret.merchantIds[0]);
+ if(matches.length!==1||matches[0].status!=="REG"||matches[0].isActive!==true)throw fault("bank_acquiring_not_confirmed",422);
+ const x=matches[0];let cashboxState="unknown";
+ if(Object.hasOwn(x,"cashbox")){const c=x.cashbox;if(c===null||c===false||(Array.isArray(c)&&c.length===0)||(c&&typeof c==="object"&&!Array.isArray(c)&&Object.keys(c).length===0))cashboxState="not_reported";else if(c&&typeof c==="object")cashboxState="reported";else if(typeof c==="string"&&c.trim())cashboxState="reported";}
+ return {ok:true,cashboxState,observedAt:now(),merchantCount:1,fiscalReady:false,paymentsEnabled:false};
+}
 function statusResponse(s){
  if(!s)return {ok:true,configured:false,verifiedAt:null,merchantCount:0,paymentsEnabled:false,webhooksEnabled:false};
  if(typeof s.verified_at!=="string"||!Number.isFinite(Date.parse(s.verified_at))||!Number.isSafeInteger(s.merchant_count)||s.merchant_count<1||s.merchant_count>500)throw fault("storage_unavailable",503);
@@ -56,12 +68,17 @@ export async function handleConnection(req,deps){
   let parsed;try{parsed=JSON.parse(raw)}catch{throw fault("invalid_request")}
   const input=parseInput(parsed);
   if(input.action==="tochka_status")return {status:200,body:statusResponse(await deps.getStatus())};
+ if(input.action==="tochka_cashbox_status"){
+  if(deps.cashboxEnabled!==true||typeof deps.getCashboxContext!=="function")throw fault("cashbox_check_pending",503);
+  const status=await deps.getStatus();if(!status||status.merchant_count!==1)throw fault("bank_acquiring_not_confirmed",422);
+  const ctx=await deps.getCashboxContext(status.id);return {status:200,body:await cashboxMetadata(ctx,deps.fetcher)};
+ }
   const existing=await deps.getStatus(); // optimistic concurrency prevents racing credential replaces
   const secret=await verifyCredential(input.token,input.clientId,deps.expectedTaxCode,deps.fetcher);
   const saved=await deps.save(secret,existing?.id??null);
   return {status:200,body:statusResponse(saved)};
  }catch(e){
-  const codes=new Set(["invalid_request","invalid_input","client_id_mismatch","server_not_configured","bank_unavailable","bank_access_denied","bank_acquiring_not_confirmed","bank_busy","bank_response_unconfirmed","bank_company_unconfirmed","storage_unavailable","connection_changed"]);
+  const codes=new Set(["invalid_request","invalid_input","client_id_mismatch","server_not_configured","bank_unavailable","bank_access_denied","bank_acquiring_not_confirmed","bank_busy","bank_response_unconfirmed","bank_company_unconfirmed","storage_unavailable","connection_changed","cashbox_check_pending"]);
   return {status:codes.has(e?.code)?e.status:503,body:{ok:false,code:codes.has(e?.code)?e.code:"storage_unavailable"}};
  }
 }

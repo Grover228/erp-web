@@ -24,6 +24,9 @@ export async function handleTochkaRequest(req:Request){
  let expectedTaxCode="";
  const result=await handleConnection(req,{
   get expectedTaxCode(){return expectedTaxCode},fetcher:bank.fetch,
+  // Explicit owner action only; no automatic call, no payment route.
+  cashboxEnabled:true,
+  getCashboxContext:async(id:string)=>{const {data,error}=await server.rpc("tochka_acquiring_cashbox_context",{p_expected_id:id});if(error||!data)throw fail("storage_unavailable",503);return data;},
   authorize:async()=>{
    const {data,error}=await user.auth.getUser();if(error||!data.user)return 401;
    const [admins,ownerEvidence,sellerEvidence]=await Promise.all([
