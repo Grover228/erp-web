@@ -2,6 +2,7 @@ import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import {readWarehouseStock} from "./logic.mjs";
 import {autoPublish} from "./auto.mjs";
+import {reconcileDelayedReadback} from "./delayed-readback.mjs";
 import {sharedAutoPublish} from "./shared-auto.mjs";
 import {autoEnrollMarked} from "./primary-marked-auto.mjs";
 import {autoEnrollCatalog,readInitialZeros} from "./primary-catalog-auto.mjs";
@@ -42,6 +43,7 @@ Deno.serve(async (req:Request)=>{
     const review=await db.from("ozon_stock_worker_results").select("result").eq("run_id",posted.data.runId).in("result",["review","error"]).limit(1);
     return !review.error&&review.data?.length===0;
    },
+   reconcileDelayed:(remote:unknown)=>reconcileDelayedReadback({server:db,seller,warehouse,call:aggregateCall,remote}),
    previewShared:async(remote:unknown)=>{const r=await db.rpc("shared_fbs_preview",{p_seller:seller,p_remote:remote});if(r.error)throw Error("shared_preview_failed");return r.data;},
    claimShared:async(id:string,fresh:unknown)=>{const r=await db.rpc("shared_fbs_claim",{p_seller:seller,p_id:id,p_fresh:fresh});if(r.error)throw Error("shared_claim_failed");return r.data;},
    finish:async(id:string,state:string,detail:string)=>{const r=await db.rpc("shared_fbs_finish",{p_seller:seller,p_id:id,p_state:state,p_detail:detail});if(r.error||r.data!==true)throw Error("shared_finish_failed");}

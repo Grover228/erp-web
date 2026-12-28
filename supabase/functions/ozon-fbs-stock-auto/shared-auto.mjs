@@ -8,6 +8,8 @@ export async function sharedAutoPublish({warehouse,db,read,send,now=Date.now}){
  if(!await db.refreshOrders())return {status:"orders_pending"};
  const remote=await read(warehouse);
  if(remote?.complete!==true||remote.warehouse?.id!==warehouse||remote.warehouse?.isRfbs!==false)return {status:"warehouse_incomplete"};
+ const delayed=db.reconcileDelayed?await db.reconcileDelayed(remote):{status:"none"};
+ if(delayed.status==="review_required")return {status:"delayed_review_required"};
  const plan=await db.previewShared(remote);
  for(const row of plan.changes){
   if(!valid(row.target)||!valid(row.previous)||!row.article||!row.sku||row.target===row.previous)continue;
@@ -31,7 +33,7 @@ export async function sharedAutoPublish({warehouse,db,read,send,now=Date.now}){
    }else detail="write_result_unconfirmed";
   }catch{}
   await db.finish(claim.id,state,detail);
-  return {status:state,article:row.article,quantity:row.target};
+  return {status:state,article:row.article,quantity:row.target,...(delayed.status==="verified"?{delayedReconciled:delayed}:{})};
  }
- return {status:"nothing_to_publish"};
+ return {status:"nothing_to_publish",...(delayed.status==="verified"?{delayedReconciled:delayed}:{})};
 }
