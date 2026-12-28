@@ -30,6 +30,7 @@ for i in range(2):
 feed={"readOnly":True,"complete":True,"legalReady":False,"sendEnabled":False,"asOf":"2026-01-02","rows":[r for i,r in enumerate(rows) if i!=2]}
 report={"readOnly":True,"complete":True,"wholeHistory":True,"total":21,"ozon":0,"needsOurSignature":21,"results":{},"documents":docs,"groups":[]}
 renewal_fixture=os.environ.get("ERP_RENEWAL_FIXTURE")=="1"
+adult_fixture=os.environ.get("ERP_ADULT_WITHDRAWAL_FIXTURE")=="1"
 if renewal_fixture:rows[0]["historicalManualProfile"]["sendEnabled"]=False
 docs[0]["status"]=4;docs[0]["needsOurSignature"]=False
 for d in docs[1:]:d["status"]=3
@@ -136,14 +137,26 @@ def run(browser,width):
      if width==390:data["eventKnown"]=True
    elif width==390 and kind=="return_documentary":data["rows"]=data["rows"][:-1]
   elif url.path.endswith("/chz-bini-black58-cohort"):
-   assert set(b)=={"action"} and a in ("capability","withdrawal_economic_summary","withdrawal_mods_readonly","withdrawal_cohort_readonly"),b
+   adult_actions=("withdrawal_black54_cohort_readonly","withdrawal_black56_cohort_readonly")
+   assert set(b)=={"action"} and a in ("capability","withdrawal_economic_summary","withdrawal_mods_readonly","withdrawal_cohort_readonly")+(adult_actions+("withdrawal_adult_economic_review",) if adult_fixture else ()),b
    checked=datetime.now(timezone.utc).isoformat();scope={"readOnly":True,"legalReady":False,"sendEnabled":False,"checkedAt":checked}
-   if a=="capability":data={"readOnly":True,"withdrawalReviewReadOnly":True,"enabled":True,"article":"bini-black-58"}
+   if a=="capability":
+    data={"readOnly":True,"withdrawalReviewReadOnly":True,"enabled":True,"article":"bini-black-58"}
+    if adult_fixture:data.update(articles=[f"bini-black-{size}" for size in (54,56,58)],adultWithdrawalActions=list(adult_actions),adultEconomicReview=(width!=320))
    elif a=="withdrawal_economic_summary":data={**scope,"version":"withdrawal-economic-summary-v1","economicQuantity":2,"groupCount":1,"economicTotalMinor":301,"pendingQuantity":1,"provisionalTotalMinor":200,"wholeEconomicQuantityProvisional":3,"wholeEconomicTotalMinorProvisional":501,"documentedByDate":[{"date":"2026-08-02","count":2}],"provisionalByDate":[{"date":"2026-12-10","count":1,"provisional":True}],"manifestSha256":"a"*64,"officialClosingXlsxChecked":True,"digitalSignatureIndependentlyVerified":False,"ownerWholeCohortSoldAttested":True,"individualSaleMappingKnown":False,"oneReturnInTransit":True}
    elif a=="withdrawal_mods_readonly":data={**scope,"version":"withdrawal-mods-readonly-v1","ownSenderOnly":True,"productGroup":"lp","complete":width!=390,"count":1,"mods":[{"fiasId":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","address":"Fixture register"}],"shipmentModVerified":False,"selectedFiasId":None}
+   elif a=="withdrawal_adult_economic_review":
+    sizes=[]
+    for size,gtin,expected in ((54,"04621208023026",778),(56,"04621208023002",767),(58,"04621208023033",827)):
+     grp=lambda date:{"quantity":1,"groupCount":1,"totalMinor":123,"groups":[{"date":date,"reportDate":"2026-10-31","quantity":1,"totalMinor":123}]}
+     sizes.append({"article":f"bini-black-{size}","gtin":gtin,"expectedHistorical":expected,"main":grp("2026-10-02"),"conditional":grp("2026-08-02"),"exceptions":[{"category":"foreign","quantity":1,"totalMinor":None}]})
+    data={"version":"withdrawal-adult-economic-review-v1","readOnly":True,"legalReady":False,"sendEnabled":False,"individualSaleMappingKnown":False,"shipmentModVerified":False,"exceptionsNonAdditive":True,"manifestSha256":"c"*64,"sizes":sizes}
    else:
-    data={**scope,"version":"withdrawal-cohort-readonly-v1","article":"bini-black-58","gtin":"01234567890123","complete":True,"expectedHistorical":827,"confirmedHistorical":827,"searchComplete":True,"exactComplete":True,"cohortDigest":"f"*64,"ownIntroducedExact":True,"preOctExactNoLocalOverlap":True,"noSpecialState":True,"eligibilityByDay":[{"date":"2026-07-01","count":827}],"noIndividualSaleMapping":True}
-    if width==390:data.update(complete=False,confirmedHistorical=826,cohortDigest=None,eligibilityByDay=None,ownIntroducedExact=False,preOctExactNoLocalOverlap=False,noSpecialState=False)
+    size=54 if a==adult_actions[0] else 56 if a==adult_actions[1] else 58
+    gtin,expected={54:("04621208023026",778),56:("04621208023002",767),58:("04621208023033",827)}[size]
+    data={**scope,"version":"withdrawal-cohort-readonly-v1","article":f"bini-black-{size}","gtin":gtin,"complete":True,"expectedHistorical":expected,"confirmedHistorical":expected,"searchComplete":True,"exactComplete":True,"cohortDigest":"f"*64,"ownIntroducedExact":True,"preOctExactNoLocalOverlap":True,"noSpecialState":True,"eligibilityByDay":[{"date":"2026-07-01","count":expected}],"noIndividualSaleMapping":True}
+    if width==390 and size==58:data.update(complete=False,confirmedHistorical=expected-1,cohortDigest=None,eligibilityByDay=None,ownIntroducedExact=False,preOctExactNoLocalOverlap=False,noSpecialState=False)
+    if adult_fixture and width==390 and size==56:data["gtin"]="01234567890123"
   elif url.path.endswith("/edo-audit-review-feed"):
    assert a=="audit_feed";data=feed
   elif url.path.endswith("/edo-crpt-november-review"):
@@ -218,6 +231,34 @@ def run(browser,width):
  historical.get_by_text("Частичная историческая выборка" if width==390 else "Точная историческая выборка подтверждена",exact=False).wait_for(timeout=15000)
  assert [a for _,a,_ in calls if a in ("withdrawal_mods_readonly","withdrawal_cohort_readonly")]==["withdrawal_mods_readonly","withdrawal_cohort_readonly"]
  assert historical.get_by_text("Черновики юридических документов не созданы.",exact=False).count()==1
+ if adult_fixture:
+  r54=historical.get_by_role("region",name="Исторический вывод · размер 54")
+  r56=historical.get_by_role("region",name="Исторический вывод · размер 56")
+  r58=historical.get_by_role("region",name="Исторический вывод · размер 58")
+  assert not any(a in ("withdrawal_black54_cohort_readonly","withdrawal_black56_cohort_readonly") for _,a,_ in calls)
+  if width==320:
+   historical.get_by_text("Общая экономическая сводка по трём размерам пока недоступна.",exact=False).wait_for()
+   assert not any(a=="withdrawal_adult_economic_review" for _,a,_ in calls)
+  else:
+   for r in (r54,r56,r58):
+    r.get_by_text("Основной массив: 1 шт.",exact=False).wait_for()
+    r.get_by_text("Отдельно: ожидают подтверждения хронологии: 1 шт.",exact=False).wait_for()
+    r.get_by_text("Отдельные исключения и движения",exact=True).click()
+    r.get_by_text("Отгрузки или доставка через иностранный склад/кластер: 1 шт.",exact=True).wait_for()
+  r54.get_by_role("button",name="Проверить исторические КИЗ 54 по датам",exact=True).click()
+  r54.get_by_text("Точная историческая выборка подтверждена: 778 из 778",exact=True).wait_for(timeout=15000)
+  r54.get_by_text("Даты доступности кодов и контрольный отпечаток",exact=True).click()
+  r54.get_by_text("2026-07-01: 778 шт.",exact=True).wait_for()
+  r56.get_by_role("button",name="Проверить исторические КИЗ 56 по датам",exact=True).click()
+  if width==390:r56.get_by_text("Ответ по КИЗ не прошёл проверку.",exact=False).wait_for(timeout=15000)
+  else:r56.get_by_text("Точная историческая выборка подтверждена: 767 из 767",exact=True).wait_for(timeout=15000)
+  assert r54.get_by_text("Точная историческая выборка подтверждена: 778 из 778",exact=True).count()==1
+  assert r58.get_by_text("Частичная историческая выборка" if width==390 else "Точная историческая выборка подтверждена",exact=False).count()==1
+  assert [a for _,a,_ in calls if a in ("withdrawal_black54_cohort_readonly","withdrawal_black56_cohort_readonly")]==["withdrawal_black54_cohort_readonly","withdrawal_black56_cohort_readonly"]
+  assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
+  assert historical.get_by_role("button",name="Подписать",exact=True).count()==0
+  assert not errors,errors
+  ctx.close();print(f"PASS {width}px: adult owner scope, sequential independent date proof, protected economics or graceful fallback, no legal actions");return
  assert dashboard.get_by_text("Тип документа оператором не подтверждён",exact=True).count()==0
  assert dashboard.get_by_text("Акт PDF: подписание отдельно, подтверждённого общего маршрута пока нет",exact=True).count()==7
  assert any("не проверены" in t for t in dashboard.locator("details").all_inner_texts())

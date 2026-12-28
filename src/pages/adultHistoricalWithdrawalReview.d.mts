@@ -1,0 +1,15 @@
+import type {CohortProof} from './historicalWithdrawalReview.mjs';
+export type AdultSize=54|56|58;
+export type SizedCohort=CohortProof&{size:AdultSize;article:string;gtin:string};
+export type Group={date:string;reportDate:string;quantity:number;totalMinor:number};
+export type GroupSummary={quantity:number;groupCount:number;totalMinor:number;groups:Group[]};
+export type EconomicSize={size:AdultSize;article:string;gtin:string;expectedHistorical:number;main:GroupSummary;conditional:GroupSummary;exceptions:{category:string;quantity:number;totalMinor:number|null}[]};
+export type AdultEconomics={manifestSha256:string;sizes:Record<AdultSize,EconomicSize>;legalReady:false};
+export const WITHDRAWAL_SIZES:readonly AdultSize[];
+export const WITHDRAWAL_SCOPES:Readonly<Record<AdultSize,Readonly<{article:string;gtin:string;expected:number;action:string}>>>;
+export const EXCEPTION_LABELS:Readonly<Record<string,string>>;
+export function adultWithdrawalCapabilities(r:unknown):{sizes:AdultSize[];economics:boolean};
+export function validateSizedWithdrawalCohort(r:unknown,size:AdultSize,now?:number):SizedCohort|null;
+export function proofFresh(proof:unknown,now?:number):boolean;
+export function validateAdultWithdrawalEconomics(r:unknown):AdultEconomics|null;
+export function dateProofProjection(schedule:EconomicSize|null,cohort:SizedCohort|null,now?:number):{latestEligibilityDate:string;mainAfterLast:number;mainNotAfterLast:number;conditionalAfterLast:number;conditionalNotAfterLast:number;legalReady:false}|null;
