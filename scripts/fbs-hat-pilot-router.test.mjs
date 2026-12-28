@@ -36,7 +36,7 @@ test("dashboard FBS exact row highlight opens mobile Data Matrix modal, only aft
 test("flat hosted upload includes both pilot modules, all existing deps, and a single Deno.serve",async()=>{
  const {buildFbsHatPilotEdgePayload}=await import("./build-fbs-hat-pilot-edge-payload.mjs");
  const payload=buildFbsHatPilotEdgePayload();assert.equal(payload.name,"ozon-fbs-marking-readonly");assert.equal(payload.entrypoint_path,"index.ts");assert.equal(payload.verify_jwt,true);
- const names=new Set(payload.files.map(f=>f.name));assert.equal(names.size,20);
+ const names=new Set(payload.files.map(f=>f.name));assert.equal(names.size,22);
  for(const f of payload.files)for(const m of f.content.matchAll(/from\s*["']\.\/([^"']+)["']/g))assert.ok(names.has(m[1]),m[1]);
  assert.equal(payload.files.filter(f=>f.content.includes("Deno.serve")).length,1);
 });

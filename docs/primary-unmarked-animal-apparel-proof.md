@@ -1,0 +1,8 @@
+# Verified legal-group basis: animal apparel, TN VED 4201000000
+Reviewed 2026-12-28.
+* EEC official tariff nomenclature, chapter 42, code 4201: equipment and covers for animals regardless of material. https://eec.eaeunion.org/upload/files/catr/ett/ru.42_2022.pdf#page=2
+* Russian Government Decree No. 2129 dated 25.12.2025 (effective 1 March 2026 expansion). Official operator explanation lists relevant light-industry codes, including 4203 accessories, but not 4201. https://markirovka.ru/community/shoes-and-clothes/rasshirenie-perechnya-markiruemykh-tovarov-legkoy-promyshlennosti-s-marta-2026-goda
+* CRPT official representative directly answered on 26.10.2023 that pet apparel does not require the product marking under light-industry rules. https://markirovka.ru/knowledge/tovarnie-gruppy/legkaya-promishlennost/kakie-tovary-podlezhat-obyazatelnoy-markirovke-legprom
+* The operator's public classification checker results are advisory and legal sources should also be applied. https://markirovka.ru/knowledge/tovarnye-gruppy/obschie-voprosy-gis/proverka-tovara-na-sayte-chestnogo-znaka-na-obyazatelnost-markirovki-gis
+
+Narrow conclusion: actual animal apparel under complete TN VED 4201000000, independently corroborated by current marketplace exact code and explicit marking=false, not human apparel or other pet-category goods. Both local and current official product titles must corroborate animal clothing; no product/article list and no false inference for other codes. This is a classification proof, not stock or publication permission. Each card must independently meet official readiness and warehouse/aggregate proof. Rule validity should be periodically re-reviewed with the source list.

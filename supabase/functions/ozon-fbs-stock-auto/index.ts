@@ -4,6 +4,7 @@ import {readWarehouseStock} from "./logic.mjs";
 import {autoPublish} from "./auto.mjs";
 import {sharedAutoPublish} from "./shared-auto.mjs";
 import {autoEnrollMarked} from "./primary-marked-auto.mjs";
+import {autoEnrollCatalog,readInitialZeros} from "./primary-catalog-auto.mjs";
 import {inspectImportLink} from "./import-link.mjs";
 import {catalogFbs,explicitStock} from "./explicit-stock.mjs";
 const seller="2755428",warehouse="1020005000144499";
@@ -19,10 +20,12 @@ Deno.serve(async (req:Request)=>{
  const credentials=await resolveSellerCredentials();
  if(credentials.clientId!==seller||!credentials.apiKey)return json({error:"seller_configuration"},503);
  const call=async (path:string,body:unknown)=>{const r=await fetch("https://api-seller.ozon.ru"+path,{method:"POST",headers:{"Client-Id":seller,"Api-Key":credentials.apiKey!,"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(9000)});if(!r.ok)throw Error("ozon_http_"+r.status);return await r.json();};
- const read=(wh:string)=>readWarehouseStock((path:string,body:unknown)=>{
+ const readBase=(wh:string)=>readWarehouseStock((path:string,body:unknown)=>{
   if(wh!==warehouse||!["/v2/warehouse/list","/v1/product/info/warehouse/stocks"].includes(path))throw Error("read_scope");
   return call(path,body);
  },wh);
+ const aggregateCall=(path:string,body:unknown)=>{if(path!=="/v4/product/info/stocks")throw Error("aggregate_read_scope");return call(path,body)};
+ const read=async(wh:string)=>readInitialZeros({server:db,seller,warehouse:wh,call:aggregateCall,remote:await readBase(wh)});
  try {
  const mode=await db.from("shared_fbs_mode").select("mode,enabled").eq("seller",seller).maybeSingle();
  if(mode.error)throw Error("shared_mode_unavailable");
@@ -47,10 +50,15 @@ Deno.serve(async (req:Request)=>{
   // One new manifest is checked afterward; its verified stock is published on a subsequent cycle.
   let markedEnrollment:unknown={status:"unavailable"};
   try{if(["nothing_to_publish","verified"].includes(result.status))markedEnrollment=await autoEnrollMarked({server:db,seller,warehouse,readWarehouse:read,call:(path:string,body:unknown)=>{
-   if(!["/v3/product/info/list","/v4/product/info/attributes","/v1/description-category/attribute","/v1/posting/fbs/settings/get"].includes(path))throw Error("marked_read_scope");
+   if(!["/v3/product/info/list","/v4/product/info/attributes","/v1/description-category/attribute","/v1/posting/fbs/settings/get","/v4/product/info/stocks"].includes(path))throw Error("marked_read_scope");
    return call(path,body);
   }});}catch{markedEnrollment={status:"review"};}
-  return json((markedEnrollment as any)?.status==="verified"||(markedEnrollment as any)?.status==="review"?{...result,markedEnrollment}:result);
+  let catalogEnrollment:unknown={status:"disabled"};
+  try{if(["nothing_to_publish","verified"].includes(result.status)&&(markedEnrollment as any)?.status!=="verified")catalogEnrollment=await autoEnrollCatalog({server:db,seller,warehouse,readWarehouse:readBase,call:(path:string,body:unknown)=>{
+   if(!["/v3/product/info/list","/v4/product/info/attributes","/v1/description-category/attribute","/v4/product/info/stocks"].includes(path))throw Error("catalog_read_scope");return call(path,body);
+  }});}catch{catalogEnrollment={status:"review_required"};}
+  const extras={...((markedEnrollment as any)?.status==="verified"||(markedEnrollment as any)?.status==="review"?{markedEnrollment}:{}),...(["link_repaired","auto_enrolled","review_required"].includes((catalogEnrollment as any)?.status)?{catalogEnrollment}:{})};
+  return json({...result,...extras});
  }
  const special=await db.from("ozon_fbs_explicit_stock").select("*").eq("seller",seller).eq("warehouse",warehouse)
   .eq("state","pending").order("created_at").limit(1).maybeSingle();

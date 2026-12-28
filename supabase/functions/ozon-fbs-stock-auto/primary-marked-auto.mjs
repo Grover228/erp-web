@@ -1,6 +1,8 @@
 import {readManifestProof,readRows,one} from "../ozon-fbs-hat-pilot-stock/manifest-proof.mjs";
 import {primaryEnrollmentDecision} from "../ozon-fbs-hat-pilot-stock/primary-enrollment.mjs";
 import {currentGtinReport,exactReportGtin} from "./gtin-report.mjs";
+import {absentWarehouseZero} from "./primary-catalog-policy.mjs";
+import {readAggregate} from "./primary-catalog-aggregate.mjs";
 const id=x=>typeof x==="number"&&Number.isSafeInteger(x)&&x>0?String(x):typeof x==="string"&&/^[1-9][0-9]*$/.test(x)?x:null;
 const gtin14=x=>/^\d{13,14}$/.test(String(x??""))?String(x).padStart(14,"0"):null;
 const norm=x=>String(x??"").trim().toLowerCase();
@@ -63,13 +65,15 @@ export async function processMarkedManifest({server,seller,warehouse,call,readWa
  const cardProof=markedChannelReason({card,attrs,definitions:def?.result,article:product.article,sku,productId:external.ozon_product_id,gtin:manifest.gtin,tnved:chzMapping.tnved,settings:settingsRaw?.result??settingsRaw,report,seller});
  const cardConfirmed=cardProof.startsWith("confirmed_");if(!cardConfirmed)throw Error(cardProof);
  const remote=await readWarehouse(warehouse),row=exactStockEvidence(remote,product.article,sku,warehouse);
- if(!row||(!scope&&(row.free!==0||row.reserved!==0||row.present!==0)))throw Error("warehouse_baseline_unconfirmed");
+ let initialZero=null;
+ if(!row&&!scope){const ctl=await server.from("primary_catalog_fbs_control").select("enabled").eq("seller",seller).limit(2);if(!ctl.error&&ctl.data?.[0]?.enabled===true)initialZero=absentWarehouseZero(remote,await readAggregate(call,[product.article]),{externalArticle:product.article,sku,productId:String(external.ozon_product_id)});}
+ if(!row&&!initialZero||row&&!scope&&(row.free!==0||row.reserved!==0||row.present!==0))throw Error("warehouse_baseline_unconfirmed");
  const proof=await readManifestProof(server,manifest,{fetcher});
  if(proof.article!==product.article||proof.gtin!==gtin14(manifest.gtin)||proof.proof.length!==Number(manifest.quantity))throw Error("gis_pack_unconfirmed");
  const decision=primaryEnrollmentDecision({article:product.article,sku,active:true,exactMapping:true,activeCard:cardConfirmed,channelEnabled:true,primaryFree:free,explicitlyExcluded:false,paused:false,category:"marked",cohort:{article:product.article,sku,physicalConfirmed:true,ownershipConfirmed:true,current:true,available:Number(manifest.quantity)},alreadyEnrolled:!!scope});
  if(!decision.eligible||decision.target<1)throw Error("eligibility_unconfirmed");
  if(preview)return {status:"eligible",article:product.article,quantity:Number(manifest.quantity),applied:proof.applied,introduced:proof.introduced,proof:proof.proof};
- const {data,error}=await server.rpc("primary_marked_manifest_verify",{p_manifest:manifest.id,p_seller:seller,p_article:product.article,p_sku:sku,p_warehouse:Number(warehouse),p_codes:proof.proof,p_remote_zero:row.free===0&&row.present===0&&row.reserved===0});
+ const {data,error}=await server.rpc("primary_marked_manifest_verify",{p_manifest:manifest.id,p_seller:seller,p_article:product.article,p_sku:sku,p_warehouse:Number(warehouse),p_codes:proof.proof,p_remote_zero:!!initialZero||!!row&&row.free===0&&row.present===0&&row.reserved===0});
  if(error||data!==manifest.id)throw Error("manifest_enrollment_unconfirmed");
  return {status:"verified",manifestId:manifest.id,article:product.article,quantity:Number(manifest.quantity),applied:proof.applied,introduced:proof.introduced};
 }
