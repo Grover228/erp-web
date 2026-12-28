@@ -12,6 +12,9 @@ tok=lambda obj:base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstri
 emp={'id':'abcdefab-1234-1234-1234-123456789012','auth_user_id':uid,'full_name':'Тест ERP','app_role':'admin','is_active':True,'role':'admin','payment_type':'piece','created_at':'2026-01-01T00:00:00Z','can_use_scanner':True,'can_view_dashboard':True,'can_manage_production':True,'can_manage_directories':True}
 receipt={'id':'receipt-fixture','receipt_number':'ПР-000017','receipt_date':'2026-06-15','status':'posted'}
 items=[{'supplier_receipt_id':'receipt-fixture','item_type':'material','material_id':'76b1d649-b89a-46dd-81b1-9fe48496a918','quantity':10,'price':150},{'supplier_receipt_id':'receipt-fixture','item_type':'material','material_id':'0abe4466-9e1a-4c7b-a858-c3df647e9c95','quantity':20,'price':200}]
+
+refs=json.loads('[{"type":"jacket","height":null,"article":"JACKET-DEMI-DRAFT-V1","product_id":"638a9fdb-a2a2-4d8a-aea7-c5f6aa62bfba","card_id":"760ef300-c009-489a-8d7c-c98d8c60428f"},{"type":"shirt","height":"110","article":"TSHIRT-KIDS-DRAFT-110","product_id":"cd8f7e9f-6ae2-450c-8745-e68a761ea19b","card_id":"943d2829-acc5-4cc9-a964-f5bd50f8f30c"},{"type":"shorts","height":"110","article":"SHORTS-KIDS-DRAFT-110","product_id":"4fff0390-66ff-4d58-bfe1-792b2a40da50","card_id":"0be30208-b724-440e-a308-f9d378950b67"},{"type":"shirt","height":"116","article":"TSHIRT-KIDS-DRAFT-116","product_id":"5d53276a-8f28-44ea-af3a-3f53bc6d9cd3","card_id":"5f63bd9d-4551-46a2-afde-04219aa895ff"},{"type":"shorts","height":"116","article":"SHORTS-KIDS-DRAFT-116","product_id":"02fa582d-1c51-4ec7-a7de-c826e1bd83e3","card_id":"96cf97c7-57de-440c-8f38-787b50901bc8"},{"type":"shirt","height":"122","article":"TSHIRT-KIDS-DRAFT-122","product_id":"7d276ff8-8339-42eb-94a6-fd87f7527525","card_id":"b96d6717-1491-40e7-ac52-665d6d4c872c"},{"type":"shorts","height":"122","article":"SHORTS-KIDS-DRAFT-122","product_id":"38f71f35-7fad-4cac-a2ee-aba91bed9cd8","card_id":"734c3618-f8c6-44ed-82c5-1bc45c54e136"}]')
+refs={d['card_id']:d for d in refs}
 def run(browser,width):
  calls=[]
  def mock(route):
@@ -28,6 +31,18 @@ def run(browser,width):
    assert req.method=='GET';assert q.get('receipt_number')==['eq.ПР-000017'];assert q.get('receipt_date')==['eq.2026-06-15'];data=[] if width==320 else [receipt]
   elif u.path.startswith('/rest/v1/supplier_receipt_items'):
    assert req.method=='GET';assert q.get('supplier_receipt_id')==['eq.receipt-fixture'];data=items
+  elif u.path.startswith('/rest/v1/tech_card_operations') and 'tech_card_id' in q:
+   assert req.method=='GET';k=q.get('tech_card_id',[''])[0][3:];d=refs[k]
+   if d['type']=='jacket':names=['Раскрой','Карман и клапан ×2','Сборка верха и рукавов','Капюшон и люверсы','Сборка подкладки','Молния и шнур','Соединение верха и подкладки','Упаковка'];times=[6,9,13,8,12,9,12,7];prices=[35,52.5,75.83,46.67,70,52.5,70,40.83];baseline=[12,12,18,10,18,12,16,8]
+   elif d['type']=='shirt':names=['Футболка: '+x for x in ['раскрой','плечевые швы','горловина','втачивание рукавов','боковые швы','подгибка низа и рукавов','контроль и упаковка']];times=[1.5,.8,1.4,1.4,1.3,2.1,1];prices=[10,5,8,8,8,11,5];baseline=None
+   else:names=['Шорты: '+x for x in ['раскрой','соединение деталей','шаговые и боковые швы','цельнокроеный пояс, вставка резинки','подгибка низа','контроль и упаковка']];times=[1.5,2,2,1.7,1.2,1];prices=[10,12,12,10,6,5];baseline=None
+   data=[{'id':'fixture-op-'+str(i),'tech_card_id':k,'sort_order':i+1,'operation_name':name,'planned_time_min':times[i],'price':prices[i],'comment':f'исходная оценка {baseline[i]} мин' if baseline else 'fixture'} for i,name in enumerate(names)]
+  elif u.path.startswith('/rest/v1/tech_card_materials') and 'tech_card_id' in q:
+   assert req.method=='GET';k=q.get('tech_card_id',[''])[0][3:];d=refs[k];data=[{'id':'fixture-mat','tech_card_id':k,'material_id':'fixture-material','quantity':.195,'materials':{'name':'Кулирка','production_unit':{'name':'Погонный метр'}},'comment':'Черновик'}] if d['type']=='shorts' else []
+  elif u.path.startswith('/rest/v1/tech_card_consumables') and 'tech_card_id' in q:
+   assert req.method=='GET';k=q.get('tech_card_id',[''])[0][3:];d=refs[k];data=[{'id':'fixture-con','tech_card_id':k,'consumable_id':'fixture-consumable','quantity':.5,'consumables':{'name':'Резинка','units':{'name':'Метр'}},'comment':'Черновик'}] if d['type']=='shorts' else []
+  elif u.path.startswith('/rest/v1/tech_cards') and 'id' in q:
+   assert req.method=='GET';k=q['id'][0][3:];d=refs[k];data=[{'id':k,'product_id':d['product_id'],'name':'Техкарта '+d['article'],'is_active':False,'version':1,'comment':'Черновик','products':{'id':d['product_id'],'name':d['article'],'article':d['article'],'is_active':False,'item_id':None,'gtin':None,'default_price':None}}]
   elif u.path.endswith('/garment-constructor-readonly'):data={'error':'private child bundle unavailable in fixture'}
   elif u.path.endswith('/edo-lite-upd'):data={'documents':[],'authorized':True,'expiresAt':'2099-01-01T00:00:00Z','authEnabled':False,'draftEnabled':False,'sendEnabled':False}
   elif u.path.endswith('/edo-lite-archive'):data={'readOnly':True,'complete':True,'documents':[],'results':{'incoming':{'complete':True,'startOffset':0}},'total':0,'needsOurSignature':0}
@@ -69,10 +84,17 @@ def run(browser,width):
  variable=jc.locator('.gc-stats>div').filter(has_text='Переменная стоимость').inner_text();assert '—' not in variable,variable
  jc.get_by_text('Операции и работа — предварительное время',exact=True).click();jc.get_by_label('Ставка, ₽/час',exact=True).fill('400');assert jc.locator('.gc-stats>div').filter(has_text='Переменная стоимость').inner_text()!=variable
  jc.get_by_text('Операции и работа — предварительное время',exact=True).click();no_overflow();snap('cost')
+ gc.get_by_role('button',name='Техкарта',exact=True).click();draft=jc.get_by_role('region',name='Проект техкарты');draft.get_by_text('76 мин',exact=True).wait_for();draft.get_by_text('106 мин',exact=True).wait_for();assert draft.get_by_text('8. Упаковка',exact=True).count()==1;no_overflow();snap('tech')
+ with page.expect_download() as event:draft.get_by_role('button',name='Скачать проект техкарты (JSON)',exact=True).click()
+ payload=json.loads(Path(event.value.path()).read_text());assert payload['is_active']==False and len(payload['tech_card_operations'])==8 and payload['productionReady']==False
+ draft.get_by_role('button',name='Редактировать техкарту ERP',exact=True).click();page.get_by_text('Черновая техкарта · неактивна',exact=True).wait_for();assert page.get_by_text('Создать техкарту',exact=True).count()==0;assert page.get_by_text('Редактировать список операций',exact=True).count()==0;page.get_by_role('button',name='×',exact=True).last.click();draft.get_by_text('76 мин',exact=True).wait_for()
  gc.get_by_role('button',name='Лекала',exact=True).click();jc.get_by_text('Мерки условного образца, см',exact=True).click();jc.get_by_label('Обхват груди фигуры',exact=True).fill('102');jc.get_by_text('120,0 см',exact=True).wait_for();jc.get_by_role('button',name='Вернуть условный образец',exact=True).click();jc.get_by_text('118,0 см',exact=True).wait_for()
  gc.get_by_role('button',name='3D-примерка',exact=True).click();jc.get_by_text('Физическая 3D-симуляция этой куртки не проводилась',exact=False).wait_for();assert gc.locator('.gc-canvas').count()==0
  gc.locator('select').first.select_option('tshirt');assert gc.locator('select').count()==2;assert gc.get_by_role('button',name='Расход и себестоимость',exact=True).count()==0
- assert all(m=='GET' for m,p,q in calls if '/supplier_receipt' in p);assert len([x for x in calls if x[1].endswith('/supplier_receipts')])==1;assert not errors,errors
+ gc.get_by_role('button',name='Техкарта',exact=True).click();shirt=gc.get_by_role('region',name='Проект техкарты');shirt.get_by_text('55 ₽',exact=True).wait_for();shirt.get_by_text('7. Футболка: контроль и упаковка',exact=True).wait_for();assert shirt.get_by_text('8. Шорты',exact=False).count()==0;no_overflow()
+ gc.locator('select').nth(1).select_option('110');shirt.get_by_text('Техкарта футболки, рост 110',exact=True).wait_for();shirt.get_by_text('55 ₽',exact=True).wait_for();no_overflow()
+ gc.locator('select').first.select_option('shorts');shorts=gc.get_by_role('region',name='Проект техкарты');shorts.get_by_text('Техкарта шорт, рост 110',exact=True).wait_for();shorts.get_by_text('9,4 мин',exact=True).wait_for();shorts.get_by_text('55 ₽',exact=True).wait_for();shorts.get_by_text('6. Шорты: контроль и упаковка',exact=True).wait_for();no_overflow()
+ assert all(m=='GET' for m,p,q in calls if '/supplier_receipt' in p or '/tech_card' in p);assert len([x for x in calls if x[1].endswith('/supplier_receipts')])==1;assert not errors,errors
  ctx.close();print(f'PASS {width}px: actual constructor entry, editable pattern, shell and liner layout, SVG 1:1, private receipt/fallback, cost, no writes, child tab preserved')
 with sync_playwright() as p:
  browser=p.chromium.launch(executable_path=os.environ.get('ERP_TEST_CHROMIUM','/tmp/chromium'),args=['--no-sandbox'])

@@ -81,9 +81,10 @@ type OperationRow = {
 type Props = {
   product: ProductItem;
   onClose: () => void;
+  draftCardId?: string;
 };
 
-export default function ProductTechCardModal({ product, onClose }: Props) {
+export default function ProductTechCardModal({ product, onClose, draftCardId }: Props) {
   const [techCard, setTechCard] = useState<TechCardItem | null>(null);
 
   const [materials, setMaterials] = useState<MaterialRow[]>([]);
@@ -152,7 +153,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
     loadMaterialCatalog();
     loadConsumableCatalog();
     loadOperationCatalog();
-  }, [product.id]);
+  }, [product.id, draftCardId]);
 
   const totals = useMemo(() => {
     const materialsTotal = materials.reduce((sum, row) => {
@@ -187,14 +188,9 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
       setError("");
       setMessage("");
 
-      const { data, error } = await supabase
-        .from("tech_cards")
-        .select("*")
-        .eq("product_id", product.id)
-        .eq("is_active", true)
-        .order("version", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      let query = supabase.from("tech_cards").select("*").eq("product_id", product.id).eq("is_active", !draftCardId);
+      if (draftCardId) { await assertInactiveDraft(draftCardId); query=query.eq("id",draftCardId).eq("version",1); }
+      const { data, error } = await query.order("version", { ascending: false }).limit(1).maybeSingle();
 
       if (error) throw error;
 
@@ -346,7 +342,14 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
     setOperations((operationsResult.data as OperationRow[]) || []);
   }
 
+  async function assertInactiveDraft(id: string) {
+    if (!draftCardId || draftCardId!==id) throw new Error("Неверная область редактирования черновика.");
+    const {data,error}=await supabase.from("tech_cards").select("id,is_active,version,product_id,products!inner(id,is_active,item_id,gtin,default_price)").eq("id",draftCardId).eq("product_id",product.id).eq("is_active",false).eq("version",1).maybeSingle();
+    const p:any=(data as any)?.products;
+    if(error||!data||data.id!==draftCardId||data.product_id!==product.id||data.is_active!==false||!p||p.id!==product.id||p.is_active!==false||p.item_id!==null||p.gtin!==null||p.default_price!==null)throw new Error("Не подтверждён неактивный черновик. Изменения не внесены.");
+  }
   async function createTechCard() {
+    if (draftCardId) {setError("Черновик нельзя создать или активировать из этого окна.");return;}
     try {
       setCreating(true);
       setError("");
@@ -446,6 +449,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
     }
 
     try {
+      if(draftCardId) await assertInactiveDraft(techCard.id);
       setAddingMaterial(true);
       setError("");
       setMessage("");
@@ -482,6 +486,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
     }
 
     try {
+      if(draftCardId) await assertInactiveDraft(techCard.id);
       setAddingConsumable(true);
       setError("");
       setMessage("");
@@ -517,6 +522,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
     if (!operation) return setError("Выбери операцию");
 
     try {
+      if(draftCardId) await assertInactiveDraft(techCard.id);
       setAddingOperation(true);
       setError("");
       setMessage("");
@@ -556,6 +562,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
     }
 
     try {
+      if(draftCardId) await assertInactiveDraft(techCard.id);
       setUpdating(true);
       setError("");
       setMessage("");
@@ -566,7 +573,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
           quantity: Number(editMaterialQuantity),
           comment: editMaterialComment.trim() || null,
         })
-        .eq("id", row.id);
+        .eq("id", row.id).eq("tech_card_id",techCard.id);
 
       if (error) throw error;
 
@@ -588,6 +595,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
     }
 
     try {
+      if(draftCardId) await assertInactiveDraft(techCard.id);
       setUpdating(true);
       setError("");
       setMessage("");
@@ -598,7 +606,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
           quantity: Number(editConsumableQuantity),
           comment: editConsumableComment.trim() || null,
         })
-        .eq("id", row.id);
+        .eq("id", row.id).eq("tech_card_id",techCard.id);
 
       if (error) throw error;
 
@@ -616,6 +624,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
     if (!techCard) return;
 
     try {
+      if(draftCardId) await assertInactiveDraft(techCard.id);
       setUpdating(true);
       setError("");
       setMessage("");
@@ -632,7 +641,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
           price: editOperationPrice ? Number(editOperationPrice) : null,
           comment: editOperationComment.trim() || null,
         })
-        .eq("id", row.id);
+        .eq("id", row.id).eq("tech_card_id",techCard.id);
 
       if (error) throw error;
 
@@ -655,6 +664,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
     if (!confirmed) return;
 
     try {
+      if(draftCardId) await assertInactiveDraft(techCard.id);
       setDeletingId(row.id);
       setError("");
       setMessage("");
@@ -662,7 +672,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
       const { error } = await supabase
         .from("tech_card_materials")
         .delete()
-        .eq("id", row.id);
+        .eq("id", row.id).eq("tech_card_id",techCard.id);
 
       if (error) throw error;
 
@@ -684,6 +694,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
     if (!confirmed) return;
 
     try {
+      if(draftCardId) await assertInactiveDraft(techCard.id);
       setDeletingId(row.id);
       setError("");
       setMessage("");
@@ -691,7 +702,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
       const { error } = await supabase
         .from("tech_card_consumables")
         .delete()
-        .eq("id", row.id);
+        .eq("id", row.id).eq("tech_card_id",techCard.id);
 
       if (error) throw error;
 
@@ -713,6 +724,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
     if (!confirmed) return;
 
     try {
+      if(draftCardId) await assertInactiveDraft(techCard.id);
       setDeletingId(row.id);
       setError("");
       setMessage("");
@@ -720,7 +732,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
       const { error } = await supabase
         .from("tech_card_operations")
         .delete()
-        .eq("id", row.id);
+        .eq("id", row.id).eq("tech_card_id",techCard.id);
 
       if (error) throw error;
 
@@ -811,7 +823,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
       <div onClick={(e) => e.stopPropagation()} style={modalBoxStyle}>
         <div style={modalHeaderStyle}>
           <div>
-            <div style={modalTitleStyle}>Техкарта изделия</div>
+            <div style={modalTitleStyle}>{draftCardId?"Черновая техкарта · неактивна":"Техкарта изделия"}</div>
             <div style={{ color: "#64748b", marginTop: 4 }}>
               {product.name}
               {product.article ? ` · ${product.article}` : ""}
@@ -841,7 +853,8 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
 
         {loading && <div style={emptyBlockStyle}>Загрузка техкарты...</div>}
 
-        {!loading && !techCard && (
+        {!loading && !techCard && draftCardId && <div style={emptyBlockStyle}>Черновик не подтвержден. Создание и активация отключены.</div>}
+        {!loading && !techCard && !draftCardId && (
           <div style={sectionStyle}>
             <div style={sectionTitleStyle}>Техкарта ещё не создана</div>
 
@@ -867,6 +880,8 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <div style={sectionStyle}>
               <div style={sectionTitleStyle}>{techCard.name}</div>
+              {draftCardId&&<p style={{color:"#7c5311",lineHeight:1.5}}>Неактивный проект. Ниже только связанные складские строки, их сумма не является полной проектной себестоимостью. Изменение норм не запускает производство.</p>}
+              {draftCardId&&techCard.comment&&<p style={{whiteSpace:"pre-wrap",fontSize:13,lineHeight:1.5}}>{techCard.comment}</p>}
 
               <div style={summaryGridStyle}>
                 <Info label="Версия" value={String(techCard.version)} />
@@ -887,7 +902,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
                   value={formatSeconds(totals.totalTimeSec)}
                 />
                 <Info
-                  label="Себестоимость"
+                  label={draftCardId?"Сумма связанных строк":"Себестоимость"}
                   value={formatMoney(totals.totalCost)}
                 />
               </div>
@@ -1371,12 +1386,12 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
               <div style={sectionTitleStyle}>Операции</div>
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button
+                {!draftCardId&&<button
                   onClick={() => setIsOperationsCatalogOpen(true)}
                   style={secondaryButtonStyle}
                 >
                   Редактировать список операций
-                </button>
+                </button>}
 
                 <button
                   onClick={() => {
@@ -1830,7 +1845,7 @@ export default function ProductTechCardModal({ product, onClose }: Props) {
           </div>
         )}
 
-        {isOperationsCatalogOpen && (
+        {!draftCardId && isOperationsCatalogOpen && (
           <OperationsCatalogModal
             onClose={() => setIsOperationsCatalogOpen(false)}
             onChanged={loadOperationCatalog}

@@ -3,10 +3,10 @@
 export const JACKET_RECEIPT=Object.freeze({number:'ПР-000017',date:'2026-06-15',shell:'76b1d649-b89a-46dd-81b1-9fe48496a918',lining:'0abe4466-9e1a-4c7b-a858-c3df647e9c95',shellItem:'794dd6ae-8565-4801-8830-83af4458ff19',liningItem:'f1c82f5b-ed6a-482a-90ca-bd6fd8f19cde'});
 export const DEFAULT_FABRIC=Object.freeze({shellWidth:150,liningWidth:150,shellDensity:150,liningDensity:260,reservePct:5,tableLength:230,tableWidth:180,shellPrice:null,liningPrice:null,shellKg:null,liningKg:null});
 export const HARDWARE_DEFAULTS=Object.freeze([
- {key:'zipper',label:'Разъёмная молния по фактической длине',quantity:'1 шт.',rub:130},
- {key:'cord',label:'Шнур капюшона и наконечники',quantity:'ок. 1,4 м + 2 шт.',rub:35},
- {key:'eyelets',label:'Люверсы и локальное усиление',quantity:'2 шт.',rub:20},
- {key:'snaps',label:'Кнопки на клапанах',quantity:'2 комплекта',rub:16},
+ {key:'zipper',label:'Разъёмная молния по фактической длине',quantity:'1 шт.',rub:70},
+ {key:'cord',label:'Шнур капюшона и наконечники',quantity:'ок. 1,4 м + 2 шт.',rub:5},
+ {key:'eyelets',label:'Люверсы и локальное усиление',quantity:'2 шт.',rub:10},
+ {key:'snaps',label:'Кнопки на клапанах',quantity:'2 комплекта',rub:10},
  {key:'thread',label:'Нитки чёрные и серые',quantity:'оценка на изделие',rub:15},
  {key:'labelsPack',label:'Вшивные этикетки и большая упаковка',quantity:'1 комплект',rub:30},
  {key:'mark',label:'Код маркировки (плановая оценка)',quantity:'1 шт.',rub:.61}
@@ -37,9 +37,10 @@ export function estimateJacketCost({shell,lining,fabric,hardware=HARDWARE_DEFAUL
  if(!finite(hourly,0,10000)||!finite(trimRate,0,100000)||!Number.isInteger(batchSize)||!finite(batchSize,1,10000))throw Error('Уточните стоимость часа, отделки и размер партии.');
  if(!Array.isArray(hardware)||hardware.length!==HARDWARE_DEFAULTS.length||hardware.some(x=>!finite(x.rub,0,100000))||!Array.isArray(labor)||labor.length!==LABOR_DEFAULTS.length||labor.some(x=>!finite(x.minutes,0,600)))throw Error('Неверные оценки фурнитуры или времени.');
  const S=materialEstimate(shell,fabric.shellDensity,fabric.shellPrice,fabric.shellKg,fabric.reservePct),L=materialEstimate(lining,fabric.liningDensity,fabric.liningPrice,fabric.liningKg,fabric.reservePct);
- const hardwareRub=hardware.reduce((s,x)=>s+x.rub,0)+(trim ? .35*trimRate : 0),minutes=labor.reduce((s,x)=>s+x.minutes,0),laborRub=minutes*hourly/60,materialRub=S.rub===null||L.rub===null?null:S.rub+L.rub,output=S.output===null||L.output===null?null:Math.min(S.output,L.output),variable=materialRub===null?null:materialRub+hardwareRub+laborRub;
+ const bareKeys=new Set(['zipper','cord','eyelets','snaps']),bareHardwareRub=hardware.filter(x=>bareKeys.has(x.key)).reduce((s,x)=>s+x.rub,0)+(trim ? .35*trimRate : 0),consumablesRub=hardware.filter(x=>!bareKeys.has(x.key)).reduce((s,x)=>s+x.rub,0),hardwareRub=bareHardwareRub+consumablesRub,minutes=labor.reduce((s,x)=>s+x.minutes,0),laborRub=minutes*hourly/60,materialRub=S.rub===null||L.rub===null?null:S.rub+L.rub,output=S.output===null||L.output===null?null:Math.min(S.output,L.output),variable=materialRub===null?null:materialRub+hardwareRub+laborRub;
  const legacyMass=S.planLength/2.36,legacyShellCost=finite(fabric.shellPrice,0,100000)?legacyMass*fabric.shellPrice:null,legacyOutput=finite(fabric.shellKg,0,100000)?Math.floor(fabric.shellKg/legacyMass):null,legacyEffectiveDensity=1000/(2.36*shell.widthCm/100);
  const scenario=(s,l)=>{const a=materialEstimate(shell,s,fabric.shellPrice,fabric.shellKg,fabric.reservePct),b=materialEstimate(lining,l,fabric.liningPrice,fabric.liningKg,fabric.reservePct);return {shellGsm:s,liningGsm:l,shellMass:a.planMass,liningMass:b.planMass,materialRub:a.rub===null||b.rub===null?null:a.rub+b.rub,output:a.output===null||b.output===null?null:Math.min(a.output,b.output)};};
  const conformity=[10000,15000,20000].map(total=>({total,perUnit:total/batchSize,firstBatchUnit:variable===null?null:variable+total/batchSize}));
- return {shell:S,lining:L,materialRub,hardwareRub,minutes,laborRub,variable,output,legacy:{conversion:2.36,legacyMass,legacyShellCost,legacyOutput,legacyEffectiveDensity,combinedOutput:legacyOutput===null||L.output===null?null:Math.min(legacyOutput,L.output),materialRub:legacyShellCost===null||L.rub===null?null:legacyShellCost+L.rub},scenarios:[scenario(120,220),scenario(fabric.shellDensity,fabric.liningDensity),scenario(180,300)],conformity,batchSize,trim,trimLength:trim ? .35 : 0,planningOnly:true,productionReady:false};
+ const targetLabor=[400,450].map(labor=>({labor,minutes:hourly>0?labor*60/hourly:null,variable:materialRub===null?null:materialRub+hardwareRub+labor}));
+ return {shell:S,lining:L,materialRub,hardwareRub,bareHardwareRub,consumablesRub,targetLabor,minutes,laborRub,variable,output,legacy:{conversion:2.36,legacyMass,legacyShellCost,legacyOutput,legacyEffectiveDensity,combinedOutput:legacyOutput===null||L.output===null?null:Math.min(legacyOutput,L.output),materialRub:legacyShellCost===null||L.rub===null?null:legacyShellCost+L.rub},scenarios:[scenario(120,220),scenario(fabric.shellDensity,fabric.liningDensity),scenario(180,300)],conformity,batchSize,trim,trimLength:trim ? .35 : 0,planningOnly:true,productionReady:false};
 }
