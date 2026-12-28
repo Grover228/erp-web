@@ -41,7 +41,7 @@ export default function DashboardFbsPicking({ refreshed }: { refreshed: string |
     ? new Date(data.refreshedAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "short" }) : "";
 
   return <details className="production-fbs-picking" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Лист подбора по товарам</summary>
+    <summary>Лист подбора Ozon</summary>
     {loading && !data && <p role="status">Загружаю список…</p>}
     {failed && <p role="alert">Не удалось получить список. <button type="button" onClick={() => setRetry(x=>x+1)}>Повторить</button></p>}
     {data && !data.complete && <p role="alert">Полный список не поместился. Сверьте товары во вкладке «Заказы».</p>}

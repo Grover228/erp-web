@@ -31,7 +31,9 @@ export default function DashboardPrintConsumption({ownerId,queueOnly=false}:{own
    }catch{if(alive)setState({owner:ownerId,days,request:refresh,status:"error",data:null});}})();
   return()=>{alive=false};},[enabled,open,ownerId,days,refresh]);
  const data=current?.data;
- const local=localPreparedFbs(ownerId,data?Date.parse(data.from):Date.now()-days*864e5);
+ const since=data?Date.parse(data.from):Date.now()-days*864e5;
+ const local=localPreparedFbs(ownerId,since);
+ const yandex=localPreparedFbs(ownerId,since,Date.now()+1,"yandex");
  const line={display:"flex",justifyContent:"space-between",gap:10,alignItems:"start",flexWrap:"wrap" as const};
  const cell={display:"grid",gap:5,padding:8,border:"1px solid currentColor",borderRadius:8,minWidth:0};
  if(!enabled)return null;
@@ -56,6 +58,7 @@ export default function DashboardPrintConsumption({ownerId,queueOnly=false}:{own
  <div style={cell}><strong>QR-журнал производства</strong><div style={line}><span>Записей о печати пачек</span><b>{num(data.qrLogs?.records)}</b></div><small>Может пересекаться с очередью, количество изделий не является количеством листов.</small></div>
  </>}
  <div style={cell}><strong>Ozon FBS · PDF</strong><div style={line}><span>Подготовлено в текущем сеансе страницы, документов</span><b>{num(local.documents)}</b></div><div style={line}><span>Товарных / транспортных страниц, ожидаемо</span><b>{num(local.merchandise)} / {num(local.transport)}</b></div><div style={line}><span>Ярлыков с артикулом (не дополнительные листы)</span><b>{num(local.annotated)}</b></div><small>Только метаданные PDF, переданных в окно предпросмотра в этой вкладке/сеансе; история других вкладок, скачивания/печать и физический расход не подтверждены. SAL-комплект рассчитывается по существующему плану FBS.</small></div>
+ <div style={cell}><strong>Яндекс FBS · PDF</strong><div style={line}><span>Подготовлено в этом сеансе, документов / транспортных страниц</span><b>{num(yandex.documents)} / {num(yandex.transport)}</b></div><small>Оригинальные ярлыки Маркета 58×40; факт физической печати не подтверждён.</small></div>
  <div style={cell}><strong>Ozon FBO · PDF</strong><div style={line}><span>Распечатано физически</span><b>Не подтверждено</b></div><small>Отдельные бумажные форматы; исторический журнал отпечатков отсутствует.</small></div>
  </div>}
  </section>

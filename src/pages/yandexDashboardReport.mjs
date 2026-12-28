@@ -1,7 +1,7 @@
 // The existing read-only endpoint is an exact complete 30-day FBS list. Never
 // infer an empty queue from failures, incomplete shapes or stale timestamps.
 const DATE=/^\d{4}-\d{2}-\d{2}$/;
-const notWarehouseWork=new Set(["DELIVERY","PICKUP","DELIVERED","CANCELLED"]);
+const notWarehouseWork=new Set(["DELIVERY","PICKUP","DELIVERED","CANCELLED","RETURNED","PARTIALLY_RETURNED"]);
 const timestamp=v=>typeof v==="string"&&Number.isFinite(Date.parse(v));
 export function readYandexDashboardReport(data, now=Date.now()){
  if(data?.ok!==true||data.readOnly!==true||data.writes!==false||!Array.isArray(data.orders)||

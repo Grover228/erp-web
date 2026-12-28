@@ -7,7 +7,6 @@ import DashboardChzSignatureQueue from "./DashboardChzSignatureQueue";
 import type {SignaturePriorityFeed} from "./useSignaturePriority";
 import DashboardReorder from "./DashboardReorder";
 import WebsiteOrdersReadOnly from "./warehouse/WebsiteOrdersReadOnly";
-import DashboardYandexOrders from "./DashboardYandexOrders";
 import {useTaskDisclosure} from "./useTaskDisclosure";
 import DashboardPrintConsumption from "./DashboardPrintConsumption";
 
@@ -361,9 +360,8 @@ function DashboardHome({
 }: DashboardPageProps) {
   const blocks = [
     ...(showSignatureQueue&&signaturePriority?[{id:"signature",label:"На подпись",content:<DashboardChzSignatureQueue priority={signaturePriority} openRequest={signatureOpenRequest} onOpenIncomingEdo={onOpenIncomingEdo}/>}]:[]),
-    ...(onOpenFbs?[{id:"fbs",label:"Ozon ФБС",content:<DashboardFbsTasks openOrders={onOpenFbs} refreshed={null}/>}]:[]),
+    ...(onOpenFbs?[{id:"fbs",label:"Заказы FBS",content:<DashboardFbsTasks openOrders={onOpenFbs} openYandex={onOpenYandex} refreshed={null}/>}]:[]),
     ...(onOpenReturns&&fbsPickupFeed?[{id:"fbs-returns",label:"Возвраты ФБС",content:<DashboardFbsPickupReturns feed={fbsPickupFeed} onOpen={onOpenReturns}/>}]:[]),
-    ...(onOpenYandex?[{id:"yandex-orders",label:"Яндекс Маркет",content:<DashboardYandexOrders openOrders={onOpenYandex}/>}]:[]),
     ...(showWebsiteOrders?[{id:"website-orders",label:"Заказы с сайта",content:<WebsiteOrdersReadOnly compact/>}]:[]),
     ...(onOpenLabelPrint||showPrintConsumption&&dashboardUserId?[{id:"print-consumption",label:"Печать этикеток",content:<DashboardLabels onOpen={onOpenLabelPrint} ownerId={showPrintConsumption?dashboardUserId??null:null}/>}]:[]),
   ];

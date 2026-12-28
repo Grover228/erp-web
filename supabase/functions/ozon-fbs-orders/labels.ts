@@ -1,4 +1,4 @@
-import { buildLabelPlan } from "./label-plan.mjs";
+import { buildLabelPlan, buildTransportOnlyPlan } from "./label-plan.mjs";
 import fontkit from "npm:@pdf-lib/fontkit@1.1.1";
 import { articleFontBytes } from "./article-font.ts";
 import { PDFDocument, StandardFonts, rgb } from "npm:pdf-lib@1.17.1";
@@ -127,7 +127,7 @@ async function getShippingPage(ozon:Ozon, number:string):Promise<PDFDocument> {
   return fail(number+": этикетка ещё не готова. Повторите запрос позже.");
 }
 
-export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown,includeArticle=false) {
+export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown,includeArticle=false,transportOnly=false) {
   if(!Array.isArray(input)||input.length<1||input.length>100||
     input.some(n=>typeof n!=="string"||!/^\d+(?:-\d+){2}$/.test(n))||
     new Set(input).size!==input.length) fail("Выберите от 1 до 100 разных отправлений.");
@@ -146,8 +146,8 @@ export async function prepareFbsLabels(client:any,ozon:Ozon,input:unknown,includ
       fail(number+": отправление не ожидает отгрузки или состав не получен.");
     return p;
   });
-  const {orders,productCount,shippingOnlyCount}=await buildLabelPlan(client,ozon,postings,ean13Bits,pickingLabelCode);
-  const pdf=await buildProductPages(orders);
+  const {orders,productCount,shippingOnlyCount}=transportOnly?await buildTransportOnlyPlan(client,ozon,postings):await buildLabelPlan(client,ozon,postings,ean13Bits,pickingLabelCode);
+  const pdf=transportOnly?await PDFDocument.create():await buildProductPages(orders);
   // One task per shipment preserves the requested order even if Ozon reorders batches.
   const shipping=await processBatches(n=>getShippingPage(ozon,n));
   // Existing one-task-per-shipment ordering pairs the source with its verified product.

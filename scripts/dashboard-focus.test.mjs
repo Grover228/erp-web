@@ -5,14 +5,14 @@ const read=f=>fs.readFileSync(f,"utf8");
 test("home has only documents, actual order feeds and label printing; payroll separated",()=>{
  const src=read("src/pages/DashboardPage.tsx"),home=src.slice(src.indexOf("function DashboardHome"),src.indexOf("function PayrollDashboard"));
  assert.match(src,/props.view === "payroll"\) return <PayrollDashboard/);
- for(const id of ["signature","fbs","fbs-returns","yandex-orders","website-orders","print-consumption"])assert.match(home,new RegExp('id:"'+id+'"'));
- for(const id of ["active","labels","overview","staff","recent"])assert.doesNotMatch(home,new RegExp('id:"'+id+'"'));
+ for(const id of ["signature","fbs","fbs-returns","website-orders","print-consumption"])assert.match(home,new RegExp('id:"'+id+'"'));
+ for(const id of ["active","labels","overview","staff","recent","yandex-orders"])assert.doesNotMatch(home,new RegExp('id:"'+id+'"'));
  assert.doesNotMatch(home,/supabase|loadDashboardData|DashboardActiveOperation|DashboardBatchLabels/);
  assert.match(home,/DashboardFbsTasks/);assert.match(home,/queueOnly/);
  const app=read("src/App.tsx");assert.match(app,/onOpenYandex=\{isAdmin\?/);assert.match(app,/onOpenLabelPrint=\{canViewChestnyZnak\?/);assert.match(app,/dashboardFinishTarget=\{dashboardFinishTarget\}/);
 });
 test("old per-owner ordering excludes removed ids, includes new Yandex without moving saved surviving ids",()=>{
- assert.deepEqual(normalizeOrder(["active","signature","fbs","staff","website-orders","labels","print-consumption","recent"],["signature","fbs","fbs-returns","yandex-orders","website-orders","print-consumption"]),["signature","fbs","fbs-returns","website-orders","print-consumption","yandex-orders"]);
+ assert.deepEqual(normalizeOrder(["active","signature","fbs","staff","website-orders","labels","print-consumption","recent"],["signature","fbs","fbs-returns","website-orders","print-consumption"]),["signature","fbs","fbs-returns","website-orders","print-consumption"]);
 });
 const checkedAt="2026-12-28T10:00:00Z",now=Date.parse(checkedAt);
 const order=(id,status)=>({orderId:id,remoteStatus:status,createdAt:checkedAt,updatedAt:checkedAt,lines:[{lineId:"1",offerId:"led-haval",quantity:1}]});

@@ -108,7 +108,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.28-338";
+const APP_BUILD = "2026.12.28-339";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -1614,7 +1614,7 @@ function App() {
                 </div>
               </div>
 
-              {isAdmin&&<WebsiteNotificationBell pickup={fbsPickupFeed.summary} onOpenReturns={canViewPickupReturns?()=>{setUserMenuOpen(false);setOzonReturnsRequest(x=>x+1);setCurrentScreen("ozon");}:undefined} userId={session?.user?.id??null} onOpenFbs={()=>{setUserMenuOpen(false);setOzonFbsRequest(x=>x+1);setCurrentScreen("ozon");}} onOpenShift={()=>{setUserMenuOpen(false);setCurrentScreen("employee-home");}} signature={signaturePriority.summary} onOpenSignature={()=>{setUserMenuOpen(false);setSignatureOpenRequest(x=>x+1);setCurrentScreen("dashboard");}} onOpenOrders={()=>{setWebsiteRequest(x=>({tab:"orders",event:null,seq:x.seq+1}));setUserMenuOpen(false);setCurrentScreen("website")}} onOpenMessages={()=>{setWebsiteRequest(x=>({tab:"messages",event:null,seq:x.seq+1}));setUserMenuOpen(false);setCurrentScreen("website")}} onOpenSettings={()=>{setUserMenuOpen(false);setCurrentScreen("notifications")}}/>}
+              {isAdmin&&<WebsiteNotificationBell pickup={fbsPickupFeed.summary} onOpenReturns={canViewPickupReturns?()=>{setUserMenuOpen(false);setOzonReturnsRequest(x=>x+1);setCurrentScreen("ozon");}:undefined} userId={session?.user?.id??null} onOpenFbs={()=>{setUserMenuOpen(false);setCurrentScreen("dashboard");}} onOpenShift={()=>{setUserMenuOpen(false);setCurrentScreen("employee-home");}} signature={signaturePriority.summary} onOpenSignature={()=>{setUserMenuOpen(false);setSignatureOpenRequest(x=>x+1);setCurrentScreen("dashboard");}} onOpenOrders={()=>{setWebsiteRequest(x=>({tab:"orders",event:null,seq:x.seq+1}));setUserMenuOpen(false);setCurrentScreen("website")}} onOpenMessages={()=>{setWebsiteRequest(x=>({tab:"messages",event:null,seq:x.seq+1}));setUserMenuOpen(false);setCurrentScreen("website")}} onOpenSettings={()=>{setUserMenuOpen(false);setCurrentScreen("notifications")}}/>}
               <div
                 ref={userMenuRef} className="erp-topbar-user"
                 style={{

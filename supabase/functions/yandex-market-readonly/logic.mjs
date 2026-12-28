@@ -12,14 +12,17 @@ const positiveInt=x=>Number.isSafeInteger(x)&&x>0;
 const sku=x=>typeof x==='string'&&x.length>0&&x.length<=255&&x===x.trim()&&!/[\x00-\x1f\x7f]/.test(x)?x:null;
 const text=(x,max=300)=>typeof x==='string'?x.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,max):null;
 const enumText=x=>typeof x==='string'&&/^[A-Z0-9_-]{1,100}$/.test(x)?x:null;
+const calendarDay=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x?x:null;
+const timeOfDay=x=>typeof x==="string"&&/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(x)?x:null;
 const iso=x=>typeof x==='string'&&Number.isFinite(Date.parse(x))?new Date(x).toISOString():null;
 export function createMarketReader(apiKey,fetcher=fetch){
  if(typeof apiKey!=='string'||apiKey.length<16||apiKey.length>4096||/[\r\n]/.test(apiKey))throw fail('key_not_configured','auth');
  const deadline=Date.now()+95000;let requests=0;
- return async (endpoint,{body,pageToken,limit}={})=>{
-  if(!Object.hasOwn(ENDPOINTS,endpoint))throw fail('endpoint_not_allowed',endpoint);
+ return async (endpoint,{body,pageToken,limit,shipmentId}={})=>{
+  const shipmentRequest=endpoint==="shipment"&&typeof shipmentId==="string"&&/^\d{1,15}$/.test(shipmentId)&&positiveInt(Number(shipmentId));
+  if(!shipmentRequest&&!Object.hasOwn(ENDPOINTS,endpoint))throw fail('endpoint_not_allowed',endpoint);
   if(++requests>100||Date.now()>deadline)throw fail('request_budget_exceeded',endpoint);
-  const [method,path,maxLimit]=ENDPOINTS[endpoint],url=new URL(path,ORIGIN);
+  const [method,path,maxLimit]=shipmentRequest?["GET",`/v2/campaigns/${SHOP.campaignId}/first-mile/shipments/${shipmentId}`,1]:ENDPOINTS[endpoint],url=new URL(path,ORIGIN);
   if(limit!==undefined){if(!Number.isInteger(limit)||limit<1||limit>maxLimit)throw fail('invalid_limit',endpoint);url.searchParams.set('limit',String(limit));}
   if(pageToken!==undefined){if(typeof pageToken!=='string'||pageToken.length>4096||!pageToken)throw fail('invalid_page_token',endpoint);url.searchParams.set('pageToken',pageToken);}
   if(method==='GET'&&body!==undefined)throw fail('invalid_request',endpoint);
@@ -119,7 +122,7 @@ export async function auditMarket({read,erp,configuredWarehouseIds=[]}){
 export function parseWarehouseIds(raw){if(!raw)return[];const parts=raw.split(',').map(x=>x.trim());if(!parts.length||parts.length>20||parts.some(x=>!/^\d{1,15}$/.test(x)||!positiveInt(Number(x))))throw fail('invalid_warehouse_config','config');return [...new Set(parts.map(Number))];}
 
 /** Display-only order list. No stock/catalog lookup, tax state, reserve or buyer details. */
-export async function readOrders(read,now=new Date()){
+export async function readOrders(read,now=new Date(),includeShipments=true){
  const campaign=await verifyCampaign(read);
  const day=offset=>new Date(now.getTime()+3*3600000-offset*86400000).toISOString().slice(0,10);
  const period={from:day(29),to:day(0)};
@@ -130,9 +133,20 @@ export async function readOrders(read,now=new Date()){
   seen.add(o.orderId);const lineIds=new Set();
   const lines=o.items.map(i=>{
    if(!positiveInt(i?.id)||lineIds.has(i.id)||!sku(i.offerId)||!positiveInt(i.count))throw fail('order_line_invalid','orders');
-   lineIds.add(i.id);return {lineId:String(i.id),offerId:i.offerId,quantity:i.count};
+   lineIds.add(i.id);return {lineId:String(i.id),offerId:i.offerId,offerName:text(i.offerName),quantity:i.count};
   });
-  return {orderId:String(o.orderId),remoteStatus:o.status,createdAt:iso(o.creationDate),updatedAt:iso(o.updateDate),lines};
+  const shipment=o.delivery?.shipment;
+  return {orderId:String(o.orderId),remoteStatus:o.status,remoteSubstatus:enumText(o.substatus),createdAt:iso(o.creationDate),updatedAt:iso(o.updateDate),shipmentDate:calendarDay(shipment?.shipmentDate),shipmentTime:timeOfDay(shipment?.shipmentTime),shipmentId:positiveInt(shipment?.id)?String(shipment.id):null,lines};
  }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||a.orderId.localeCompare(b.orderId));
+ const ids=includeShipments?[...new Set(orders.filter(o=>["PROCESSING","PENDING"].includes(o.remoteStatus)&&o.shipmentId).map(o=>o.shipmentId))].slice(0,4):[];
+ for(const id of ids){
+   try{const data=await read("shipment",{shipmentId:id});const r=data.result;
+   if(String(r?.id)!==id||!Array.isArray(r.orderIds)||!["IMPORT","WITHDRAW"].includes(r.shipmentType))continue;
+   const place=r.shipmentType==="IMPORT"?r.warehouseTo:r.warehouse;
+   const safePlace=positiveInt(place?.id)&&text(place.address,400)?text(place.address,400):null;
+   const until=iso(r.planIntervalTo);
+   for(const o of orders){if(o.shipmentId===id&&r.orderIds.includes(Number(o.orderId))){o.shipmentPlan={type:r.shipmentType,address:safePlace,until};}}
+   }catch{/* Order remains visible with its own dates; missing shipment detail is unknown. */}
+ }
  return {campaign,period,checkedAt:now.toISOString(),orders,readOnly:true,writes:false};
 }

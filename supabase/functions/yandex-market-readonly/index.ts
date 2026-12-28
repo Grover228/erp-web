@@ -1,5 +1,7 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
 import {SHOP,createMarketReader,auditMarket,readOrders,parseWarehouseIds,safeError} from './logic.mjs';
+import {fetchOrderLabel} from './order-label.mjs';
+import {PDFDocument} from 'npm:pdf-lib@1.17.1';
 const env=(name:string)=>Deno.env.get(name)||'';
 const origin='https://streetstream.ru';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'authorization,apikey,x-client-info,content-type','Access-Control-Allow-Methods':'POST,OPTIONS','Vary':'Origin'};
@@ -17,7 +19,7 @@ Deno.serve(async req=>{
  if(req.headers.get('origin')!==origin)return reply(403,{ok:false,code:'invalid_origin'});
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});if(req.method!=='POST')return reply(405,{ok:false,code:'invalid_request'});
  try{
-  const raw=await req.text();if(raw.length>128)return reply(400,{ok:false,code:'invalid_request'});const b=JSON.parse(raw);if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).join(',')!=='action'||!['status','audit','badge_preview','badge_orders_preview','orders_preview'].includes(b.action))return reply(400,{ok:false,code:'invalid_request'});
+  const raw=await req.text();if(raw.length>128)return reply(400,{ok:false,code:'invalid_request'});const b=JSON.parse(raw);if(!b||typeof b!=='object'||Array.isArray(b)||(!((Object.keys(b).join(',')==='action'&&['status','audit','badge_preview','badge_orders_preview','orders_preview'].includes(b.action))||(Object.keys(b).sort().join(',')==='action,orderId'&&b.action==='label_preview'&&typeof b.orderId==='string'&&/^\d{1,15}$/.test(b.orderId)))))return reply(400,{ok:false,code:'invalid_request'});
   const token=req.headers.get('authorization')||'';if(!/^Bearer [A-Za-z0-9._-]{20,4096}$/.test(token))return reply(401,{ok:false,code:'auth_required'});
   const client=createClient(env('SUPABASE_URL'),env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:token}},auth:{persistSession:false,autoRefreshToken:false}});
   const {data,error}=await client.auth.getUser();if(error||!data.user)return reply(401,{ok:false,code:'auth_required'});
@@ -26,6 +28,10 @@ Deno.serve(async req=>{
   const apiKey=env('YANDEX_MARKET_API_KEY');let configured:boolean;try{createMarketReader(apiKey);configured=true}catch{configured=false;}
   if(b.action==='status')return reply(200,{ok:true,configured,readOnly:true,...SHOP});
   if(!configured)return reply(503,{ok:false,code:'key_not_configured'});
+  if(b.action==='label_preview'){
+   try{const bytes=await fetchOrderLabel(apiKey,b.orderId);const pdf=await PDFDocument.load(bytes);const pageCount=pdf.getPageCount(),mm=(x:number)=>x*72/25.4;if(pageCount<1||pageCount>50||pdf.getPages().some(p=>{const a=p.getSize();return Math.abs(a.width-mm(58))>mm(.5)||Math.abs(a.height-mm(40))>mm(.5)||p.getRotation().angle!==0;}))return reply(422,{ok:false,code:'label_size_unverified'});
+   let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.slice(i,i+8192));return reply(200,{ok:true,readOnly:true,writes:false,orderId:b.orderId,format:'58x40',pageCount,pdfBase64:btoa(binary)});}catch(e){return reply(502,{ok:false,code:'label_unavailable',detail:safeError(e)});}
+  }
   if(b.action==='orders_preview'){
    if(ordersBusy)return reply(409,{ok:false,code:'orders_in_progress'});ordersBusy=true;
    try{return reply(200,{ok:true,...await readOrders(createMarketReader(apiKey))});}
