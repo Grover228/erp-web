@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {supabase} from "../supabase";
 import OzonApiConnections from "./OzonApiConnections";
+import TochkaAcquiringConnection from "./TochkaAcquiringConnection";
 import ChestnyZnakConnectionPanel from "./ChestnyZnakConnectionPanel";
 import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
 import {CONNECTION_SECTIONS,parseAuthorizationStatus,parseOzonDeliveryFlags,parseYandexReadOnlyStatus,type ConnectionSection} from "./connectionsNavigation.mjs";
@@ -10,7 +11,8 @@ const definitions={
  ozon:{name:"Ozon",description:"Seller API · Performance API · доставка"},
  yandex:{name:"Яндекс Маркет",description:"Чтение отдельно от обмена заказами и публикации остатков"},
  chz:{name:"Честный ЗНАК",description:"ГИС МТ · СУЗ · УКЭП / Рутокен"},
- edo:{name:"ЭДО Лайт",description:"Сессия электронного документооборота"}
+ edo:{name:"ЭДО Лайт",description:"Сессия электронного документооборота"},
+ tochka:{name:"Точка Банк",description:"Интернет-эквайринг · сайт"}
 } as const;
 async function call(action:string,body:Record<string,unknown>={}){
  const {data,error}=await supabase.functions.invoke("edo-lite-upd",{body:{action,...body}});
@@ -150,6 +152,7 @@ export default function ConnectionsCenter({authEnabled,onOpenIntegration,onRenew
     {active===section&&section==="ozon"&&<><OzonApiConnections/><OzonDeliveryStatus/><button className="connection-button" type="button" onClick={()=>onOpenIntegration("ozon")}>Перейти в Ozon</button></>}
     {active===section&&section==="yandex"&&<YandexConnection onOpen={()=>onOpenIntegration("yandex")}/>}
     {active===section&&section==="chz"&&<><ChestnyZnakConnectionPanel onRenewed={async()=>{await onRenewed()}}/><button type="button" className="connection-button" onClick={()=>onOpenIntegration("chz")}>Открыть Честный ЗНАК</button></>}
+    {active===section&&section==="tochka"&&<TochkaAcquiringConnection/>}
     {active===section&&section==="edo"&&<EdoConnection authEnabled={authEnabled} onRenewed={onRenewed} onOpen={()=>onOpenIntegration("edo")}/>}
    </div>
   </article>)}

@@ -1,5 +1,5 @@
 // UI only. Existing integration endpoints enforce their own permissions.
-export const CONNECTION_SECTIONS=["ozon","yandex","chz","edo"];
+export const CONNECTION_SECTIONS=["ozon","yandex","chz","edo","tochka"];
 export function canOpenConnections(role,active){return role==="admin"&&active!==false}
 export function previousConnectionScreen(current,previous,child){
  return current==="connections"||current===child ? previous||"dashboard" : current||"dashboard";
