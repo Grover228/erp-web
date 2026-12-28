@@ -65,7 +65,7 @@ export async function handleHatPilotStock(req:Request,routedAction:string){
     const enrolled=one(await rows(server.from("shared_fbs_catalog").select("enabled,last_agreed_free").eq("seller",PILOT.seller).eq("article",PILOT.article).limit(2)));
     return json(req,{enabled:capable,generalEnabled,status:enrolled.enabled?"cohort_enrolled":"cohort_paused",article:PILOT.article,target:ATTESTED_COHORT.quantity,lastAgreedFree:enrolled.last_agreed_free});
    }
-   return json(req,{enabled:capable,status:existing?.status??"not_started",article:PILOT.article,target:existing?.status==="listed"?1:0});
+   return json(req,{enabled:capable,generalEnabled,status:existing?.status??"not_started",article:PILOT.article,target:existing?.status==="listed"?1:0});
   }
   if(!capable||existing||cohort)throw Error("Публикация пилота пока недоступна или уже запускалась.");
   await requirePilotControl(server,true);
@@ -103,7 +103,7 @@ export async function handleHatPilotStock(req:Request,routedAction:string){
    const remote=await readWarehouseStock(ozon,wh);
    const decision=primaryEnrollmentDecision({article:PILOT.article,sku:PILOT.sku,active:true,exactMapping:true,activeCard:exactPilotCard(card,one(external).ozon_product_id),channelEnabled:true,primaryFree:Number(local.quantity_available),explicitlyExcluded:false,paused:catalog.length+commands.length+attempts.length+sharedAttempts.length>0,category:"marked",cohort:{article:PILOT.article,sku:PILOT.sku,physicalConfirmed:true,ownershipConfirmed:true,current:true,available:proof.quantity},alreadyEnrolled:false});
    if(!decision.eligible||decision.target!==ATTESTED_COHORT.quantity||Number(local.quantity_reserved)!==0||!exactWarehouseStock(remote,0))throw Error("Не подтверждены точный нулевой остаток Ozon, карточка и свободный остаток всей пачки.");
-   if(action==="cohort_check")return json(req,{enabled:capable,status:"cohort_eligible",article:PILOT.article,target:decision.target,available:Number(local.quantity_available),marking:"APPLIED",batchNumber:ATTESTED_COHORT.batchNumber,transferNumber:ATTESTED_COHORT.transferNumber});
+   if(action==="cohort_check")return json(req,{enabled:capable,generalEnabled,status:"cohort_eligible",article:PILOT.article,target:decision.target,available:Number(local.quantity_available),marking:"APPLIED",batchNumber:ATTESTED_COHORT.batchNumber,transferNumber:ATTESTED_COHORT.transferNumber});
    if(!generalEnabled)throw Error("Автоматическая проверка пока выключена.");
    if(body.confirmed!==true)throw Error("Подтвердите включение автоматического обмена всей пачки без ввода КИЗ.");
    await requirePilotControl(server,true);
@@ -111,7 +111,7 @@ export async function handleHatPilotStock(req:Request,routedAction:string){
    const manifestId=await rpc(server,"primary_marked_manifest_attach",{p_actor:actor,p_batch:proof.batchId,p_transfer:proof.transferId,p_source:"owner_existing_transfer"});
    await rpc(server,"primary_marked_manifest_verify",{p_manifest:manifestId,p_seller:PILOT.seller,p_article:PILOT.article,p_sku:PILOT.sku,p_warehouse:Number(wh),p_codes:verified.proof,p_remote_zero:true});
    // No Ozon write here. The existing periodic shared worker sees one safely enrolled row.
-   return json(req,{enabled:capable,status:"cohort_enrolled",article:PILOT.article,target:decision.target,lastAgreedFree:0,marking:"APPLIED"});
+   return json(req,{enabled:capable,generalEnabled,status:"cohort_enrolled",article:PILOT.article,target:decision.target,lastAgreedFree:0,marking:"APPLIED"});
   }
   const proof=await resolveSingleMark(server,{eligible:true,offerId:PILOT.article},body.code);
   const status=classify(proof.local,await readChzStatuses(server,proof.local));
@@ -121,7 +121,7 @@ export async function handleHatPilotStock(req:Request,routedAction:string){
   const remote=await readWarehouseStock(ozon,wh);
   const target=stockCandidate({localFree:Number(local.quantity_available),reserved:Number(local.quantity_reserved),legacyFree:0,physicalConfirmed:true,markStatus:"APPLIED",cardConfirmed:exactPilotCard(card,one(external).ozon_product_id),remoteZero:exactWarehouseStock(remote,0),blocked:catalog.length+commands.length+attempts.length+sharedAttempts.length>0,pilotExists:false});
   if(target!==1)throw Error("Не подтверждены готовность карточки, точный нулевой остаток Ozon и отсутствие другого обмена.");
-  if(action==="check")return json(req,{enabled:capable,status:"eligible",article:PILOT.article,target:1,available:Number(local.quantity_available),marking:"APPLIED"});
+  if(action==="check")return json(req,{enabled:capable,generalEnabled,status:"eligible",article:PILOT.article,target:1,available:Number(local.quantity_available),marking:"APPLIED"});
   if(body.confirmed!==true)throw Error("Подтвердите разовую публикацию одной шапки.");
   await singleAttempt({
    claim:async()=>{await requirePilotControl(server,true);return rpc(server,"chz_fbs_hat_pilot_offer_claim",{p_actor:actor,p_code:proof.codeId})},
@@ -136,6 +136,6 @@ export async function handleHatPilotStock(req:Request,routedAction:string){
    confirm:()=>rpc(server,"chz_fbs_hat_pilot_offer_finish",{p_next:"listed"}),
    uncertain:()=>rpc(server,"chz_fbs_hat_pilot_offer_finish",{p_next:"uncertain"})
   });
-  return json(req,{enabled:capable,status:"listed",article:PILOT.article,target:1,marking:"APPLIED"});
+  return json(req,{enabled:capable,generalEnabled,status:"listed",article:PILOT.article,target:1,marking:"APPLIED"});
  }catch(e){return json(req,{error:e instanceof Error?e.message:"Публикация не подтверждена."},409);}
 }
