@@ -30,7 +30,8 @@ for i in range(2):
 feed={"readOnly":True,"complete":True,"legalReady":False,"sendEnabled":False,"asOf":"2026-01-02","rows":[r for i,r in enumerate(rows) if i!=2]}
 report={"readOnly":True,"complete":True,"wholeHistory":True,"total":21,"ozon":0,"needsOurSignature":21,"results":{},"documents":docs,"groups":[]}
 renewal_fixture=os.environ.get("ERP_RENEWAL_FIXTURE")=="1"
-adult_fixture=os.environ.get("ERP_ADULT_WITHDRAWAL_FIXTURE")=="1"
+sample_fixture=os.environ.get("ERP_AGGREGATION_SAMPLE_FIXTURE")=="1"
+adult_fixture=os.environ.get("ERP_ADULT_WITHDRAWAL_FIXTURE")=="1" or sample_fixture
 if renewal_fixture:rows[0]["historicalManualProfile"]["sendEnabled"]=False
 docs[0]["status"]=4;docs[0]["needsOurSignature"]=False
 for d in docs[1:]:d["status"]=3
@@ -138,11 +139,13 @@ def run(browser,width):
    elif width==390 and kind=="return_documentary":data["rows"]=data["rows"][:-1]
   elif url.path.endswith("/chz-bini-black58-cohort"):
    adult_actions=("withdrawal_black54_cohort_readonly","withdrawal_black56_cohort_readonly")
-   assert set(b)=={"action"} and a in ("capability","withdrawal_economic_summary","withdrawal_mods_readonly","withdrawal_cohort_readonly")+(adult_actions+("withdrawal_adult_economic_review",) if adult_fixture else ()),b
+   sample_actions=tuple(f"withdrawal_aggregation{n}_readonly" for n in (54,56,58))
+   assert set(b)=={"action"} and a in ("capability","withdrawal_economic_summary","withdrawal_mods_readonly","withdrawal_cohort_readonly")+(adult_actions+("withdrawal_adult_economic_review",) if adult_fixture else ())+(sample_actions if sample_fixture else ()),b
    checked=datetime.now(timezone.utc).isoformat();scope={"readOnly":True,"legalReady":False,"sendEnabled":False,"checkedAt":checked}
    if a=="capability":
     data={"readOnly":True,"withdrawalReviewReadOnly":True,"enabled":True,"article":"bini-black-58"}
     if adult_fixture:data.update(articles=[f"bini-black-{size}" for size in (54,56,58)],adultWithdrawalActions=list(adult_actions),adultEconomicReview=(width!=320))
+    if sample_fixture:data["adultAggregationSampleActions"]=list(sample_actions)
    elif a=="withdrawal_economic_summary":data={**scope,"version":"withdrawal-economic-summary-v1","economicQuantity":2,"groupCount":1,"economicTotalMinor":301,"pendingQuantity":1,"provisionalTotalMinor":200,"wholeEconomicQuantityProvisional":3,"wholeEconomicTotalMinorProvisional":501,"documentedByDate":[{"date":"2026-08-02","count":2}],"provisionalByDate":[{"date":"2026-12-10","count":1,"provisional":True}],"manifestSha256":"a"*64,"officialClosingXlsxChecked":True,"digitalSignatureIndependentlyVerified":False,"ownerWholeCohortSoldAttested":True,"individualSaleMappingKnown":False,"oneReturnInTransit":True}
    elif a=="withdrawal_mods_readonly":data={**scope,"version":"withdrawal-mods-readonly-v1","ownSenderOnly":True,"productGroup":"lp","complete":width!=390,"count":1,"mods":[{"fiasId":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","address":"Fixture register"}],"shipmentModVerified":False,"selectedFiasId":None}
    elif a=="withdrawal_adult_economic_review":
@@ -151,6 +154,12 @@ def run(browser,width):
      grp=lambda date:{"quantity":1,"groupCount":1,"totalMinor":123,"groups":[{"date":date,"reportDate":"2026-10-31","quantity":1,"totalMinor":123}]}
      sizes.append({"article":f"bini-black-{size}","gtin":gtin,"expectedHistorical":expected,"main":grp("2026-10-02"),"conditional":grp("2026-08-02"),"exceptions":[{"category":"foreign","quantity":1,"totalMinor":None}]})
     data={"version":"withdrawal-adult-economic-review-v1","readOnly":True,"legalReady":False,"sendEnabled":False,"individualSaleMappingKnown":False,"shipmentModVerified":False,"exceptionsNonAdditive":True,"manifestSha256":"c"*64,"sizes":sizes}
+   elif a in sample_actions:
+    size=int(a.removeprefix("withdrawal_aggregation").removesuffix("_readonly"));gtin,expected={54:("04621208023026",2),56:("04621208023002",5),58:("04621208023033",2)}[size]
+    buckets=[{"date":"2026-08-28","count":2}] if size!=56 else [{"date":"2026-06-23","count":1},{"date":"2026-08-12","count":2},{"date":"2026-08-28","count":2}]
+    empty=size==54
+    data={**scope,"version":"withdrawal-aggregation-sample-v1","article":f"bini-black-{size}","gtin":gtin,"expectedSamples":expected,"confirmedSamples":expected,"historyResponses":expected,"codesWithHistory":0 if empty else 1,"complete":True,"sourceDateBuckets":buckets,"events":[] if empty else [{"operationType":"AGGREGATION","dateBucket":"2026-09-01","count":1}],"distinctParents":0 if empty else 1,"parentDigest":None if empty else "d"*64,"hasHistoricalAggregation":not empty,"sampleOnly":True}
+    if width==390 and size==56:data["events"][0]["parent"]="RAW-REJECTED"
    else:
     size=54 if a==adult_actions[0] else 56 if a==adult_actions[1] else 58
     gtin,expected={54:("04621208023026",778),56:("04621208023002",767),58:("04621208023033",827)}[size]
@@ -257,6 +266,22 @@ def run(browser,width):
   assert [a for _,a,_ in calls if a in ("withdrawal_black54_cohort_readonly","withdrawal_black56_cohort_readonly")]==["withdrawal_black54_cohort_readonly","withdrawal_black56_cohort_readonly"]
   assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
   assert historical.get_by_role("button",name="Подписать",exact=True).count()==0
+  if sample_fixture:
+   assert not any(a and a.startswith("withdrawal_aggregation") for _,a,_ in calls)
+   for r,size,count in ((r54,54,2),(r56,56,5),(r58,58,2)):
+    r.get_by_role("button",name=f"Проверить историю упаковки {size} (выборка)",exact=True).click()
+    if width==390 and size==56:r.get_by_text("Ответ истории упаковки не прошёл проверку.",exact=False).wait_for(timeout=15000)
+    else:
+     r.get_by_text(f"История упаковки: проверено {count} КИЗ; события у {0 if size==54 else 1}",exact=True).wait_for(timeout=15000)
+     r.get_by_text("Результат нельзя переносить на всю партию.",exact=False).wait_for()
+     r.get_by_text("Даты и виды событий выборки",exact=True).click()
+     if size!=54:r.get_by_text("Агрегирование упаковки · 2026-09-01 · 1 событий",exact=True).wait_for()
+   assert r54.get_by_text("Родительские упаковки в выборке не подтверждены.",exact=False).count()==1
+   assert r58.get_by_text("В выборке найдены родительские упаковки: 1.",exact=False).count()==1
+   assert [a for _,a,_ in calls if a and a.startswith("withdrawal_aggregation")]==[f"withdrawal_aggregation{n}_readonly" for n in (54,56,58)]
+   assert historical.get_by_text("RAW-REJECTED",exact=False).count()==0
+   assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
+  else:assert historical.get_by_text("Проверить историю упаковки",exact=False).count()==0
   assert not errors,errors
   ctx.close();print(f"PASS {width}px: adult owner scope, sequential independent date proof, protected economics or graceful fallback, no legal actions");return
  assert dashboard.get_by_text("Тип документа оператором не подтверждён",exact=True).count()==0
