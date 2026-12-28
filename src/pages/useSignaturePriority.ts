@@ -1,3 +1,4 @@
+import {useFbsHatPilot} from "./useFbsHatPilot";
 import {consolidateSignatureQueue} from './unifiedSignatureQueue.mjs';
 import {useCallback,useEffect,useRef,useState} from "react";
 import {supabase} from "../supabase";
@@ -8,6 +9,7 @@ import {summarizeSignaturePriority} from "./signaturePriority.mjs";
 export type ChzSignatureDocument={id:string;status:string;code_count:number;external_id?:string;upstream_status?:string;detail?:string;created_at:string};
 export type ChzSignatureQueue={queued:number;awaitingSignature:number;documents:ChzSignatureDocument[];writeEnabled:boolean;submitEnabled:boolean};
 export function useSignaturePriority(enabled:boolean,ownerId:string|null=null){
+ const fbsPilot=useFbsHatPilot(enabled);
  const edo=useUpdList(enabled);
  const incoming=useIncomingSignature(enabled,ownerId);
  const [data,setData]=useState<ChzSignatureQueue|null>(null),[error,setError]=useState("");
@@ -27,8 +29,9 @@ export function useSignaturePriority(enabled:boolean,ownerId:string|null=null){
   window.addEventListener("focus",refresh);document.addEventListener("visibilitychange",refresh);window.addEventListener("erp:signature-updated",refresh);
   const timer=window.setInterval(refresh,60000);return()=>{++request.current;window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);window.removeEventListener("erp:signature-updated",refresh);window.clearInterval(timer);};
  },[enabled,reload]);
- const summary=includeIncomingSignature(summarizeSignaturePriority(enabled&&!error?data:null,enabled&&!edo.error?edo.result?.documents:null),incoming.data);
+ const baseSummary=includeIncomingSignature(summarizeSignaturePriority(enabled&&!error?data:null,enabled&&!edo.error?edo.result?.documents:null),incoming.data);
+ const summary={...baseSummary,important:baseSummary.important||!!fbsPilot.tasks?.some(t=>t.needsSignature)};
  const unified=consolidateSignatureQueue({incoming:incoming.data?.normalizedQueue,outgoing:enabled&&!edo.error?edo.result?.documents:null,marking:enabled&&!error?data:null});
- return {summary,unified,edo,incoming,chz:{data:enabled&&!error?data:null,error,reload}};
+ return {summary,unified,edo,incoming,fbsPilot,chz:{data:enabled&&!error?data:null,error,reload}};
 }
 export type SignaturePriorityFeed=ReturnType<typeof useSignaturePriority>;

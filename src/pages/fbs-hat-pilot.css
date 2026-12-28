@@ -1,0 +1,10 @@
+.production-fbs-list li.fbs-hat-pilot-order{border:2px solid #dc2626!important;border-radius:12px;padding:10px;box-shadow:0 0 0 1px #fee2e2}
+.fbs-hat-pilot-order__action{display:block;padding:10px 12px;margin-top:8px;border:1px solid #dc2626;border-radius:9px;background:#fff1f2;color:#991b1b;font-weight:800;text-align:left;min-height:44px}
+.fbs-hat-pilot-order__action:disabled{opacity:.65}
+.fbs-hat-pilot-backdrop{position:fixed;inset:0;z-index:1200;background:rgba(15,23,42,.66);display:flex;align-items:center;justify-content:center;padding:12px}
+.fbs-hat-pilot-modal{width:100%;max-width:520px;max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;background:#fff;color:#0f172a;border-radius:14px;padding:12px;box-sizing:border-box}
+.fbs-hat-pilot-modal__header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;position:sticky;top:0;background:#fff;z-index:2;padding:3px 0 8px;border-bottom:1px solid #e2e8f0}
+.fbs-hat-pilot-modal__header h3{margin:0;font-size:18px}
+@media(max-width:600px){.fbs-hat-pilot-backdrop{padding:0;align-items:flex-end}.fbs-hat-pilot-modal{max-width:none;max-height:100dvh;border-radius:14px 14px 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom));}}
+
+.fbs-hat-pilot-order__action--done{border-color:#16a34a;background:#ecfdf5;color:#166534}

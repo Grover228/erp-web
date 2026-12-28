@@ -7,18 +7,23 @@ import DashboardFbsPicking from "./DashboardFbsPicking";
 import { openFbsLabelPreview, readFbsArticlePreference, saveFbsArticlePreference } from "./ozonFbsLabelPreview";
 import {useFbsLabelLookup} from "./useFbsLabelLookup";
 import {fbsPackDescription} from "./fbsLabelLookup.mjs";
+import {HAT_PILOT_ARTICLE,HAT_PILOT_SKU,pilotTaskLabel} from "./fbsHatPilot.mjs";
+import {PilotHatModal,callPilot,type PilotReply} from "./FbsHatPilotTask";
+import "./fbs-hat-pilot.css";
 
-type Posting = { postingNumber: string; status: string; substatus: string; shipmentDate: string; products: { name: string; offerId: string; quantity: number }[] };
-type Mirror = { rows: { posting_number: string; status: string; substatus: string; shipment_at: string; products: { name?: string; offer_id?: string; quantity?: number }[] }[]; total: number; refreshedAt: string | null; fresh: boolean };
+type Posting = { postingNumber: string; status: string; substatus: string; shipmentDate: string; products: { name: string; offerId: string; sku: string; quantity: number }[] };
+type Mirror = { rows: { posting_number: string; status: string; substatus: string; shipment_at: string; products: { name?: string; offer_id?: string; sku?: string|number; quantity?: number }[] }[]; total: number; refreshedAt: string | null; fresh: boolean };
 const format = (value: string) => Number.isFinite(Date.parse(value))
   ? new Date(value).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Moscow" }) : "срок не указан";
 const deadline = (posting: Posting) => Date.parse(posting.shipmentDate) || Infinity;
+const isHatPilot=(row:Posting)=>["awaiting_packaging","awaiting_deliver"].includes(row.status)&&row.products.length===1&&row.products[0].offerId===HAT_PILOT_ARTICLE&&row.products[0].sku===HAT_PILOT_SKU&&row.products[0].quantity===1;
 
 export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrders: () => void; refreshed: string | null }) {
   const [state, setState] = useState<{ data: Mirror | null; loading: boolean; failed: boolean }>({ data: null, loading: true, failed: false });
   const [selected, setSelected] = useState<string[]>([]);
   const [markingOpen,setMarkingOpen]=useState("");
   const [sessionProof,setSessionProof]=useState<Record<string,FbsMarkingTask>>({});
+  const [pilotOpen,setPilotOpen]=useState(""),[pilotProof,setPilotProof]=useState<Record<string,PilotReply|null>>({});
   const [printing, setPrinting] = useState(false);
   const [includeArticle,setIncludeArticle]=useState(readFbsArticlePreference);
   const [printNotice, setPrintNotice] = useState("");
@@ -52,19 +57,22 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
   const {open,toggle}=useTaskDisclosure((state.data?.total??0)>0||state.failed||!!state.data&&!state.data.fresh);
   const rows: Posting[] = (state.data?.rows || []).map(row => ({
     postingNumber: row.posting_number, status: row.status, substatus: row.substatus, shipmentDate: row.shipment_at,
-    products: (row.products || []).map(p => ({ name: p.name ?? "", offerId: p.offer_id ?? "", quantity: Number(p.quantity || 0) })),
+    products: (row.products || []).map(p => ({ name: p.name ?? "", offerId: p.offer_id ?? "", sku:String(p.sku??""), quantity: Number(p.quantity || 0) })),
   }));
+  const pilotNumbers=rows.filter(isHatPilot).map(row=>row.postingNumber);
+  const pilotKey=pilotNumbers.join("|");
+  useEffect(()=>{if(!known||!pilotKey)return;let ignore=false;for(const number of pilotKey.split("|"))void callPilot(number,"status").then(s=>{if(!ignore)setPilotProof(old=>({...old,[number]:s}))}).catch(()=>{if(!ignore)setPilotProof(old=>({...old,[number]:null}))});return()=>{ignore=true}},[known,pilotKey,state.data?.refreshedAt]);
   const labelLookup=useFbsLabelLookup(rows,known&&open,state.data?.refreshedAt);
   const {tasks,loading:markingLoading,refresh:refreshMarking}=useFbsMarkingTasks(rows.map(row=>row.postingNumber),known);
   const currentTasks={...tasks,...sessionProof};
   for(const [id,task] of Object.entries(tasks))if(task.state==="required"||task.state==="ordinary")currentTasks[id]=task;
-  const scanCount=rows.filter(row=>currentTasks[row.postingNumber]?.state==="required").length;
-  const unchecked=rows.filter(row=>!["required","ready","ordinary"].includes(currentTasks[row.postingNumber]?.state??"unknown")).length;
+  const scanCount=rows.filter(row=>isHatPilot(row)?pilotProof[row.postingNumber]?.stage==="scan":currentTasks[row.postingNumber]?.state==="required").length;
+  const unchecked=rows.filter(row=>isHatPilot(row)?!pilotProof[row.postingNumber]:!["required","ready","ordinary"].includes(currentTasks[row.postingNumber]?.state??"unknown")).length;
   const exactScanCount=known&&state.data?.total===rows.length&&!markingLoading&&unchecked===0?scanCount:null;
-  useEffect(()=>{if(!known)return;const link=new URL(window.location.href);const n=link.searchParams.get("fbs_marking_posting");if(n&&rows.some(r=>r.postingNumber===n)){setMarkingOpen(n);link.searchParams.delete("fbs_marking_posting");window.history.replaceState(null,"",link.toString());}},[known,rows.map(r=>r.postingNumber).join("|")]);
+  useEffect(()=>{if(!known)return;const link=new URL(window.location.href);const n=link.searchParams.get("fbs_marking_posting");if(n&&rows.some(r=>r.postingNumber===n)){if(rows.some(r=>r.postingNumber===n&&isHatPilot(r)))setPilotOpen(n);else setMarkingOpen(n);link.searchParams.delete("fbs_marking_posting");window.history.replaceState(null,"",link.toString());}},[known,rows.map(r=>r.postingNumber).join("|")]);
   const fetched = state.data?.refreshedAt;
   const stale = !!state.data && !state.data.fresh;
-  const eligible = rows.filter(row => row.status === "awaiting_deliver"&&sessionProof[row.postingNumber]?.state!=="ready");
+  const eligible = rows.filter(row => row.status === "awaiting_deliver"&&sessionProof[row.postingNumber]?.state!=="ready"&&pilotProof[row.postingNumber]?.noLabelConfirmed!==true);
   const numbers = eligible.filter(row => selected.includes(row.postingNumber)).map(row => row.postingNumber);
   const allSelected = eligible.length > 0 && numbers.length === eligible.length;
   const canPrint = !!state.data?.fresh && !state.loading && !state.failed && !printing && state.data.total === rows.length;
@@ -109,9 +117,9 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
     {printNotice && <p role="status">{printNotice}</p>}
     {printError && <p role="alert">{printError}</p>}
     {rows.length > 0 && <ul className="production-fbs-list">
-      {rows.map(row => <li key={row.postingNumber}>
+      {rows.map(row => <li key={row.postingNumber} className={isHatPilot(row)&&pilotProof[row.postingNumber]?.stage!=="bound"?"fbs-hat-pilot-order":undefined}>
         <div className="production-fbs-task-product">
-          {row.status === "awaiting_deliver" && sessionProof[row.postingNumber]?.state!=="ready" && <input type="checkbox" aria-label={`Выбрать для печати ${row.postingNumber}`}
+          {row.status === "awaiting_deliver" && sessionProof[row.postingNumber]?.state!=="ready" && pilotProof[row.postingNumber]?.noLabelConfirmed!==true && <input type="checkbox" aria-label={`Выбрать для печати ${row.postingNumber}`}
             checked={selected.includes(row.postingNumber)} disabled={!canPrint}
             onChange={event => {
               const checked = event.target.checked;
@@ -127,12 +135,13 @@ export default function DashboardFbsTasks({ openOrders, refreshed }: { openOrder
         <div>
           <strong>{row.status === "awaiting_packaging" ? "Собрать" : row.substatus === "posting_transferring_to_delivery" ? "Передаётся в доставку" : "Передать в доставку"}</strong>
           <small>{Number.isFinite(deadline(row)) ? `Срок: ${format(row.shipmentDate)} МСК` : "Срок не указан"}</small>
-          {known&&<small style={{fontWeight:750}}>{taskLabel(currentTasks[row.postingNumber])}</small>}
-          {known&&row.status==="awaiting_deliver"&&["required","check"].includes(currentTasks[row.postingNumber]?.state??"")&&<button type="button" className="production-fbs-open" onClick={()=>setMarkingOpen(row.postingNumber)}>{currentTasks[row.postingNumber]?.state==="required"?"Сканировать":"Проверить КИЗ"}</button>}
+          {isHatPilot(row)?<button type="button" className={"fbs-hat-pilot-order__action"+(pilotProof[row.postingNumber]?.stage==="bound"?" fbs-hat-pilot-order__action--done":"")} disabled={!known} onClick={()=>setPilotOpen(row.postingNumber)}>{pilotTaskLabel(pilotProof[row.postingNumber])}</button>:known&&<small style={{fontWeight:750}}>{taskLabel(currentTasks[row.postingNumber])}</small>}
+          {!isHatPilot(row)&&known&&row.status==="awaiting_deliver"&&["required","check"].includes(currentTasks[row.postingNumber]?.state??"")&&<button type="button" className="production-fbs-open" onClick={()=>setMarkingOpen(row.postingNumber)}>{currentTasks[row.postingNumber]?.state==="required"?"Сканировать":"Проверить КИЗ"}</button>}
         </div>
       </li>)}
     </ul>}
-    {markingOpen&&rows.some(row=>row.postingNumber===markingOpen)&&<OzonFbsMarkingPanel key={markingOpen} postingNumber={markingOpen} confirmed={sessionProof[markingOpen]?.state==="ready"} onConfirmed={yes=>{if(!yes)setSessionProof(old=>{const next={...old};delete next[markingOpen];return next;});}} onTaskResult={next=>{setSessionProof(old=>({...old,[markingOpen]:next}));if(next.state==="ready")setSelected(old=>old.filter(id=>id!==markingOpen));refreshMarking();}} onClose={()=>{setMarkingOpen("");refreshMarking();}} />}
+    {pilotOpen&&rows.some(row=>row.postingNumber===pilotOpen&&isHatPilot(row))&&<PilotHatModal key={pilotOpen} postingNumber={pilotOpen} onClose={()=>setPilotOpen("")} onState={next=>{setPilotProof(old=>({...old,[pilotOpen]:next}));if(next?.noLabelConfirmed)setSelected(old=>old.filter(n=>n!==pilotOpen));}}/>}
+    {markingOpen&&rows.some(row=>row.postingNumber===markingOpen&&!isHatPilot(row))&&<OzonFbsMarkingPanel key={markingOpen} postingNumber={markingOpen} confirmed={sessionProof[markingOpen]?.state==="ready"} onConfirmed={yes=>{if(!yes)setSessionProof(old=>{const next={...old};delete next[markingOpen];return next;});}} onTaskResult={next=>{setSessionProof(old=>({...old,[markingOpen]:next}));if(next.state==="ready")setSelected(old=>old.filter(id=>id!==markingOpen));refreshMarking();}} onClose={()=>{setMarkingOpen("");refreshMarking();}} />}
     {state.data && state.data.total > rows.length && <p className="production-fbs-meta">Показано {rows.length} из {state.data.total}.</p>}
     </>}
   </section>;

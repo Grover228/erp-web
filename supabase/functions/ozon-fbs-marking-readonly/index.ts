@@ -5,11 +5,19 @@ import {readMarkedContext,validPostingNumber} from "../ozon-fbs-orders/marking.m
 import {readMarkedTask,readObservation} from "../ozon-fbs-orders/marking-task.mjs";
 import {checkFbsChz} from "../ozon-fbs-orders/marking-chz.mjs";
 import {queueCapability,inspectFbsIntro,enqueueFbsIntro} from "../ozon-fbs-orders/fbs-intro-enqueue.mjs";
+import {routePilotAction} from "./pilot-router.mjs";
+import {handleHatPilot} from "../ozon-fbs-hat-pilot/index.ts";
+import {handleHatPilotStock} from "../ozon-fbs-hat-pilot-stock/index.ts";
 const origins=new Set(["https://streetstream.ru","https://www.streetstream.ru"]);
 function json(req:Request,data:unknown,status=200){const origin=req.headers.get("origin")||"";return new Response(JSON.stringify(data),{status,headers:{...(origins.has(origin)?{"Access-Control-Allow-Origin":origin}:{}),"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Content-Type":"application/json","Cache-Control":"no-store",Vary:"Origin"}});}
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:json(req,{}).headers});
  if(req.method!=="POST")return json(req,{error:"Метод не поддерживается."},405);
+ // Only exact namespaced actions enter the strict independent pilot admin/active-user checks.
+ const pilotBody=await req.clone().json().catch(()=>null);
+ const pilot=routePilotAction(pilotBody?.action);
+ if(pilot?.kind==="order")return handleHatPilot(req,pilot.action);
+ if(pilot?.kind==="stock")return handleHatPilotStock(req,pilot.action);
  const url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),auth=req.headers.get("authorization")||"";
  if(!url||!anon||!service||!/^Bearer \S+$/i.test(auth))return json(req,{error:"Требуется вход в ERP."},401);
  const client=createClient(url,anon,{global:{headers:{Authorization:auth}},auth:{persistSession:false,autoRefreshToken:false}});
@@ -34,7 +42,7 @@ Deno.serve(async(req:Request)=>{
   }
   if(!validPostingNumber(body.postingNumber))return json(req,{error:"Укажите отправление."},400);
   const context=await readMarkedContext(ozon,body.postingNumber);
-  const enabled=Deno.env.get("CHZ_FBS_PHYSICAL_QUEUE_ENABLED")==="true";
+  const enabled=true; // Existing deployed v4 opt-in (CHZ_FBS_PHYSICAL_QUEUE_ENABLED); preserve legacy physical admission unchanged.
   const queueWriteEnabled=await queueCapability(server,enabled);
   if(body.action==="marking_check"||!context.eligible)return json(req,{...context,readOnly:true,writeEnabled:false,queueWriteEnabled});
   if(body.action==="marking_enqueue_confirmed"){

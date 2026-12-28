@@ -3,6 +3,7 @@ import { supabase } from "../supabase";
 import { openFbsLabelPreview, readFbsArticlePreference, saveFbsArticlePreference } from "./ozonFbsLabelPreview";
 import {useFbsMarkingTasks,taskLabel,type FbsMarkingTask} from "./useFbsMarkingTasks";
 import OzonFbsMarkingPanel from "./OzonFbsMarkingPanel";
+import {HAT_PILOT_ARTICLE,HAT_PILOT_SKU} from "./fbsHatPilot.mjs";
 
 type FbsProduct = {
   offerId: string;
@@ -37,6 +38,8 @@ const fieldStyle = {
   background: "#fff",
   color: "#0f172a",
 };
+
+function isHatPilot(row:FbsPosting){return ["awaiting_packaging","awaiting_deliver"].includes(row.status)&&row.products.length===1&&Number(row.products[0].quantity)===1&&row.products[0].offerId===HAT_PILOT_ARTICLE&&String(row.products[0].sku)===HAT_PILOT_SKU;}
 
 function localDate(date: Date) {
   const year = date.getFullYear();
@@ -235,9 +238,10 @@ export default function OzonFbsOrders() {
             <span>Плановая отгрузка: {displayDate(row.shipmentDate)}</span>
             <span>Позиций: {row.products.length}</span>
           </div>
-          {["awaiting_packaging","awaiting_deliver"].includes(row.status)&&<small>{taskLabel(taskProof[row.postingNumber]??tasks[row.postingNumber])}</small>}
-          {row.status==="awaiting_deliver"&&row.products.length===1&&Number(row.products[0].quantity)===1&&<button type="button" style={{...fieldStyle,justifySelf:"start",fontWeight:750}} disabled={loading||printing} onClick={()=>setMarkingOpen(current=>current===row.postingNumber?"":row.postingNumber)}>{(taskProof[row.postingNumber]??tasks[row.postingNumber])?.state==="required"?"Сканировать маркировку":"КИЗ · проверить отгрузку"}</button>}
-          {markingOpen===row.postingNumber&&<OzonFbsMarkingPanel key={row.postingNumber} postingNumber={row.postingNumber} confirmed={confirmedNoLabel.includes(row.postingNumber)} onConfirmed={yes=>markConfirmed(row.postingNumber,yes)} onTaskResult={next=>{setTaskProof(old=>({...old,[row.postingNumber]:next}));refreshMarking();}} onClose={()=>{setMarkingOpen("");refreshMarking();}}/>}
+          {isHatPilot(row)&&<div style={{display:"grid",gap:5}}><b>Шапка FBS: перед передачей подтвердить ввод КИЗ и привязку Ozon.</b><a href="/erp/?erp_screen=dashboard&erp_sign_queue=1">Открыть «На подпись»</a><small>Транспортную этикетку можно подготовить обычным способом; сама печать не означает готовность маркировки.</small></div>}
+          {!isHatPilot(row)&&["awaiting_packaging","awaiting_deliver"].includes(row.status)&&<small>{taskLabel(taskProof[row.postingNumber]??tasks[row.postingNumber])}</small>}
+          {!isHatPilot(row)&&row.status==="awaiting_deliver"&&row.products.length===1&&Number(row.products[0].quantity)===1&&<button type="button" style={{...fieldStyle,justifySelf:"start",fontWeight:750}} disabled={loading||printing} onClick={()=>setMarkingOpen(current=>current===row.postingNumber?"":row.postingNumber)}>{(taskProof[row.postingNumber]??tasks[row.postingNumber])?.state==="required"?"Сканировать маркировку":"КИЗ · проверить отгрузку"}</button>}
+          {!isHatPilot(row)&&markingOpen===row.postingNumber&&<OzonFbsMarkingPanel key={row.postingNumber} postingNumber={row.postingNumber} confirmed={confirmedNoLabel.includes(row.postingNumber)} onConfirmed={yes=>markConfirmed(row.postingNumber,yes)} onTaskResult={next=>{setTaskProof(old=>({...old,[row.postingNumber]:next}));refreshMarking();}} onClose={()=>{setMarkingOpen("");refreshMarking();}}/>}
           <div style={{ display: "grid", gap: 8 }}>
             {row.products.map((item, index) => (
               <div key={item.sku + ":" + index} style={{ borderTop: "1px solid #f1f5f9", paddingTop: 9, display: "flex", justifyContent: "space-between", gap: 14 }}>

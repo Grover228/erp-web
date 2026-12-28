@@ -6,9 +6,10 @@ import DashboardEdoUpdQueue from "./DashboardEdoUpdQueue";
 import type {SignaturePriorityFeed} from "./useSignaturePriority";
 import {signatureUpdText} from "./signaturePriority.mjs";
 import "./signature-priority.css";
-import {useEffect,useId,useRef,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {useTaskDisclosure} from "./useTaskDisclosure";
-import {Html5Qrcode,Html5QrcodeSupportedFormats} from "html5-qrcode";
+import QueueCamera from "./SignatureQueueCamera";
+import PilotHatTask from "./FbsHatPilotTask";
 import {supabase} from "../supabase";
 import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
 
@@ -28,20 +29,10 @@ export async function invokeChzIntroQueue(action:string,body:Record<string,unkno
  if(!data||data.error)throw Error(String(data?.error||"Очередь не подтвердилась."));
  return data;
 }
-function QueueCamera({mode,onCode,onError}:{mode:"single"|"batch";onCode:(text:string)=>void;onError:(text:string)=>void}){
- const id="intro-queue-"+useId().replace(/[^a-zA-Z0-9_-]/g,"");
- const cRef=useRef(onCode),eRef=useRef(onError);cRef.current=onCode;eRef.current=onError;
- useEffect(()=>{
-  let cancelled=false,found=false;
-  const scanner=new Html5Qrcode(id,{formatsToSupport:[mode==="single"?Html5QrcodeSupportedFormats.DATA_MATRIX:Html5QrcodeSupportedFormats.QR_CODE],verbose:false});
-  const p=scanner.start({facingMode:"environment"},{fps:8,qrbox:{width:220,height:220}},text=>{if(!cancelled&&!found){found=true;cRef.current(text);}},()=>{}).catch(()=>{if(!cancelled)eRef.current("Камера не открылась.");});
-  return ()=>{cancelled=true;void p.then(async()=>{try{if(scanner.isScanning)await scanner.stop();}catch{}try{scanner.clear();}catch{}})};
- },[id,mode]);
- return <div id={id} style={{width:"100%",maxWidth:350,margin:"0 auto",borderRadius:10,overflow:"hidden",background:"#0f172a"}}/>;
-}
 export default function DashboardChzSignatureQueue({priority,openRequest,onOpenIncomingEdo}:{priority:SignaturePriorityFeed;openRequest:number;onOpenIncomingEdo?:()=>void}){
  const data=priority.chz.data,[busy,setBusy]=useState(false),[operationFailed,setFailed]=useState(""),[notice,setNotice]=useState("");
  const failed=priority.chz.error||operationFailed;
+ const pilotTasks=priority.fbsPilot.tasks;
  const {open,toggle}=useTaskDisclosure(priority.summary.important,typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("erp_sign_queue")==="1");
  const lastRequest=useRef(0);
  useEffect(()=>{if(openRequest<=lastRequest.current)return;lastRequest.current=openRequest;if(!open)toggle();requestAnimationFrame(()=>document.getElementById("erp-signature-queue")?.scrollIntoView({block:"start"}));},[openRequest,open,toggle]);
@@ -105,9 +96,12 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
  return <section id="erp-signature-queue" className="production-fbs-tasks" aria-label="На подпись" style={{display:"grid",gap:open?9:0,padding:open?undefined:0}}>
 
   <button type="button" className="signature-priority-header signature-workbench-header" data-important={priority.summary.important} aria-expanded={open} onClick={()=>{toggle();if(!open&&!lock.current)void work(list);}}>
-   <span className="signature-priority-count"><b>На подпись</b>{readyCount>0&&<span className="signature-workbench-count">К проверке: {readyLabel(readyCount)}</span>}{reviewCount!==null&&reviewCount>0&&<small>{reviewCount} требуют проверки</small>}{outgoingCount>0&&<small>Исходящие УПД: {signatureUpdText(priority.summary)}</small>}{codeCount!==null&&codeCount>0&&<small>Маркировка: {codeCount} кодов</small>}{priority.summary.unknown&&<small>Часть статусов неизвестна</small>}{!priority.summary.important&&!priority.summary.unknown&&<small>Нет ожидающих документов</small>}</span>
+   <span className="signature-priority-count"><b>На подпись</b>{readyCount>0&&<span className="signature-workbench-count">К проверке: {readyLabel(readyCount)}</span>}{reviewCount!==null&&reviewCount>0&&<small>{reviewCount} требуют проверки</small>}{outgoingCount>0&&<small>Исходящие УПД: {signatureUpdText(priority.summary)}</small>}{codeCount!==null&&codeCount>0&&<small>Маркировка: {codeCount} кодов</small>}{pilotTasks!==null&&pilotTasks.filter(t=>t.needsSignature).length>0&&<small>Шапки FBS: {pilotTasks.filter(t=>t.needsSignature).length} требуют подготовки</small>}{pilotTasks===null&&<small>Заказы FBS: проверка не завершена</small>}{priority.summary.unknown&&<small>Часть статусов неизвестна</small>}{!priority.summary.important&&!priority.summary.unknown&&<small>Нет ожидающих документов</small>}</span>
    <span aria-hidden="true">{open?"⌃":"⌄"}</span>
   </button>
+  {open&&pilotTasks!==null&&pilotTasks.length>0&&<div className="signature-incoming-card" aria-label="Маркировка заказов FBS">
+   <b>Маркировка заказов FBS</b>{pilotTasks.map(t=><div key={t.postingNumber} style={{borderBottom:"1px solid var(--border,#dbe2ea)",padding:"8px 0"}}><b>{t.postingNumber} · {t.article}</b><small style={{display:"block"}}>{t.needsSignature?"Требует проверки маркировки и подписи перед отгрузкой.":"Несколько изделий: обычная отгрузка с этикеткой."}</small>{t.needsSignature&&<PilotHatTask key={t.postingNumber} postingNumber={t.postingNumber}/>}<a href="/erp/?erp_screen=ozon&ozon_tab=fbs">Перейти к заказу FBS</a></div>)}
+  </div>}
   {onOpenIncomingEdo&&(incomingCount!==0||open)&&<div className="signature-incoming-card" aria-label="Входящие ЭДО">
    {readyCount>0?<><div className="signature-incoming-card__intro"><b>Готовы к подписи: {readyCount}</b><small>Сначала проверка, затем подтверждение Рутокеном.</small></div>
     <button type="button" className="signature-main-action" onClick={()=>setBatchEdoOpen(true)}>Подписать {readyLabel(readyCount)}</button>
