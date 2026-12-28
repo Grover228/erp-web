@@ -35,6 +35,7 @@ function from(t){
 const rpc=async(name,args)=>{
  rpcCalls.push({name,args});
  const ok=data=>({data,error:null});
+ if(name==="yandex_badge_cron_authorized")return ok(args.candidate==="a".repeat(64)&&mode!=="cron_rpc_deny");
  if(name==="yandex_badge_fbs_begin_sync")return ok("lease");
  if(name==="yandex_badge_fbs_store_evidence"||name==="yandex_badge_fbs_end_sync"||name==="yandex_badge_fbs_finish")return ok(true);
  if(name==="yandex_badge_fbs_claim"){const i=items.findIndex(x=>x.id===args.p_item);assert.ok(i>=0);return ok({status:"claimed",id:"claim"+i,warehouseId:1745795,article:articles[i],target:i+2,remoteBefore:i+3,updatedAt:new Date().toISOString()})}
@@ -105,5 +106,14 @@ test("expanded 26 exact existing including ten zero, twelve planned no remote, L
  assert.equal(active.length,26);assert.equal(awaiting.length,12);assert.equal(active.filter(x=>x.remoteFree===0).length,10);assert.equal(active.reduce((a,x)=>a+x.remoteFree,0),173);
  assert.equal(awaiting.find(x=>x.article==="led-haval").marketOfferId,null);assert.equal(b.rows.find(x=>x.article==="led-strip").scopeState,"excluded_not_badge");
  assert.ok(active.some(x=>x.article==="Led-gti"));assert.ok(!b.rows.some(x=>["ford","2090133012"].includes(x.article)));assert.equal(rpcCalls.length,0);
+});
+test("scoped cron authentication only allows sync/publish and still enforces all gates",async()=>{
+ const invoke=async(m,action,token="a".repeat(64))=>{mode=m;marketCalls=[];rpcCalls=[];orderReads=0;const r=await handler(new Request("https://fixture.invalid",{method:"POST",headers:{"x-yandex-cron-token":token},body:JSON.stringify({action})}));return {status:r.status,data:await r.json(),marketCalls,rpcCalls}};
+ let x=await invoke("normal","scope_preview");assert.equal(x.status,401);assert.equal(x.rpcCalls.length,0);assert.equal(x.marketCalls.length,0);
+ x=await invoke("normal","sync","b".repeat(64));assert.equal(x.status,401);assert.equal(x.marketCalls.length,0);
+ x=await invoke("cron_rpc_deny","publish");assert.equal(x.status,401);assert.equal(x.marketCalls.length,0);
+ for(const m of ["disabled","tax_missing","env_off"]){x=await invoke(m,"publish");assert.equal(x.status,403);assert.equal(x.marketCalls.length,0)}
+ x=await invoke("normal","sync");assert.equal(x.status,200);assert.equal(x.data.mode,"sync");assert.equal(writes(x).length,0);
+ x=await invoke("normal","publish");assert.equal(x.status,200);assert.equal(writes(x).length,1);
 });
 test.after(()=>{globalThis.fetch=originalFetch;globalThis.Deno=originalDeno;delete globalThis.__mockCreateClient});

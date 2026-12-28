@@ -145,12 +145,20 @@ async function sharedPublication(db:any,read:any,preview:any,orders:any[],alloca
 let busy=false;
 Deno.serve(async(req)=>{
  if(req.method!=="POST")return json({error:"method"},405);
- if(!serverAuth(req))return json({error:"unauthorized"},401);
+ const direct=serverAuth(req),cron=req.headers.get("x-yandex-cron-token")||"";
+ if(!direct&&!/^[a-f0-9]{64}$/.test(cron))return json({error:"unauthorized"},401);
  if(busy)return json({error:"busy"},409);
  let action:string;try{const b=await req.json();if(Object.keys(b).join(",")!=="action"||!["preview","orders_preview","scope_preview","sync","publish"].includes(b.action))return json({error:"invalid_request"},400);action=b.action}catch{return json({error:"invalid_request"},400)}
+ // Dedicated scheduler credential cannot reach preview or administrative operations.
+ if(!direct&&action!=="sync"&&action!=="publish")return json({error:"unauthorized"},401);
  const key=env("YANDEX_MARKET_API_KEY"),service=env("SUPABASE_SERVICE_ROLE_KEY");
  if(!key||!service)return json({error:"configuration_missing"},503);
  const db=createClient(env("SUPABASE_URL"),service,{auth:{persistSession:false,autoRefreshToken:false}});
+ if(!direct){
+  try{const auth=await db.rpc("yandex_badge_cron_authorized",{candidate:cron});if(auth.error||auth.data!==true)return json({error:"unauthorized"},401)}
+  catch{return json({error:"unauthorized"},401)}
+ }
+ if(busy)return json({error:"busy"},409);
  busy=true;
  try{
   const read=makeReader(key);
@@ -174,7 +182,7 @@ Deno.serve(async(req)=>{
   }
   if(env("YANDEX_BADGE_FBS_EXECUTE")!=="true")return json({error:"execution_disabled"},403);
   const ctrl=await db.from("yandex_badge_fbs_control").select("*").eq("campaign_id",SHOP.campaignId).single();
-  if(ctrl.error||!ctrl.data?.enabled||!ctrl.data.tax_confirmed_at||ctrl.data.warehouse_id!==SHOP.warehouseId||!["USN","AUSN"].includes(ctrl.data.tax_regime))return json({error:"activation_or_tax_not_confirmed"},403);
+  if(ctrl.error||!ctrl.data?.enabled||(!direct&&ctrl.data.exchange_mode!=="shared_primary")||!ctrl.data.tax_confirmed_at||ctrl.data.warehouse_id!==SHOP.warehouseId||!["USN","AUSN"].includes(ctrl.data.tax_regime))return json({error:"activation_or_tax_not_confirmed"},403);
   if(action==="publish"&&(!ctrl.data.publish_enabled||env("YANDEX_BADGE_FBS_PUBLISH")!=="true" ))return json({error:"publication_disabled"},403);
   const verifiedKey=action==="publish"?await verifiedWriteKey():null;
   // Database lease spans all external reads and writes; per-instance busy alone is insufficient.

@@ -21,7 +21,7 @@ select cron.schedule('yandex-badge-fbs-shared-5min','1-56/5 * * * *',$job$
 select net.http_post(
  url := 'https://jjwmaibsqdaofilxuvaw.supabase.co/functions/v1/yandex-badge-fbs',
  body := jsonb_build_object('action',case when c.publish_enabled then 'publish' else 'sync' end),
- headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||v.decrypted_secret),
+ headers := jsonb_build_object('Content-Type','application/json','X-Yandex-Cron-Token',v.decrypted_secret),
  timeout_milliseconds := 180000
 )
 from vault.decrypted_secrets v cross join public.yandex_badge_fbs_control c

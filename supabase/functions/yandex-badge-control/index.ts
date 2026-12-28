@@ -1,3 +1,5 @@
+import {prepareShared} from './prepare.mjs';
+import {resolveSellerCredentials} from '../_shared/ozonSellerCredentials.ts';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.8';
 const env=(name:string)=>Deno.env.get(name)||'';
 const origin='https://streetstream.ru';
@@ -34,13 +36,25 @@ Deno.serve(async req=>{
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});if(req.method!=='POST')return reply(405,{ok:false,code:'invalid_request'});
  try{
  const body=await req.json();const action=body?.action;
- if(Object.keys(body||{}).join(',')!=='action'||!['status','scope_preview','enable_sync','disable_sync','enable_publish','disable_publish'].includes(action))return reply(400,{ok:false,code:'invalid_request'});
+ if(Object.keys(body||{}).join(',')!=='action'||!['status','scope_preview','prepare_shared','sync_now','enable_sync','disable_sync','enable_publish','disable_publish'].includes(action))return reply(400,{ok:false,code:'invalid_request'});
  const token=req.headers.get('authorization')||'';if(!/^Bearer [A-Za-z0-9._-]{20,4096}$/.test(token))return reply(401,{ok:false,code:'auth_required'});
  const client=createClient(env('SUPABASE_URL'),env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:token}},auth:{persistSession:false,autoRefreshToken:false}});
  const {data,error}=await client.auth.getUser();if(error||!data.user)return reply(401,{ok:false,code:'auth_required'});
  const {data:employee,error:roleError}=await client.from('employees').select('app_role,role').eq('auth_user_id',data.user.id).maybeSingle();if(roleError||(employee?.app_role||employee?.role)!=='admin')return reply(403,{ok:false,code:'admin_required'});
  const activeAdmin=await client.rpc('erp_is_admin');if(activeAdmin.error||activeAdmin.data!==true)return reply(403,{ok:false,code:'admin_required'});
  const db=createClient(env('SUPABASE_URL'),env('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false,autoRefreshToken:false}});
+ if(action==='prepare_shared'){
+  const initial=await readState(db);
+  if(initial.c.enabled||initial.c.publish_enabled||initial.c.exchange_mode!=='exclusive_pool')return reply(409,{ok:false,code:'conditions_not_met',state:initial.state});
+  const saved=await resolveSellerCredentials();if(saved.clientId!=='2755428'||!saved.apiKey)return reply(503,{ok:false,code:'ozon_read_unavailable'});
+  const ozonCall=async(path:string,body:unknown)=>{
+   if(!['/v4/product/info/stocks','/v2/product/info/stocks-by-warehouse/fbs'].includes(path))throw Error('read_scope');
+   const r=await fetch('https://api-seller.ozon.ru'+path,{method:'POST',headers:{'Client-Id':'2755428','Api-Key':saved.apiKey,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(9000)});
+   if(!r.ok)throw Error('ozon_read_unavailable');return await r.json();
+  };
+  try{const prepared=await prepareShared({db,ozonCall});return reply(200,{ok:true,prepared,state:(await readState(db)).state})}
+  catch(e){const code=e instanceof Error?e.message:'';return reply(409,{ok:false,code:['scope_preview_unavailable','scope_mismatch','scope_stale','ozon_balance_mismatch','ozon_legacy_scope_mismatch','ozon_zero_unconfirmed','existing_orders_require_review','prepare_recheck_required','ozon_read_unavailable'].includes(code)?code:'prepare_recheck_required'})}
+ }
  if(action==='scope_preview'){
   const r=await db.functions.invoke('yandex-badge-fbs',{body:{action:'scope_preview'}});
   if(r.error||r.data?.mode!=='scope_preview'||r.data?.writes!==false||typeof r.data.verifiedStockWriteScope!=='boolean'||!Array.isArray(r.data.rows))return reply(502,{ok:false,code:'scope_preview_unavailable'});
@@ -50,6 +64,13 @@ Deno.serve(async req=>{
  }
 
  const {c,state}=await readState(db);if(action==='status')return reply(200,{ok:true,state});
+ if(action==='sync_now'){
+  if(state.exchangeMode!=='shared_primary'||c.publish_enabled||!state.effectiveSync)return reply(409,{ok:false,code:'conditions_not_met',state});
+  const r=await db.functions.invoke('yandex-badge-fbs',{body:{action:'sync'}});
+  const after=(await readState(db)).state;
+  if(r.error||r.data?.mode!=='sync'||!after.ordersFresh)return reply(409,{ok:false,code:'sync_not_verified',state:after});
+  return reply(200,{ok:true,state:after,sync:{mode:'sync',review:r.data.review===true}});
+ }
  // The locked SQL RPC is the single place to change control. It rechecks readiness and exposure inside the database.
  if(action==='enable_sync'&&!state.canEnableSync||action==='enable_publish'&&!state.canEnablePublish||action==='disable_sync'&&!state.canDisableSync)return reply(409,{ok:false,code:'conditions_not_met',state});
  const res=await db.rpc('yandex_badge_fbs_operator_toggle',{p_action:action});
