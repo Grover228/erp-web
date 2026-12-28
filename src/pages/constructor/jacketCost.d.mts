@@ -1,0 +1,13 @@
+import type {JacketMarker} from './jacketDraft.mjs';
+export type FabricScenario={shellWidth:number;liningWidth:number;shellDensity:number;liningDensity:number;reservePct:number;tableLength:number;tableWidth:number;shellPrice:number|null;liningPrice:number|null;shellKg:number|null;liningKg:number|null};
+export type HardwareEstimate={key:string;label:string;quantity:string;rub:number};
+export type LaborEstimate={key:string;label:string;minutes:number};
+export type PurchaseScenario={shellKg:number;liningKg:number;shellPrice:number;liningPrice:number;receipt:string;date:string};
+export type MaterialEstimate={density:number;netMass:number;planMass:number;netLength:number;planLength:number;rub:number|null;stockKg:number|null;output:number|null};
+export type CostEstimate={shell:MaterialEstimate;lining:MaterialEstimate;materialRub:number|null;hardwareRub:number;minutes:number;laborRub:number;variable:number|null;output:number|null;legacy:{conversion:number;legacyMass:number;legacyShellCost:number|null;legacyOutput:number|null;legacyEffectiveDensity:number;combinedOutput:number|null;materialRub:number|null};scenarios:{shellGsm:number;liningGsm:number;shellMass:number;liningMass:number;materialRub:number|null;output:number|null}[];conformity:{total:number;perUnit:number;firstBatchUnit:number|null}[];batchSize:number;trim:boolean;trimLength:number;planningOnly:true;productionReady:false};
+export const JACKET_RECEIPT:Readonly<{number:string;date:string;shell:string;lining:string;shellItem:string;liningItem:string}>;
+export const DEFAULT_FABRIC:Readonly<FabricScenario>;
+export const HARDWARE_DEFAULTS:readonly HardwareEstimate[];
+export const LABOR_DEFAULTS:readonly LaborEstimate[];
+export function validateJacketReceipt(header:unknown,rows:unknown):PurchaseScenario|null;
+export function estimateJacketCost(args:{shell:JacketMarker;lining:JacketMarker;fabric:FabricScenario;hardware?:readonly HardwareEstimate[];labor?:readonly LaborEstimate[];hourly?:number;trim?:boolean;trimRate?:number;batchSize?:number}):CostEstimate;

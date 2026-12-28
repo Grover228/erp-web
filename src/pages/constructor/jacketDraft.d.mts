@@ -1,0 +1,16 @@
+export type JacketParams={chest:number;hip:number;chestEase:number;hipEase:number;length:number;shoulder:number;armDepth:number;sleeveLength:number;upperArm:number;armEase:number;cuff:number;hoodHeight:number;hoodDepth:number;pocketWidth:number;pocketHeight:number;flapHeight:number};
+export type Pt=[number,number];
+export type JacketMark={type:'line';label:string;points:Pt[]}|{type:'point';label:string;point:Pt};
+export type JacketPart={id:string;label:string;material:'shell'|'lining';quantity:number;mirrored:boolean;seam:Pt[];cut:Pt[];grain:Pt[];marks:JacketMark[];allowanceNote:string;edgeLengths:Record<string,number>};
+export type JacketMarkerPiece={id:string;partId:string;label:string;flip:boolean;cut:Pt[];seam:Pt[];grain:Pt[];marks:JacketMark[];length:number;width:number;area:number;x:number;y:number};
+export type JacketMarker={status:'checked-draft';widthCm:number;lengthCm:number;fabricAreaM2:number;cutAreaM2:number;utilization:number;pieces:JacketMarkerPiece[];minimumGap:number;edgeGap:number;oneLayer:true;grainDirection:'all-forward';draftOnly:true;productionReady:false};
+export type JacketDraft={version:string;params:JacketParams;girth:number;actualChestEase:number;actualHipEase:number;zipOpening:number;capHeight:number;pocketPosition:{x:number;y:number};shell:JacketPart[];liner:JacketPart[];audit:{frontArm:number;backArm:number;armholeTotal:number;sleeveCapFront:number;sleeveCapBack:number;capEase:number;capFrontError:number;capBackError:number;shoulderMismatch:number;sideMismatch:number;sleeveSideMismatch:number;neckHalf:number;hoodNeckMismatch:number;liningHoodNeckMismatch:number;linerArmMismatch:number};draftOnly:true;physicalFitVerified:false;productionReady:false};
+export const JACKET_DEFAULTS:Readonly<JacketParams>;
+export const JACKET_LIMITS:Readonly<Record<keyof JacketParams,readonly [number,number]>>;
+export const STANDARD_ALLOWANCE:number;
+export const MARKER_GAP_CM:number;
+export const MARKER_EDGE_CM:number;
+export function polygonArea(p:Pt[]):number;
+export function buildJacketDraft(input?:JacketParams):JacketDraft;
+export function planJacketMarker(parts:JacketPart[],widthCm:number,tableWidthCm?:number):JacketMarker;
+export function jacketMarkerSvg(marker:JacketMarker,material:string):string;

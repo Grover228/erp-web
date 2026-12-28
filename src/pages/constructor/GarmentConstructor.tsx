@@ -3,6 +3,7 @@ import {supabase} from "../../supabase";
 import {HEIGHTS,MAX_BUNDLE_BYTES,validateBundle,verifyBundleBytes,type Bundle,type Part,type Pattern} from "./constructorData.mjs";
 import {PDF_PARTS,buildPatternPdf,patternBounds,deriveCollar} from "./patternPrint.mjs";
 import ClothViewer from "./ClothViewer";
+import JacketConstructor from "./JacketConstructor";
 import {prepareTrialPattern,gradeAudit,planMarker,markerSvg,MIN_GAP_CM,type Marker} from "./markerGeometry.mjs";
 import "./constructor.css";
 
@@ -121,16 +122,16 @@ export default function GarmentConstructor(){
     return()=>{alive=false;};
   },[retry]);
   async function open(file:File|undefined){if(!file)return;setError("");try{if(file.size>MAX_BUNDLE_BYTES)throw Error("Файл слишком большой.");setBundle(await verifyBundleBytes(await file.arrayBuffer()));setSource("Локальный файл · только эта вкладка");setStatus("");}catch(e){setError(e instanceof Error?e.message:"Не удалось открыть файл.");}}
-  const shirt=garment==="tshirt",p=bundle?.patterns[height],v1=shirt&&height==="122";
+  const shirt=garment==="tshirt",jacket=garment==="jacket",p=bundle?.patterns[height],v1=shirt&&height==="122";
   return <section className="gc" aria-label="Конструктор одежды">
     <header><h2>Конструктор одежды</h2><span className="gc-pill">Опытная разработка</span></header>
-    <p>Детский комплект · лекала, физическая примерка и раскладка. Не утверждение на серийный пошив.</p>
-    <div className="gc-controls"><label>Изделие<select value={garment} onChange={e=>{setGarment(e.target.value);setError("");}}><option value="tshirt">Футболка</option><option value="shorts">Шорты</option></select></label><label>Рост, см<select value={height} onChange={e=>{setHeight(e.target.value);setError("");}}>{HEIGHTS.map(h=><option key={h}>{h}</option>)}</select></label></div>
-    <div className="gc-tabs" aria-label="Раздел конструктора">{[["patterns","Лекала"],["fit","3D-примерка"],["layout","Раскладка стола"]].map(([k,t])=><button key={k} aria-pressed={tab===k} onClick={()=>{setTab(k);setError("");}}>{t}</button>)}</div>
-    {bundle?<div className="gc-source">Набор данных: {source} · V1 <button onClick={()=>{setBundle(null);setSource("");setRetry(x=>x+1);}}>Закрыть файл</button></div>:<p role="status" className="gc-note">{status}</p>}
-    {!bundle&&<div className="gc-controls"><label className="gc-file">Открыть файл конструктора (.json)<input type="file" accept=".json,application/json" onChange={e=>{void open(e.target.files?.[0]);e.currentTarget.value="";}}/></label><button onClick={()=>setRetry(x=>x+1)}>Повторить</button></div>}
+    <p>{jacket?"Куртка · параметрический взрослый черновик, реальные контуры, раскладка и оценка затрат.":"Детский комплект · лекала, физическая примерка и раскладка."} Не утверждение на серийный пошив.</p>
+    <div className="gc-controls"><label>Изделие<select value={garment} onChange={e=>{setGarment(e.target.value);if(e.target.value!=="jacket"&&tab==="cost")setTab("patterns");setError("");}}><option value="tshirt">Футболка</option><option value="shorts">Шорты</option><option value="jacket">Демисезонная куртка</option></select></label>{!jacket&&<label>Рост, см<select value={height} onChange={e=>{setHeight(e.target.value);setError("");}}>{HEIGHTS.map(h=><option key={h}>{h}</option>)}</select></label>}</div>
+    <div className="gc-tabs" aria-label="Раздел конструктора">{[["patterns","Лекала"],["fit","3D-примерка"],["layout","Раскладка стола"],...(jacket?[["cost","Расход и себестоимость"]]:[])].map(([k,t])=><button key={k} aria-pressed={tab===k} onClick={()=>{setTab(k);setError("");}}>{t}</button>)}</div>
+    {!jacket&&(bundle?<div className="gc-source">Набор данных: {source} · V1 <button onClick={()=>{setBundle(null);setSource("");setRetry(x=>x+1);}}>Закрыть файл</button></div>:<p role="status" className="gc-note">{status}</p>)}
+    {!jacket&&!bundle&&<div className="gc-controls"><label className="gc-file">Открыть файл конструктора (.json)<input type="file" accept=".json,application/json" onChange={e=>{void open(e.target.files?.[0]);e.currentTarget.value="";}}/></label><button onClick={()=>setRetry(x=>x+1)}>Повторить</button></div>}
     {error&&<p role="alert" className="gc-warn">{error}</p>}
-    {!shirt?<ShortsView height={height} tab={tab}/>:
+    {jacket?<JacketConstructor tab={tab}/>:!shirt?<ShortsView height={height} tab={tab}/>:
     tab==="patterns"?(p?<PatternView key={height} pattern={p} height={height} onError={setError}/>:<p>Контуры появятся после открытия проверенного пакета.</p>):
     tab==="fit"?<>{v1?<><div className="gc-stats"><div>FashionCraft <strong>V1</strong></div><div>Швы <strong>10 из 10</strong></div><div>Рост <strong>122 см</strong></div><div>Кулирка <strong>150 г/м²</strong></div></div><p>Ранее рассчитанная физическая модель с широким рукавом. Растяжение: вдоль 1%, поперёк 10%. Расчёт стабилизировался; локальное натяжение горловины и складки у проймы требуют проверки пробным пошивом.</p><p className="gc-note">3D-модель V1 не равна черновым лекалам узкого рукава V2. Печатный контур широкого рукава ещё не восстановлен.</p>{bundle?<ClothViewer meshes={bundle.model.meshes}/>:<p>3D-файл ещё не открыт.</p>}</>:<p className="gc-note">Рост {height}: физическая симуляция ещё не подтверждена; модель 122 не подставляется вместо неё.</p>}<p className="gc-note">Запуск нового физического расчёта из ERP пока не подключён.</p></>:
     <LayoutView key={height} bundle={bundle} height={height}/>}

@@ -1,0 +1,33 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {JACKET_DEFAULTS,buildJacketDraft,planJacketMarker,jacketMarkerSvg,polygonArea} from '../src/pages/constructor/jacketDraft.mjs';
+import {DEFAULT_FABRIC,JACKET_RECEIPT,HARDWARE_DEFAULTS,LABOR_DEFAULTS,estimateJacketCost,validateJacketReceipt} from '../src/pages/constructor/jacketCost.mjs';
+import {polygonGap,selfCrossings,polygonBounds} from '../src/pages/constructor/markerGeometry.mjs';
+const d=buildJacketDraft(),shell=planJacketMarker(d.shell,150),lining=planJacketMarker(d.liner,150),near=(a,b,tol=.0001)=>assert.ok(Math.abs(a-b)<=tol,`${a} !~ ${b}`);
+test('exact original adult draft contains all requested shell/liner pieces, precisely two pocket sets, no elastic',()=>{
+ assert.equal(d.girth,118);assert.equal(d.zipOpening,67.5);assert.ok(d.capHeight>10&&d.capHeight<15);assert.equal(d.draftOnly,true);assert.equal(d.physicalFitVerified,false);assert.equal(d.productionReady,false);
+ assert.deepEqual(d.shell.map(p=>[p.id,p.quantity]),[['front',2],['back',1],['sleeve',2],['hood',2],['pocket',2],['flap',4],['eyelet-reinforce',2]]);assert.deepEqual(d.liner.map(p=>[p.id,p.quantity]),[['lining-front',2],['lining-back',1],['lining-sleeve',2],['lining-hood',2]]);
+ for(const p of [...d.shell,...d.liner]){assert.equal(selfCrossings(p.cut).length,0,p.id);assert.equal(selfCrossings(p.seam).length,0,p.id);assert.ok(polygonArea(p.cut)>=polygonArea(p.seam),p.id);assert.ok(p.cut.length>=4);}
+});
+test('numeric seam matching, cap ease, side/shoulder and hood neckline all checked without physical claims',()=>{
+ near(d.audit.capEase,.8);for(const k of ['capFrontError','capBackError','shoulderMismatch','sideMismatch','sleeveSideMismatch','hoodNeckMismatch','liningHoodNeckMismatch','linerArmMismatch'])near(d.audit[k],0,.05);
+ const pocket=d.shell.find(p=>p.id==='pocket'),flap=d.shell.find(p=>p.id==='flap');const snap=pocket.marks.find(m=>m.label==='кнопка');near(snap.point[1],JACKET_DEFAULTS.flapHeight-3.2);assert.equal(flap.quantity,4);
+});
+test('real contour marker checks all mirrored instances, width/length, clearance and grain direction',()=>{
+ assert.equal(shell.pieces.length,15);assert.equal(lining.pieces.length,7);near(shell.lengthCm,163.7);near(lining.lengthCm,159.3);
+ for(const m of [shell,lining]){assert.equal(m.status,'checked-draft');assert.equal(m.grainDirection,'all-forward');assert.ok(m.minimumGap>=.7-1e-7);assert.ok(m.edgeGap>=1-1e-7);near(m.fabricAreaM2,m.lengthCm*m.widthCm/10000);assert.ok(m.utilization>0&&m.utilization<1);
+  for(let i=0;i<m.pieces.length;i++){const a=m.pieces[i],b=polygonBounds(a.cut);assert.ok(b.minX>=1-1e-7&&b.minY>=1-1e-7&&b.maxX<=m.lengthCm-1+1e-7&&b.maxY<=m.widthCm-1+1e-7);near(a.grain[0][1],a.grain[1][1]);assert.ok(a.grain[1][0]>a.grain[0][0]);for(let j=0;j<i;j++)assert.ok(polygonGap(a.cut,m.pieces[j].cut)>=.7-1e-7);}
+ }
+ const fronts=shell.pieces.filter(p=>p.partId==='front');assert.deepEqual(fronts.map(p=>p.flip).sort(),[false,true]);
+});
+test('parameters and actual working width recalculate, reject impossible geometry rather than fake output',()=>{
+ const changed=buildJacketDraft({...JACKET_DEFAULTS,chest:102});assert.equal(changed.girth,120);assert.notDeepEqual(changed.shell[0].cut,d.shell[0].cut);
+ const wide=planJacketMarker(d.shell,180);assert.ok(wide.lengthCm>0&&wide.widthCm===180);const narrow=planJacketMarker(d.shell,120);assert.ok(narrow.lengthCm>=shell.lengthCm);assert.throws(()=>planJacketMarker(d.shell,181));assert.throws(()=>planJacketMarker(d.shell,50));assert.throws(()=>buildJacketDraft({...JACKET_DEFAULTS,chest:90,hip:90,shoulder:60}));assert.throws(()=>buildJacketDraft({...JACKET_DEFAULTS,pocketWidth:99}));assert.throws(()=>buildJacketDraft({...JACKET_DEFAULTS,upperArm:48,armEase:16}));
+});
+test('SVG is physically scaled and retains calibration square, contours/marks, no production assertion',()=>{const svg=jacketMarkerSvg(shell,'Верх');assert.match(svg,/width="163.7cm" height="164cm"/);assert.match(svg,/width="10" height="10"/);assert.match(svg,/100 x 100 mm/);assert.match(svg,/Не запускать серию/);assert.equal((svg.match(/<polygon /g)||[]).length,30);});
+test('inside ERP private receipt read exact two identified material rows, never infer missing data',()=>{
+ const hdr={id:'fixture',receipt_number:JACKET_RECEIPT.number,receipt_date:JACKET_RECEIPT.date,status:'posted'};const rows=[{supplier_receipt_id:'fixture',item_type:'material',material_id:JACKET_RECEIPT.shell,quantity:'10',price:'150'},{supplier_receipt_id:'fixture',item_type:'material',material_id:JACKET_RECEIPT.lining,quantity:20,price:200}];assert.deepEqual(validateJacketReceipt(hdr,rows),{shellKg:10,liningKg:20,shellPrice:150,liningPrice:200,receipt:JACKET_RECEIPT.number,date:JACKET_RECEIPT.date});assert.equal(validateJacketReceipt({...hdr,status:'draft'},rows),null);assert.equal(validateJacketReceipt(hdr,[rows[0],rows[0]]),null);assert.equal(validateJacketReceipt(hdr,[rows[0],{...rows[1],quantity:null}]),null);const byItem=[{...rows[0],material_id:null,item_id:JACKET_RECEIPT.shellItem},{...rows[1],material_id:null,item_id:JACKET_RECEIPT.liningItem}];assert.ok(validateJacketReceipt(hdr,byItem));assert.equal(validateJacketReceipt(hdr,[{...rows[0],item_id:JACKET_RECEIPT.liningItem},rows[1]]),null);
+});
+test('marker mass formula, transparent labor/hardware, capacity, density range, legacy coefficient and conformity scenarios',()=>{
+ const fabric={...DEFAULT_FABRIC,shellKg:10,liningKg:20,shellPrice:150,liningPrice:200};const c=estimateJacketCost({shell,lining,fabric});near(c.shell.planMass,shell.widthCm*shell.lengthCm/10000*150/1000*1.05);near(c.lining.planMass,lining.widthCm*lining.lengthCm/10000*260/1000*1.05);near(c.materialRub,c.shell.planMass*150+c.lining.planMass*200);near(c.hardwareRub,HARDWARE_DEFAULTS.reduce((s,x)=>s+x.rub,0));assert.equal(c.minutes,LABOR_DEFAULTS.reduce((s,x)=>s+x.minutes,0));near(c.laborRub,c.minutes*350/60);near(c.variable,c.materialRub+c.hardwareRub+c.laborRub);assert.equal(c.output,Math.min(Math.floor(10/c.shell.planMass),Math.floor(20/c.lining.planMass)));near(c.legacy.legacyMass,c.shell.planLength/2.36);assert.deepEqual(c.conformity.map(x=>x.perUnit),[200,300,400]);assert.ok(c.scenarios[0].materialRub<c.scenarios[1].materialRub&&c.scenarios[1].materialRub<c.scenarios[2].materialRub);assert.equal(c.productionReady,false);
+ const missing=estimateJacketCost({shell,lining,fabric:DEFAULT_FABRIC});assert.equal(missing.materialRub,null);assert.equal(missing.variable,null);assert.equal(missing.output,null);assert.ok(missing.hardwareRub>0);const trim=estimateJacketCost({shell,lining,fabric,trim:true,trimRate:40});near(trim.hardwareRub-c.hardwareRub,14);
+});
