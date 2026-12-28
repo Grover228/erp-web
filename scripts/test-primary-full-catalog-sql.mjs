@@ -126,6 +126,24 @@ try{
  assert.equal((await claimProof({...proof,aggregateState:"fbs_nonzero"})).status,"blocked");
  assert.equal((await claimProof(proof)).target,4);
  });
+
+ await exec("alter table shared_fbs_attempts add column detail text,add column finished_at timestamptz;alter table ozon_order_mirror add column order_at timestamptz;");
+ await check("apply delayed-readback journal reconciliation (service-only)",()=>exec(readFileSync(root+"supabase/migrations/20261228150000_shared_fbs_delayed_readback.sql","utf8")));
+ await check("delayed exact three-read receipt updates only journal and agreed free once, never stock or order; wrong/new-order/stale proofs fail",async()=>{
+ await exec("update shared_fbs_attempts set state='uncertain',detail='readback_mismatch',finished_at=now() where article='Test-Case' and state='sending';");
+ const a=await row("select id,plan_id from shared_fbs_attempts where article='Test-Case' and state='uncertain'");
+ const ts=new Date().toISOString(),proof={source:"delayed_confirmed_three_reads",article:"Test-Case",sku:"98765",productId:"12345",warehouseId:"1020005000144499",present:4,free:4,reserved:0,warehouseFetchedAt:ts,aggregateFetchedAt:ts,targetedFetchedAt:ts};
+ const reconcile=async x=>(await row("select shared_fbs_reconcile_delayed_readback($1,$2,$3) as v",[seller,a.id,JSON.stringify(x)])).v;
+ for(const bad of [{...proof,sku:"999"},{...proof,free:0},{...proof,productId:"999"},{...proof,targetedFetchedAt:new Date(Date.now()-600000).toISOString()}])assert.equal(await reconcile(bad),false);
+ await exec("insert into ozon_order_mirror(seller_client_id,scheme,status,posting_number,products,order_at) values('2755428','FBS','awaiting_deliver','new-order','[{\"sku\":\"98765\"}]',now())");
+ assert.equal(await reconcile(proof),false);await exec("delete from ozon_order_mirror where posting_number='new-order'");
+ const stock=(await row("select quantity_available from stock_available_by_warehouse where item_id=$1",[item])).quantity_available;
+ assert.equal(await reconcile(proof),true);assert.equal(await reconcile(proof),false);
+ assert.equal((await row("select state from shared_fbs_attempts where id=$1",[a.id])).state,"verified");
+ assert.equal((await row("select last_agreed_free from shared_fbs_catalog where article='Test-Case'")).last_agreed_free,4);
+ assert.equal((await row("select quantity_available from stock_available_by_warehouse where item_id=$1",[item])).quantity_available,stock);
+ assert.equal((await row("select has_function_privilege('authenticated','public.shared_fbs_reconcile_delayed_readback(text,uuid,jsonb)','execute') as v")).v,false);
+ });
  console.log("SQL FULL-CATALOG TESTS PASSED",passed);
 
 }catch(e){console.error('SQL ERROR',e.message,e.code,e.position,e.detail??'');process.exitCode=1}finally{await db.close()}

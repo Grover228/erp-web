@@ -18,6 +18,7 @@ const specs=[
 ["primary-catalog-aggregate.mjs","supabase/functions/ozon-fbs-stock-auto/primary-catalog-aggregate.mjs"],
 ["primary-catalog-auto.mjs","supabase/functions/ozon-fbs-stock-auto/primary-catalog-auto.mjs"],
 ["targeted-stock-probe.mjs","supabase/functions/ozon-fbs-stock-auto/targeted-stock-probe.mjs"],
+["delayed-readback.mjs","supabase/functions/ozon-fbs-stock-auto/delayed-readback.mjs"],
 ["gtin-report.mjs","supabase/functions/ozon-fbs-stock-auto/gtin-report.mjs"],
 ["marking-chz.mjs","supabase/functions/ozon-fbs-orders/marking-chz.mjs"],
 ["marking.mjs","supabase/functions/ozon-fbs-orders/marking.mjs"],
