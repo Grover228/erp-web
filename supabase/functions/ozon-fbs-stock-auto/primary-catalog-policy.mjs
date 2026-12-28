@@ -48,7 +48,7 @@ export function groupProof({local,card,attr,rules,now=Date.now()}){
  const group=rules.filter(r=>r.enabled===true&&r.tnved===code&&r.classification==="unmarked"&&typeof r.source_url==="string"&&/^https:\/\//.test(r.source_url)&&/^[0-9a-f]{64}$/.test(r.source_sha256??"")&&Date.parse(r.valid_until)>now&&Date.parse(r.reviewed_at)<=now&&(
   r.scope==="tnved_and_okpd"&&typeof attr.okpd==="string"&&attr.okpd===r.okpd||
   r.scope==="tnved_exact_legal_coverage"&&r.all_groups_reviewed===true
- ));
+ )&&(r.subject!=="animal_apparel"||animalApparel(local.name)&&animalApparel(card?.name)));
  return group.length===1?{state:"unmarked_approved",rule:group[0]}:{state:"legal_group_unconfirmed"};
 }
 // A warehouse-absent article is NOT a warehouse stock row. Zero proof is a separate object from official aggregate evidence.
@@ -73,4 +73,12 @@ export function assessCatalogRow({local,identity,stock,group,remote,aggregate,ex
  const absent=absentWarehouseZero(remote,aggregate,identity,now);
  if(!zero&&!absent)return {reason:"remote_baseline_unconfirmed",target:null};
  return {reason:stock.free===0?"eligible_future_zero":"eligible_now",target:stock.free,proof:absent??{source:"warehouse_exact_zero"}};
+}
+
+// Positive free stock wins three out of four scheduled cycles; rotate both tiers independently.
+export function prioritizeCatalogCandidates(rows,now=Date.now(),limit=20){
+ const cycle=Math.floor(now/600000),rotate=(list,offset)=>list.length?[...list.slice(offset%list.length),...list.slice(0,offset%list.length)]:[];
+ const positive=rows.filter(x=>x.stock.free>0),zero=rows.filter(x=>x.stock.free===0);
+ const p=rotate(positive,cycle-Math.floor(cycle/4)),z=rotate(zero,Math.floor(cycle/4));
+ return (cycle%4===0?[...z,...p]:[...p,...z]).slice(0,limit);
 }

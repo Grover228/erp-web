@@ -1,4 +1,4 @@
-import {canonicalLocal,reconcileIdentity,cardReady,stockEvidence,groupProof,assessCatalogRow,articleKey,tnved,absentWarehouseZero} from "./primary-catalog-policy.mjs";
+import {canonicalLocal,reconcileIdentity,cardReady,stockEvidence,groupProof,assessCatalogRow,articleKey,tnved,absentWarehouseZero,prioritizeCatalogCandidates} from "./primary-catalog-policy.mjs";
 import {readExactAttributes} from "./primary-catalog-classification.mjs";
 import {readAggregate} from "./primary-catalog-aggregate.mjs";
 const read=async q=>{const r=await q.limit(1001);if(r.error||!Array.isArray(r.data)||r.data.length>1000)throw Error("catalog_source_unconfirmed");return r.data};
@@ -36,7 +36,7 @@ export async function autoEnrollCatalog({server,seller,warehouse,call,readWareho
  const eligible=pool.filter(x=>!x.local.marking&&x.stock.free!==null&&rules.some(r=>r.tnved===tnved(x.local.tnved))).sort((a,b)=>b.stock.free-a.stock.free||a.local.article.localeCompare(b.local.article));
  if(!eligible.length)return {status:"nothing_to_classify"};
  // Bound requests; rotate review candidates to avoid permanently starving zero-stock and later entries.
- const start=Math.floor(Date.now()/600000)%eligible.length,candidates=[...eligible.slice(start),...eligible.slice(0,start)].slice(0,20),offers=[...new Set(candidates.map(c=>c.op[0].offer_id))];
+ const candidates=prioritizeCatalogCandidates(eligible),offers=[...new Set(candidates.map(c=>c.op[0].offer_id))];
  const [cards,remote,aggregate]=await Promise.all([cardsFor(call,offers),readWarehouse(warehouse),readAggregate(call,offers)]);
  const expected=candidates.map(c=>({article:c.op[0].offer_id,productId:c.op[0].ozon_product_id,localTnved:c.local.tnved}));
  const attrs=await readExactAttributes(call,expected,cards);
