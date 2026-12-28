@@ -1,6 +1,7 @@
-import {canonicalLocal,reconcileIdentity,cardReady,stockEvidence,groupProof,assessCatalogRow,articleKey,tnved,absentWarehouseZero,prioritizeCatalogCandidates} from "./primary-catalog-policy.mjs";
+import {canonicalLocal,reconcileIdentity,cardReady,stockEvidence,groupProof,assessCatalogRow,articleKey,tnved,absentWarehouseZero,prioritizeCatalogCandidates,targetedEmptyWarehouseZero,targetedEvidenceNeeded} from "./primary-catalog-policy.mjs";
 import {readExactAttributes} from "./primary-catalog-classification.mjs";
 import {readAggregate} from "./primary-catalog-aggregate.mjs";
+import {readTargetedStock} from "./targeted-stock-probe.mjs";
 const read=async q=>{const r=await q.limit(1001);if(r.error||!Array.isArray(r.data)||r.data.length>1000)throw Error("catalog_source_unconfirmed");return r.data};
 const cardsFor=async(call,offers)=>{const rows=[];for(let i=0;i<offers.length;i+=50){const batch=offers.slice(i,i+50),r=await call("/v3/product/info/list",{offer_id:batch});if(!Array.isArray(r?.items)||r.items.some(x=>!batch.includes(x.offer_id))||new Set(r.items.map(x=>x.offer_id)).size!==r.items.length)throw Error("card_source_unconfirmed");rows.push(...r.items)}return rows};
 const callRpc=async(server,name,args)=>{const r=await server.rpc(name,args);if(r.error||r.data!==true)throw Error("catalog_rpc_unconfirmed")};
@@ -40,10 +41,12 @@ export async function autoEnrollCatalog({server,seller,warehouse,call,readWareho
  const [cards,remote,aggregate]=await Promise.all([cardsFor(call,offers),readWarehouse(warehouse),readAggregate(call,offers)]);
  const expected=candidates.map(c=>({article:c.op[0].offer_id,productId:c.op[0].ozon_product_id,localTnved:c.local.tnved}));
  const attrs=await readExactAttributes(call,expected,cards);
+ let targetedReads=0;
  for(const c of candidates){
   const identity=reconcileIdentity({local:c.local,locals,mappings,ozonProducts,cards});
   const attr=attrs.find(x=>x.article===identity.externalArticle),group=groupProof({local:c.local,card:identity.card,attr,rules});
-  const decision=assessCatalogRow({local:c.local,identity,stock:c.stock,group,remote,aggregate,excluded:false,paused:false,shared:null});
+  let decision=assessCatalogRow({local:c.local,identity,stock:c.stock,group,remote,aggregate,excluded:false,paused:false,shared:null});
+  if(decision.reason==="remote_baseline_unconfirmed"&&targetedReads<3&&targetedEvidenceNeeded(remote,aggregate,identity)){targetedReads++;try{const targeted=await readTargetedStock(call,{article:identity.externalArticle,sku:identity.sku,productId:identity.productId});decision=assessCatalogRow({local:c.local,identity,stock:c.stock,group,remote,aggregate,targeted,excluded:false,paused:false,shared:null});}catch{/* Leave exact row unconfirmed. */}}
   if(!["eligible_now","eligible_future_zero"].includes(decision.reason))continue;
   await callRpc(server,"primary_catalog_enroll_unmarked",{p_seller:seller,p_article:identity.externalArticle,p_local_article:identity.localArticle,p_kind:identity.kind,p_local_id:identity.localId,p_sku:identity.sku,p_external:Number(identity.productId),p_rule:group.rule.id,p_remote_zero:true});
   return {status:"auto_enrolled",article:identity.externalArticle,free:c.stock.free};
@@ -62,5 +65,14 @@ export async function readInitialZeros({server,seller,warehouse,call,remote}){
  const eligible=[...ordinary.map(x=>({externalArticle:x.article,sku:String(x.sku),productId:String(x.external_product_id)})),...marked.flatMap(x=>{const a=op.filter(o=>o.offer_id===x.article);return a.length===1?[{externalArticle:x.article,sku:String(x.sku),productId:String(a[0].ozon_product_id)}]:[]})].filter(i=>!remote.stocks.some(x=>articleKey(x.article)===articleKey(i.externalArticle)||String(x.sku)===i.sku));
  if(!eligible.length)return remote;
  const offers=[...new Set(eligible.map(i=>i.externalArticle))];const aggregate=await readAggregate(call,offers);
- return {...remote,initialZeros:eligible.map(i=>absentWarehouseZero(remote,aggregate,i)).filter(Boolean)};
+ const initialZeros=eligible.map(i=>absentWarehouseZero(remote,aggregate,i)).filter(Boolean);
+ // Single exact SKU is required to interpret a terminal empty list. Limit extra reads to real positive ordinary stock about to be published.
+ try{
+ const [primary,shared]=await Promise.all([read(server.from("warehouses").select("id").eq("code","PRIMARY").eq("is_active",true)),read(server.from("shared_fbs_catalog").select("article,sku,kind,product_id,item_id,last_agreed_free,enabled").eq("seller",seller))]);
+ if(primary.length!==1)return {...remote,initialZeros};
+ const stocks=await read(server.from("stock_available_by_warehouse").select("item_type,product_id,item_id,quantity_available,quantity_reserved,quantity_on_hand").eq("warehouse_id",primary[0].id).in("item_type",["product","resale_product"]));
+ const pending=eligible.filter(i=>!initialZeros.some(z=>z.article===i.externalArticle)&&targetedEvidenceNeeded(remote,aggregate,i)&&ordinary.some(o=>o.article===i.externalArticle)&&shared.some(c=>c.article===i.externalArticle&&String(c.sku)===i.sku&&c.enabled===true&&Number(c.last_agreed_free)===0&&stockEvidence({kind:c.kind,id:c.kind==="product"?c.product_id:c.item_id},stocks).free>0)).slice(0,10);
+ for(let i=0;i<pending.length;i+=3){const proofs=await Promise.all(pending.slice(i,i+3).map(async z=>{try{return targetedEmptyWarehouseZero(remote,aggregate,await readTargetedStock(call,{article:z.externalArticle,sku:z.sku,productId:z.productId}),z);}catch{return null;}}));initialZeros.push(...proofs.filter(Boolean));}
+ }catch{/* Never lose previously confirmed ordinary or marked aggregate proofs. */}
+ return {...remote,initialZeros};
 }

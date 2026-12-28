@@ -60,7 +60,7 @@ export function absentWarehouseZero(remote,aggregate,identity,now=Date.now()){
  if(!fbs||row.stocks.filter(x=>String(x.type).toLowerCase()==="fbs").length!==1||n(fbs.present)!==0||n(fbs.reserved)!==0)return null;
  return {source:"aggregate_zero_warehouse_absent",article:identity.externalArticle,sku:identity.sku,productId:identity.productId,warehouseId:String(remote.warehouse.id),warehouseFetchedAt:remote.fetchedAt,aggregateFetchedAt:aggregate.fetchedAt,present:0,reserved:0,free:0};
 }
-export function assessCatalogRow({local,identity,stock,group,remote,aggregate,excluded,paused,shared,now=Date.now()}){
+export function assessCatalogRow({local,identity,stock,group,remote,aggregate,targeted,excluded,paused,shared,now=Date.now()}){
  if(excluded||paused)return {reason:"explicit_exclusion",target:null};
  if(!["exact","case_repair","missing_sku_repair"].includes(identity.state))return {reason:identity.state,target:null};
  if(cardReady(identity.card,identity)!=="eligible_card")return {reason:cardReady(identity.card,identity),target:null};
@@ -70,7 +70,7 @@ export function assessCatalogRow({local,identity,stock,group,remote,aggregate,ex
  if(group.state!=="unmarked_approved")return {reason:group.state,target:null};
  const wr=exact(remote?.stocks??[],x=>x.article===identity.externalArticle&&id(x.sku)===identity.sku);
  const zero=remote?.complete===true&&fresh(remote.fetchedAt,now)&&wr&&n(wr.present)===0&&n(wr.reserved)===0&&n(wr.free)===0;
- const absent=absentWarehouseZero(remote,aggregate,identity,now);
+ const absent=absentWarehouseZero(remote,aggregate,identity,now)??targetedEmptyWarehouseZero(remote,aggregate,targeted,identity,now);
  if(!zero&&!absent)return {reason:"remote_baseline_unconfirmed",target:null};
  return {reason:stock.free===0?"eligible_future_zero":"eligible_now",target:stock.free,proof:absent??{source:"warehouse_exact_zero"}};
 }
@@ -81,4 +81,19 @@ export function prioritizeCatalogCandidates(rows,now=Date.now(),limit=20){
  const positive=rows.filter(x=>x.stock.free>0),zero=rows.filter(x=>x.stock.free===0);
  const p=rotate(positive,cycle-Math.floor(cycle/4)),z=rotate(zero,Math.floor(cycle/4));
  return (cycle%4===0?[...z,...p]:[...p,...z]).slice(0,limit);
+}
+
+// A second official read, only for exact catalog products with a complete empty SKU-specific FBS response.
+// Neither an aggregate missing a scheme nor an absent warehouse row alone can authorize initial zero.
+export function targetedEvidenceNeeded(remote,aggregate,identity,now=Date.now()){
+ if(remote?.complete!==true||String(remote.warehouse?.id)!=="1020005000144499"||remote.warehouse?.isRfbs!==false||!fresh(remote.fetchedAt,now)||!Array.isArray(remote.stocks)||remote.stocks.some(x=>articleKey(x.article)===articleKey(identity.externalArticle)||id(x.sku)===identity.sku))return null;
+ if(aggregate?.complete!==true||!fresh(aggregate.fetchedAt,now)||!Array.isArray(aggregate.rows))return null;
+ const row=exact(aggregate.rows,x=>x.offer_id===identity.externalArticle&&id(x.product_id)===identity.productId);
+ if(!row||!Array.isArray(row.stocks)||row.stocks.some(x=>String(x.type).toLowerCase()==="fbs"))return false;
+ return true;
+}
+export function targetedEmptyWarehouseZero(remote,aggregate,targeted,identity,now=Date.now()){
+ if(!targetedEvidenceNeeded(remote,aggregate,identity,now))return null;
+ if(targeted?.complete!==true||targeted.state!=="explicit_empty_complete"||targeted.article!==identity.externalArticle||targeted.sku!==identity.sku||targeted.productId!==identity.productId||!fresh(targeted.fetchedAt,now)||!Array.isArray(targeted.rows)||targeted.rows.length!==0)return null;
+ return {source:"targeted_complete_empty_warehouse_absent",article:identity.externalArticle,sku:identity.sku,productId:identity.productId,warehouseId:String(remote.warehouse.id),warehouseFetchedAt:remote.fetchedAt,aggregateFetchedAt:aggregate.fetchedAt,targetedFetchedAt:targeted.fetchedAt,aggregateState:"exact_product_no_fbs_row",targetedRows:0,present:0,reserved:0,free:0};
 }

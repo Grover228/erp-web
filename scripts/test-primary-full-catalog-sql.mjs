@@ -111,6 +111,21 @@ try{
   let res=(await row("select shared_fbs_claim($1,$2,$3) as c",[seller,plan.id,JSON.stringify({...proof,productId:"999"})])).c;assert.equal(res.status,"blocked");
   res=(await row("select shared_fbs_claim($1,$2,$3) as c",[seller,plan.id,JSON.stringify(proof)])).c;assert.equal(res.target,4);
  });
+
+ await check("apply narrow official singleton-targeted zero RPCs",()=>exec(readFileSync(root+"supabase/migrations/20261228140000_primary_catalog_targeted_zero.sql","utf8")));
+ await exec("update shared_fbs_attempts set state='verified',started_at=now()-interval '20 seconds'");
+ await check("targeted complete-empty proof only exact ordinary scope, rejects incomplete/stale/contradictory/mismatch then claims exact stock",async()=>{
+ const proof={source:"targeted_complete_empty_warehouse_absent",article:"Test-Case",sku:"98765",productId:"12345",warehouseId:"1020005000144499",warehouseFetchedAt:new Date().toISOString(),aggregateFetchedAt:new Date().toISOString(),targetedFetchedAt:new Date().toISOString(),aggregateState:"exact_product_no_fbs_row",targetedRows:0,free:0,present:0,reserved:0};
+ const planFor=async (q,stockConflict=false)=>{const snap=remote(0,3);snap.initialZeros=[q];if(stockConflict)snap.stocks.push({article:"Test-Case",sku:"98765",free:1,present:1,reserved:0});return (await row("select shared_fbs_preview($1,$2) as p",[seller,JSON.stringify(snap)])).p.changes.find(x=>x.article==="Test-Case")};
+ for(const bad of [{...proof,targetedRows:1},{...proof,targetedFetchedAt:new Date(Date.now()-600000).toISOString()},{...proof,aggregateState:"fbs_nonzero"},{...proof,productId:"999"}])assert.equal(await planFor(bad),undefined);
+ const conflict=await planFor(proof,true);assert.notEqual(conflict?.initialZero,true);
+ const plan=await planFor(proof);assert.equal(plan.target,4);assert.equal(plan.initialZero,true);
+ const claimProof=async q=>(await row("select shared_fbs_claim($1,$2,$3) as c",[seller,plan.id,JSON.stringify(q)])).c;
+ assert.equal((await claimProof({...proof,targetedRows:1})).status,"blocked");
+ assert.equal((await claimProof({...proof,targetedFetchedAt:null})).status,"blocked");
+ assert.equal((await claimProof({...proof,aggregateState:"fbs_nonzero"})).status,"blocked");
+ assert.equal((await claimProof(proof)).target,4);
+ });
  console.log("SQL FULL-CATALOG TESTS PASSED",passed);
 
 }catch(e){console.error('SQL ERROR',e.message,e.code,e.position,e.detail??'');process.exitCode=1}finally{await db.close()}

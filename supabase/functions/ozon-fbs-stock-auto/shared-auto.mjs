@@ -13,7 +13,7 @@ export async function sharedAutoPublish({warehouse,db,read,send,now=Date.now}){
   if(!valid(row.target)||!valid(row.previous)||!row.article||!row.sku||row.target===row.previous)continue;
   const fresh=await read(warehouse);
   const targets=fresh.stocks?.filter(x=>x.article===row.article&&String(x.sku)===String(row.sku))||[];
-  const absent=row.initialZero===true&&targets.length===0?(fresh.initialZeros??[]).filter(x=>x.article===row.article&&String(x.sku)===String(row.sku)&&x.source==="aggregate_zero_warehouse_absent"):[];
+  const absent=row.initialZero===true&&targets.length===0?(fresh.initialZeros??[]).filter(x=>x.article===row.article&&String(x.sku)===String(row.sku)&&["aggregate_zero_warehouse_absent","targeted_complete_empty_warehouse_absent"].includes(x.source)):[];
   if(fresh.complete!==true||fresh.warehouse?.id!==warehouse||targets.length+absent.length!==1||now()-Date.parse(fresh.fetchedAt)>12000||!Number.isFinite(Date.parse(fresh.fetchedAt)))return {status:"remote_changed"};
   const evidence=targets[0]??absent[0];
   if(evidence.free!==row.previous||evidence.reserved!==0||evidence.present!==evidence.free)return {status:"remote_changed"};

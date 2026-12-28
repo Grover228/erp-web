@@ -24,7 +24,7 @@ Deno.serve(async (req:Request)=>{
   if(wh!==warehouse||!["/v2/warehouse/list","/v1/product/info/warehouse/stocks"].includes(path))throw Error("read_scope");
   return call(path,body);
  },wh);
- const aggregateCall=(path:string,body:unknown)=>{if(path!=="/v4/product/info/stocks")throw Error("aggregate_read_scope");return call(path,body)};
+ const aggregateCall=(path:string,body:unknown)=>{if(!["/v4/product/info/stocks","/v2/product/info/stocks-by-warehouse/fbs"].includes(path))throw Error("aggregate_read_scope");return call(path,body)};
  const read=async(wh:string)=>readInitialZeros({server:db,seller,warehouse:wh,call:aggregateCall,remote:await readBase(wh)});
  try {
  const mode=await db.from("shared_fbs_mode").select("mode,enabled").eq("seller",seller).maybeSingle();
@@ -55,7 +55,7 @@ Deno.serve(async (req:Request)=>{
   }});}catch{markedEnrollment={status:"review"};}
   let catalogEnrollment:unknown={status:"disabled"};
   try{if(["nothing_to_publish","verified"].includes(result.status)&&(markedEnrollment as any)?.status!=="verified")catalogEnrollment=await autoEnrollCatalog({server:db,seller,warehouse,readWarehouse:readBase,call:(path:string,body:unknown)=>{
-   if(!["/v3/product/info/list","/v4/product/info/attributes","/v1/description-category/attribute","/v4/product/info/stocks"].includes(path))throw Error("catalog_read_scope");return call(path,body);
+   if(!["/v3/product/info/list","/v4/product/info/attributes","/v1/description-category/attribute","/v4/product/info/stocks","/v2/product/info/stocks-by-warehouse/fbs"].includes(path))throw Error("catalog_read_scope");return call(path,body);
   }});}catch{catalogEnrollment={status:"review_required"};}
   const extras={...((markedEnrollment as any)?.status==="verified"||(markedEnrollment as any)?.status==="review"?{markedEnrollment}:{}),...(["link_repaired","auto_enrolled","review_required"].includes((catalogEnrollment as any)?.status)?{catalogEnrollment}:{})};
   return json({...result,...extras});
