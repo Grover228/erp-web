@@ -36,6 +36,12 @@ const legal=await readFile(resolve(root,'shop/legal.html'),'utf8');for(const id 
 console.log('Verified legal page and footer links');
 await build({entryPoints:['storefront/shop/shop.mjs'],bundle:true,platform:'browser',format:'esm',outfile:resolve(root,'shop/shop.js'),minify:true});
 console.log('Verified isolated customer shop preview');
+const {confirmedPrices}=await import('../storefront/shop/direct/prices.mjs');
+if(process.env.VERCEL_ENV==='production'&&!confirmedPrices())throw Error('Direct product prices are not owner-confirmed; production release stopped.');
+await mkdir(resolve(root,'shop/direct'),{recursive:true});
+await cp('storefront/shop/direct/index.html',resolve(root,'shop/direct/index.html'));
+await cp('storefront/shop/direct/review.css',resolve(root,'shop/direct/review.css'));
+await build({entryPoints:['storefront/shop/direct/review.mjs'],bundle:true,platform:'browser',format:'esm',outfile:resolve(root,'shop/direct/review.js'),minify:true});
 
 await cp('storefront/support-chat.css',resolve(root,'support-chat.css'));
 await build({entryPoints:['storefront/support-chat.mjs'],bundle:true,platform:'browser',format:'esm',outfile:resolve(root,'support-chat.js'),minify:true});
