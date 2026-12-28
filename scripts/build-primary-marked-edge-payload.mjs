@@ -13,6 +13,7 @@ const specs=[
 ["primary-marked-auto.mjs","supabase/functions/ozon-fbs-stock-auto/primary-marked-auto.mjs"],
 ["manifest-proof.mjs","supabase/functions/ozon-fbs-hat-pilot-stock/manifest-proof.mjs"],
 ["primary-enrollment.mjs","supabase/functions/ozon-fbs-hat-pilot-stock/primary-enrollment.mjs"],
+["gtin-report.mjs","supabase/functions/ozon-fbs-stock-auto/gtin-report.mjs"],
 ["marking-chz.mjs","supabase/functions/ozon-fbs-orders/marking-chz.mjs"],
 ["marking.mjs","supabase/functions/ozon-fbs-orders/marking.mjs"],
 ["chz-intro-logic.mjs","supabase/functions/chz-fbo-introduction/logic.mjs"]

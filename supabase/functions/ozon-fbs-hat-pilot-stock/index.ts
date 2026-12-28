@@ -10,6 +10,7 @@ import {exactPilotCard,exactWarehouseStock,stockCandidate} from "./logic.mjs";
 import {checkAttestedCohort,ATTESTED_COHORT} from "./cohort-proof.mjs";
 import {primaryEnrollmentDecision} from "./primary-enrollment.mjs";
 import {processMarkedManifest} from "../ozon-fbs-stock-auto/primary-marked-auto.mjs";
+import {parseOfficialGtinWorkbook} from "./gtin-report-import.ts";
 const origins=new Set(["https://streetstream.ru","https://www.streetstream.ru"]);
 function json(req:Request,data:unknown,status=200){const origin=req.headers.get("origin")||"";return new Response(JSON.stringify(data),{status,headers:{...(origins.has(origin)?{"Access-Control-Allow-Origin":origin}:{}),"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type","Content-Type":"application/json","Cache-Control":"no-store",Vary:"Origin"}});}
 async function rows(query:any){const r=await query;if(r.error||!Array.isArray(r.data))throw Error("ERP не подтвердила данные пилота.");return r.data;}
@@ -31,16 +32,25 @@ export async function handleHatPilotStock(req:Request,routedAction:string){
  try{
   const body=await req.json(),action=routedAction;
   if(body?.action!=="pilot_stock_"+action)throw Error("Неизвестное действие пилота.");
+  if(action==="import_gtin_report"){
+   if(Object.keys(body).some(k=>!["action","fileBase64","officialConfirmed"].includes(k))||body.officialConfirmed!==true)throw Error("Подтвердите, что это свежий официальный отчёт Ozon по всем товарам.");
+   const parsed=await parseOfficialGtinWorkbook(body.fileBase64);
+   const reportId=await rpc(server,"primary_marked_ozon_gtin_report_import",{p_seller:PILOT.seller,p_actor:actor,p_sha:parsed.sha,p_rows:parsed.rows});
+   const stored=one(await rows(server.from("primary_marked_ozon_gtin_reports").select("source_sha256,observed_at,valid_until").eq("id",reportId).limit(2)));
+   return json(req,{reportImported:true,rows:parsed.rows.length,eligible:parsed.rows.filter((x:any)=>x.eligible).length,sourceSha256:stored.source_sha256,observedAt:stored.observed_at,validUntil:stored.valid_until});
+  }
   const cohortAction=action==="cohort_check"||action==="cohort_enroll";
   if(!["status","check","publish","cohort_check","cohort_enroll","manifest_status"].includes(action)||Object.keys(body).some(k=>!["action","code","physicalConfirmed","confirmed","batchNumber","transferNumber"].includes(k)))throw Error("Неизвестное действие.");
   if(action==="manifest_status"){
    if(Object.keys(body).length!==1)throw Error("Неизвестное действие.");
-   const [ctl,manifest,scope]=await Promise.all([
+   const [ctl,manifest,scope,reports]=await Promise.all([
     rows(server.from("primary_marked_fbs_control").select("enabled").eq("seller",PILOT.seller).limit(2)),
     rows(server.from("primary_marked_transfer_manifest").select("id,quantity,state,reason,created_at,verified_at,next_check_at,product:products(article),batch:production_batches(batch_number),transfer:stock_transfers(transfer_number)").order("created_at",{ascending:false}).limit(101)),
-    rows(server.from("primary_marked_fbs_scope").select("article,enabled").eq("seller",PILOT.seller).limit(500))
+    rows(server.from("primary_marked_fbs_scope").select("article,enabled").eq("seller",PILOT.seller).limit(500)),
+    rows(server.from("primary_marked_ozon_gtin_reports").select("source_sha256,observed_at,valid_until,report_rows").eq("seller",PILOT.seller).order("observed_at",{ascending:false}).limit(1))
    ]);
-   return json(req,{readOnly:true,enabled:one(ctl).enabled===true,truncated:manifest.length>100,scopes:scope,manifests:manifest.slice(0,100).map(m=>({quantity:m.quantity,state:m.state,reason:m.reason,article:m.product?.article,batch:m.batch?.batch_number,transfer:m.transfer?.transfer_number,createdAt:m.created_at,verifiedAt:m.verified_at,nextCheck:m.next_check_at}))});
+   const report=reports[0];
+   return json(req,{readOnly:true,enabled:one(ctl).enabled===true,truncated:manifest.length>100,scopes:scope,gtinReport:report?{sourceSha256:report.source_sha256,observedAt:report.observed_at,validUntil:report.valid_until,rows:report.report_rows.length,eligible:report.report_rows.filter((x:any)=>x.eligible).length}:null,manifests:manifest.slice(0,100).map(m=>({quantity:m.quantity,state:m.state,reason:m.reason,article:m.product?.article,batch:m.batch?.batch_number,transfer:m.transfer?.transfer_number,createdAt:m.created_at,verifiedAt:m.verified_at,nextCheck:m.next_check_at}))});
   }
   const control=await readPilotControl(server),enabled=control.enabled&&control.stockEnabled;
   const capable=await queueCapability(server,enabled);

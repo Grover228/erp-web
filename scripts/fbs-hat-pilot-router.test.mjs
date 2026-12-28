@@ -4,7 +4,7 @@ import fs from "node:fs";
 import {routePilotAction} from "../supabase/functions/ozon-fbs-marking-readonly/pilot-router.mjs";
 test("explicit pilot route list only",()=>{
  for(const a of ["tasks","status","scan_prepare","prepare","signing_payload","submit","refresh","bind"])assert.deepEqual(routePilotAction("pilot_order_"+a),{kind:"order",action:a});
- for(const a of ["status","check","publish","cohort_check","cohort_enroll","manifest_status"])assert.deepEqual(routePilotAction("pilot_stock_"+a),{kind:"stock",action:a});
+ for(const a of ["status","check","publish","cohort_check","cohort_enroll","manifest_status","import_gtin_report"])assert.deepEqual(routePilotAction("pilot_stock_"+a),{kind:"stock",action:a});
  for(const a of ["marking_tasks","marking_check","marking_chz_check","marking_enqueue_confirmed","status","publish","pilot_order_publish","pilot_stock_submit","pilot_order___proto__","pilot_order_STATUS",null,{},["pilot_stock_publish"]])assert.equal(routePilotAction(a),null);
 });
 test("legacy actions and live physical enqueue remain unchanged; only namespaced actions dispatched",()=>{
@@ -36,7 +36,7 @@ test("dashboard FBS exact row highlight opens mobile Data Matrix modal, only aft
 test("flat hosted upload includes both pilot modules, all existing deps, and a single Deno.serve",async()=>{
  const {buildFbsHatPilotEdgePayload}=await import("./build-fbs-hat-pilot-edge-payload.mjs");
  const payload=buildFbsHatPilotEdgePayload();assert.equal(payload.name,"ozon-fbs-marking-readonly");assert.equal(payload.entrypoint_path,"index.ts");assert.equal(payload.verify_jwt,true);
- const names=new Set(payload.files.map(f=>f.name));assert.equal(names.size,18);
+ const names=new Set(payload.files.map(f=>f.name));assert.equal(names.size,20);
  for(const f of payload.files)for(const m of f.content.matchAll(/from\s*["']\.\/([^"']+)["']/g))assert.ok(names.has(m[1]),m[1]);
  assert.equal(payload.files.filter(f=>f.content.includes("Deno.serve")).length,1);
 });

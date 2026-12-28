@@ -19,6 +19,8 @@ const specs=[
  ["primary-enrollment.mjs","supabase/functions/ozon-fbs-hat-pilot-stock/primary-enrollment.mjs"],
  ["manifest-proof.mjs","supabase/functions/ozon-fbs-hat-pilot-stock/manifest-proof.mjs"],
  ["primary-marked-auto.mjs","supabase/functions/ozon-fbs-stock-auto/primary-marked-auto.mjs"],
+ ["gtin-report.mjs","supabase/functions/ozon-fbs-stock-auto/gtin-report.mjs"],
+ ["gtin-report-import.ts","supabase/functions/ozon-fbs-hat-pilot-stock/gtin-report-import.ts"],
  ["stock-reconcile-logic.mjs","supabase/functions/ozon-fbs-stock-auto/logic.mjs"]
 ];
 import path from "node:path";

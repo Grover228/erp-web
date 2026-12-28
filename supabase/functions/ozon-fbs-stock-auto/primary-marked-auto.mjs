@@ -1,21 +1,33 @@
 import {readManifestProof,readRows,one} from "../ozon-fbs-hat-pilot-stock/manifest-proof.mjs";
 import {primaryEnrollmentDecision} from "../ozon-fbs-hat-pilot-stock/primary-enrollment.mjs";
+import {currentGtinReport,exactReportGtin} from "./gtin-report.mjs";
 const id=x=>typeof x==="number"&&Number.isSafeInteger(x)&&x>0?String(x):typeof x==="string"&&/^[1-9][0-9]*$/.test(x)?x:null;
 const gtin14=x=>/^\d{13,14}$/.test(String(x??""))?String(x).padStart(14,"0"):null;
 const norm=x=>String(x??"").trim().toLowerCase();
 const oneAttr=(a,p)=>{const l=a.filter(p);return l.length===1?l[0]:null};
-export function exactMarkedChannel({card,attrs,definitions,article,sku,productId,gtin,tnved,settings}){
- if(!card||card.offer_id!==article||id(card.id)!==id(productId)||id(card.sku)!==id(sku)||card.is_archived!==false||card.is_autoarchived!==false)return false;
- const s=card.statuses;if(!s||s.status!=="price_sent"||s.is_created!==true||s.moderate_status!=="approved"||s.validation_status!=="success"||s.status_failed!==""||card.visibility_details?.has_price!==true||!Array.isArray(card.errors)||card.errors.length)return false;
+export function markedChannelReason({card,attrs,definitions,article,sku,productId,gtin,tnved,settings,report,seller,now=Date.now()}){
+ if(!card||card.offer_id!==article||id(card.id)!==id(productId)||id(card.sku)!==id(sku)||card.is_archived!==false||card.is_autoarchived!==false)return "ozon_card_identity";
+ const st=card.statuses;if(!st||st.status!=="price_sent"||st.is_created!==true||st.moderate_status!=="approved"||st.validation_status!=="success"||st.status_failed!==""||card.visibility_details?.has_price!==true||!Array.isArray(card.errors)||card.errors.length)return "ozon_card_inactive";
  const source=oneAttr(Array.isArray(card.sources)?card.sources:[],x=>id(x.sku)===id(sku)&&x.source==="sds"&&x.shipment_type==="SHIPMENT_TYPE_GENERAL"),avail=oneAttr(Array.isArray(card.availabilities)?card.availabilities:[],x=>id(x.sku)===id(sku)&&x.source==="sds");
- if(!source||!avail||avail.availability!=="AVAILABLE"||!Array.isArray(avail.reasons)||avail.reasons.length)return false;
- if(settings?.processing_postings?.fbs_auto_ship!=="ENABLED"||settings?.processing_postings?.fbs_auto_split!=="ENABLED")return false;
- if(!attrs||attrs.offer_id!==article||id(attrs.id)!==id(productId)||id(attrs.description_category_id)!==id(card.description_category_id)||id(attrs.type_id)!==id(card.type_id)||!Array.isArray(attrs.attributes)||!Array.isArray(definitions))return false;
+ if(!source||!avail||avail.availability!=="AVAILABLE"||!Array.isArray(avail.reasons)||avail.reasons.length)return "ozon_fbs_card_unavailable";
+ if(settings?.processing_postings?.fbs_auto_ship!=="ENABLED"||settings?.processing_postings?.fbs_auto_split!=="ENABLED")return "ozon_marked_settings";
+ if(!attrs||attrs.offer_id!==article||id(attrs.id)!==id(productId)||id(attrs.description_category_id)!==id(card.description_category_id)||id(attrs.type_id)!==id(card.type_id)||!Array.isArray(attrs.attributes)||!Array.isArray(definitions))return "ozon_attribute_identity";
  const values=names=>{const def=oneAttr(definitions,x=>typeof names==="function"?names(norm(x.name)):names.includes(norm(x.name)));if(!def)return [];const a=oneAttr(attrs.attributes,x=>id(x.id)===id(def.id)&&(!x.complex_id||x.complex_id===0));return a&&Array.isArray(a.values)?[...new Set(a.values.map(v=>String(v.value??"").trim()).filter(Boolean))]:[]};
- const gs=values(n=>n==="gtin"||n.includes("gtin")||(n.includes("глобаль")&&n.includes("товар"))),ts=values(["тн вэд коды еаэс","код тн вэд еаэс","тн вэд","код тн вэд"]),ms=values(["нужен код маркировки"]);
- const expectedT=String(tnved??"").match(/^([0-9]{10})(?:\s|$)/)?.[1],actualT=ts.length===1?ts[0].match(/^([0-9]{10})(?:\s|$)/)?.[1]:null;
- return gs.length>=1&&gs.every(v=>gtin14(v)!==null)&&gs.some(v=>gtin14(v)===gtin14(gtin))&&!!expectedT&&actualT===expectedT&&ms.length===1&&norm(ms[0])==="true";
+ const tn=values(["тн вэд коды еаэс","код тн вэд еаэс","тн вэд","код тн вэд"]),ms=values(["нужен код маркировки"]);
+ const expectedT=String(tnved??"").match(/^([0-9]{10})(?:\s|$)/)?.[1],actualT=tn.length===1?tn[0].match(/^([0-9]{10})(?:\s|$)/)?.[1]:null;
+ if(!expectedT||actualT!==expectedT)return "ozon_tnved_mismatch";
+ if(ms.length!==1||norm(ms[0])!=="true")return "ozon_mark_required_unconfirmed";
+ const gd=definitions.filter(x=>{const n=norm(x.name);return n==="gtin"||n.includes("gtin")||(n.includes("глобаль")&&n.includes("товар"))});
+ if(gd.some(d=>!id(d.id))||new Set(gd.map(d=>id(d.id))).size!==gd.length)return "ozon_gtin_attribute_ambiguous";
+ const ga=attrs.attributes.filter(a=>gd.some(d=>id(a.id)===id(d.id)));
+ if(ga.some(a=>!Array.isArray(a.values)||a.complex_id&&a.complex_id!==0)||new Set(ga.map(a=>id(a.id))).size!==ga.length)return "ozon_gtin_attribute_ambiguous";
+ const gs=[...new Set(ga.flatMap(a=>a.values.map(v=>String(v.value??"").trim()).filter(Boolean)))];
+ if(gs.length)return gs.every(v=>gtin14(v)!==null)&&gs.some(v=>gtin14(v)===gtin14(gtin))?"confirmed_api":"ozon_gtin_mismatch";
+ // Ozon stores GTIN separately in Seller marking management, not the product attribute response.
+ // Only missing values may use the recently imported, exact, approved official marking report.
+ return exactReportGtin(report,{seller,article,sku,gtin,tnved:expectedT},now)?"confirmed_report":"ozon_gtin_report_missing";
 }
+export const exactMarkedChannel=e=>markedChannelReason(e).startsWith("confirmed_");
 export function exactStockEvidence(remote,article,sku,warehouse){
  if(remote?.complete!==true||remote.warehouse?.id!==warehouse||remote.warehouse?.isRfbs!==false||!Array.isArray(remote.stocks))return null;
  const matches=remote.stocks.filter(r=>r.article===article&&String(r.sku)===sku);
@@ -47,8 +59,9 @@ export async function processMarkedManifest({server,seller,warehouse,call,readWa
  ]);
  const card=one(Array.isArray(cardRaw?.items)?cardRaw.items:[]),attrs=one(Array.isArray(attrsRaw?.result)?attrsRaw.result:[]);
  const def=await call("/v1/description-category/attribute",{description_category_id:attrs.description_category_id,type_id:attrs.type_id,language:"DEFAULT"});
- const cardConfirmed=exactMarkedChannel({card,attrs,definitions:def?.result,article:product.article,sku,productId:external.ozon_product_id,gtin:manifest.gtin,tnved:chzMapping.tnved,settings:settingsRaw?.result??settingsRaw});
- if(!cardConfirmed)throw Error("ozon_card_gtin_or_settings_unconfirmed");
+ const report=await currentGtinReport(server,seller);
+ const cardProof=markedChannelReason({card,attrs,definitions:def?.result,article:product.article,sku,productId:external.ozon_product_id,gtin:manifest.gtin,tnved:chzMapping.tnved,settings:settingsRaw?.result??settingsRaw,report,seller});
+ const cardConfirmed=cardProof.startsWith("confirmed_");if(!cardConfirmed)throw Error(cardProof);
  const remote=await readWarehouse(warehouse),row=exactStockEvidence(remote,product.article,sku,warehouse);
  if(!row||(!scope&&(row.free!==0||row.reserved!==0||row.present!==0)))throw Error("warehouse_baseline_unconfirmed");
  const proof=await readManifestProof(server,manifest,{fetcher});
