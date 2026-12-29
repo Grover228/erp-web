@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {supabase} from "../supabase";
+import {readFbsBackground,invalidateFbsBackground} from "../integrations/fbsBackgroundRefresh";
 import QueueCamera from "./SignatureQueueCamera";
 import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
 const btn={padding:"8px 12px",borderRadius:9,background:"#fff",border:"1px solid #cbd5e1",fontWeight:700,color:"#0f172a"};
@@ -11,10 +12,11 @@ export async function callPilot(postingNumber:string,action:string,fields:Record
  if(!data||data.error||data.postingNumber!==postingNumber)throw Error(String(data?.error||"Отправление не подтверждено."));
  return data;
 }
-export async function callPilotTaskList(postingNumbers:string[]):Promise<Record<string,PilotReply|null>>{
- if(postingNumbers.length>100){const all=await Promise.all(Array.from({length:Math.ceil(postingNumbers.length/100)},(_,i)=>callPilotTaskList(postingNumbers.slice(i*100,(i+1)*100))));return Object.assign({},...all)}
+export async function callPilotTaskList(postingNumbers:string[],force=false):Promise<Record<string,PilotReply|null>>{
+ postingNumbers=[...new Set(postingNumbers)].sort();
+ if(postingNumbers.length>100){const all=await Promise.all(Array.from({length:Math.ceil(postingNumbers.length/100)},(_,i)=>callPilotTaskList(postingNumbers.slice(i*100,(i+1)*100),force)));return Object.assign({},...all)}
  if(!postingNumbers.length)return {};
- const {data,error}=await supabase.functions.invoke("ozon-fbs-marking-readonly",{body:{action:"pilot_order_tasks",postingNumbers}});
+ const {data,error}=await readFbsBackground("ozon-fbs-marking-readonly",{action:"pilot_order_tasks",postingNumbers},force);
  if(error||data?.readOnly!==true||!Array.isArray(data.tasks)||data.tasks.length>postingNumbers.length)throw Error("Состояние заказов не подтверждено.");
  const map:Record<string,PilotReply|null>={};
  for(const state of data.tasks){if(!postingNumbers.includes(state.postingNumber)||Object.hasOwn(map,state.postingNumber)||state.signable!==false)throw Error("Состав списка изменился.");map[state.postingNumber]=state;}
@@ -34,7 +36,7 @@ export default function PilotHatTask({postingNumber,autoScan=false,onState}:{pos
   try{await fn()}catch(e){if(mounted.current){setError(e instanceof Error?e.message:"Состояние не подтверждено.");try{await status()}catch{publish(null)}}}finally{lock.current=false;if(mounted.current)setBusy(false)}
  }
  useEffect(()=>{mounted.current=true;void run(status);return()=>{mounted.current=false}},[postingNumber]);
- async function action(name:string,fields:Record<string,unknown>={}){const s=await callPilot(postingNumber,name,fields);publish(s);window.dispatchEvent(new Event("erp:signature-updated"));}
+ async function action(name:string,fields:Record<string,unknown>={}){const s=await callPilot(postingNumber,name,fields);publish(s);invalidateFbsBackground("ozon-fbs-marking-readonly");window.dispatchEvent(new Event("erp:signature-updated"));}
  async function sign(){
   if(!state?.signable||!signatureConfirmed)return;
   let choices=certs;

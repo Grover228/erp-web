@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "../supabase";
+import {readFbsBackground,subscribeFbsBackground,invalidateFbsBackground} from "../integrations/fbsBackgroundRefresh";
 
 type Status = "awaiting_packaging" | "awaiting_deliver";
 type Product = {article: string; name: string; quantity: number};
@@ -20,7 +20,7 @@ export default function DashboardFbsPicking({ refreshed }: { refreshed: string |
       setLoading(true);
       setFailed(false);
       try {
-        const { data: value, error } = await supabase.functions.invoke("ozon-order-sync", { body: { action: "dashboard_fbs_picking" } });
+        const { data: value, error } = await readFbsBackground("ozon-order-sync", { action: "dashboard_fbs_picking" });
         if (error || typeof value?.complete !== "boolean" || (value.complete && !value.groups)) throw new Error("picking_unavailable");
         if (!cancelled) setData(value as Picking);
       } catch {
@@ -30,8 +30,8 @@ export default function DashboardFbsPicking({ refreshed }: { refreshed: string |
       }
     };
     void load();
-    const interval = window.setInterval(() => void load(), 120_000);
-    return () => { cancelled = true; window.clearInterval(interval); };
+    const unsubscribe=subscribeFbsBackground(()=>void load());
+    return () => { cancelled = true; unsubscribe(); };
   }, [open, retry, refreshed]);
 
   const groups = data?.groups;
@@ -43,7 +43,7 @@ export default function DashboardFbsPicking({ refreshed }: { refreshed: string |
   return <details className="production-fbs-picking" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Лист подбора Ozon</summary>
     {loading && !data && <p role="status">Загружаю список…</p>}
-    {failed && <p role="alert">Не удалось получить список. <button type="button" onClick={() => setRetry(x=>x+1)}>Повторить</button></p>}
+    {failed && <p role="alert">Не удалось получить список. <button type="button" onClick={() => {invalidateFbsBackground("ozon-order-sync:{\"action\":\"dashboard_fbs_picking\"}");setRetry(x=>x+1)}}>Повторить</button></p>}
     {data && !data.complete && <p role="alert">Полный список не поместился. Сверьте товары во вкладке «Заказы».</p>}
     {data && groups && group && <>
       <div className="production-fbs-picking-controls" aria-label="Статус отправлений">

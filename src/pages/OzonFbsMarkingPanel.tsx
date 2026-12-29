@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState} from "react";
 import {Html5Qrcode,Html5QrcodeSupportedFormats} from "html5-qrcode";
 import {supabase} from "../supabase";
+import {invalidateFbsBackground} from "../integrations/fbsBackgroundRefresh";
 import type {FbsMarkingTask} from "./useFbsMarkingTasks";
 
 type ChzCheck={status:string;documentPrepared:boolean;documentType?:string;documentText?:string;reason:string};
@@ -83,7 +84,7 @@ export default function OzonFbsMarkingPanel({postingNumber,confirmed,onConfirmed
     await work(async()=>{
       const next=await invoke("marking_enqueue_confirmed",postingNumber,value,true);const r=next.admission;
       if(!r)throw Error("ERP не подтвердила очередь.");
-      window.dispatchEvent(new Event("erp:signature-updated"));
+      invalidateFbsBackground("ozon-fbs-marking-readonly");window.dispatchEvent(new Event("erp:signature-updated"));
       if(mounted.current&&currentPosting.current===postingNumber){setQueueNotice("На подпись: добавлено "+r.inserted+", уже в очереди "+r.existing+", уже в обороте "+r.alreadyIntroduced+".");setPhysical(true);}
     });
   }
