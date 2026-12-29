@@ -1,5 +1,5 @@
 "use strict";
-const ACTIVE_MS=30_000,IDLE_MS=60_000;
+const ACTIVE_MS=10_000,IDLE_MS=60_000;
 function createShiftQueueWorker({getStatus,processQueueOnce,setTimer=setTimeout,clearTimer=clearTimeout,onError=console.error}) {
  let timer=null,running=false,generation=0,active=false;
  async function tick(g) {
