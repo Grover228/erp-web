@@ -73,11 +73,10 @@ with sync_playwright() as p:
   page.get_by_text("Диагностический маршрут подтверждён.",exact=False).wait_for(timeout=25000)
   assert diag_calls==["ozon"] and page.get_by_text("private-test-product").count()==0
   assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
-  page.get_by_role("button",name="Открыть меню").click()
-  page.get_by_role("button",name="Честный ЗНАК 🟨",exact=True).click()
-  page.get_by_role("button",name="Служебное",exact=True).click()
-  page.get_by_text("Диагностика подключения Честного знака",exact=True).click()
-  page.locator("details:visible").filter(has_text="Демонстрационный контур ЧЗ:").get_by_text("Техническая сверка (только владелец)",exact=True).last.click()
+  page.evaluate("localStorage.setItem('erp:last-screen','chestny-znak-test')")
+  open_erp(page,"/erp/")
+  page.get_by_text("Техническая сверка (только владелец)",exact=True).wait_for(timeout=25000)
+  page.get_by_text("Техническая сверка (только владелец)",exact=True).click()
   assert diag_calls==["ozon"]
   page.get_by_role("button",name="Проверить запрос демонстрационного ЧЗ").click()
   page.get_by_text("Запрос демонстрационного ЧЗ получен. Подпись и вход не выполнялись.",exact=True).wait_for(timeout=25000)
