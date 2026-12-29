@@ -108,7 +108,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.29-348";
+const APP_BUILD = "2026.12.29-349";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -1074,13 +1074,13 @@ function App() {
 
     if (currentScreen === "chestny-znak-test") {
       if (!canViewChestnyZnak) return renderAccessDenied();
-      return <ChestnyZnakAuthTestPage />;
+      return <ChestnyZnakAuthTestPage ownerDiagnostics={Boolean(canManageBusiness&&currentEmployee?.is_active===true)} />;
     }
 
     if (currentScreen === "chestny-znak") {
       if (!canViewChestnyZnak) return renderAccessDenied();
 
-      return <ChestnyZnakTabs signaturePriority={isAdmin?signaturePriority:undefined} edoRequest={incomingEdoRequest} printRequest={dashboardPrintRequest} authEnabled={signaturePriority.edo.error?null:edoAuthorizationGate(signaturePriority.edo.result)} serviceTools={<>{canManageBusiness&&currentEmployee?.is_active===true&&session?.user?.id&&<EdoXmlSelfTest key={session.user.id} userId={session.user.id}/>}<details open={chzPrintOpen} onToggle={e=>setChzPrintOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Ручная печать этикеток (резерв)</summary>{chzPrintOpen&&<DashboardBatchLabels />}</details><details open={chzTestOpen} onToggle={e=>setChzTestOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Диагностика подключения Честного знака</summary>{chzTestOpen&&<ChestnyZnakAuthTestPage />}</details></>}>{serviceMode=><ChestnyZnakPage serviceMode={serviceMode}/>}</ChestnyZnakTabs>;
+      return <ChestnyZnakTabs signaturePriority={isAdmin?signaturePriority:undefined} edoRequest={incomingEdoRequest} printRequest={dashboardPrintRequest} authEnabled={signaturePriority.edo.error?null:edoAuthorizationGate(signaturePriority.edo.result)} serviceTools={<>{canManageBusiness&&currentEmployee?.is_active===true&&session?.user?.id&&<EdoXmlSelfTest key={session.user.id} userId={session.user.id}/>}<details open={chzPrintOpen} onToggle={e=>setChzPrintOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Ручная печать этикеток (резерв)</summary>{chzPrintOpen&&<DashboardBatchLabels />}</details><details open={chzTestOpen} onToggle={e=>setChzTestOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Диагностика подключения Честного знака</summary>{chzTestOpen&&<ChestnyZnakAuthTestPage ownerDiagnostics={Boolean(canManageBusiness&&currentEmployee?.is_active===true)} />}</details></>}>{serviceMode=><ChestnyZnakPage serviceMode={serviceMode}/>}</ChestnyZnakTabs>;
     }
 
     if (currentScreen === "directories") {
@@ -1883,7 +1883,7 @@ function App() {
           )}
           {canViewOzon && (ozonVisited || isMarketplaceScreen(currentScreen)) && (
             <div id="marketplace-panel-ozon" role="tabpanel" aria-labelledby="marketplace-tab-ozon" hidden={currentScreen!=="ozon"} style={{ display: currentScreen === "ozon" ? "block" : "none", minWidth: 0 }}>
-              {ozonVisited && <OzonPage openFbsRequest={ozonFbsRequest} openReturnsRequest={ozonReturnsRequest} fbsPickupFeed={canViewPickupReturns?fbsPickupFeed:undefined}/>}
+              {ozonVisited && <OzonPage openFbsRequest={ozonFbsRequest} ownerDiagnostics={Boolean(canManageBusiness&&currentEmployee?.is_active===true)} openReturnsRequest={ozonReturnsRequest} fbsPickupFeed={canViewPickupReturns?fbsPickupFeed:undefined}/>}
             </div>
           )}
 

@@ -28,6 +28,7 @@ import OzonBankStatement,{type StatementPreview} from "../components/OzonBankSta
 import OzonLocality from "./OzonLocality";
 import OzonCatalogPilot from "./OzonCatalogPilot";
 import OzonAutoAddOptOut from "./OzonAutoAddOptOut";
+import OwnerEdgeDiagnostic from "./OwnerEdgeDiagnostic";
 
 const OzonSharedFbsCoverage=lazy(()=>import("./OzonSharedFbsCoverage"));
 
@@ -537,7 +538,7 @@ function DonutExpenseChart({ rows }: { rows: FeeBreakdown[] }) {
   );
 }
 
-export default function OzonPage({ openFbsRequest = 0,openReturnsRequest=0,fbsPickupFeed }: { openFbsRequest?: number;openReturnsRequest?:number;fbsPickupFeed?:FbsPickupFeed }) {
+export default function OzonPage({ openFbsRequest = 0,openReturnsRequest=0,fbsPickupFeed,ownerDiagnostics=false }: { openFbsRequest?: number;openReturnsRequest?:number;fbsPickupFeed?:FbsPickupFeed;ownerDiagnostics?:boolean }) {
   const today = new Date();
   const [activeTab, setActiveTab] = useState<Tab>(initialOzonTab);
   useEffect(() => { if (openFbsRequest > 0) setActiveTab("fbs"); }, [openFbsRequest]);
@@ -2829,6 +2830,7 @@ export default function OzonPage({ openFbsRequest = 0,openReturnsRequest=0,fbsPi
     return (
       <section style={{ display: "grid", gap: 14 }}>
         <OzonAutoAddOptOut />
+        <OwnerEdgeDiagnostic kind="ozon" enabled={ownerDiagnostics}/>
         <section style={{ ...panelStyle, padding: 18 }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
             <div>

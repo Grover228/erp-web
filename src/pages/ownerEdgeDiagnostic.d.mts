@@ -1,0 +1,2 @@
+export type OwnerEdgeDiagnosticResult={kind:'ozon';actions:number;waves:number;positions:number}|{kind:'chz';challenge:true};
+export function runOwnerDiagnostic(client: any, kind:'ozon'|'chz', enabled:boolean):Promise<OwnerEdgeDiagnosticResult>;

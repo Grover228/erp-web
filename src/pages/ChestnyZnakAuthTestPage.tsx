@@ -1,4 +1,5 @@
 import {useState} from "react";
+import OwnerEdgeDiagnostic from "./OwnerEdgeDiagnostic";
 import {supabase} from "../supabase";
 import {getCryptoProCertificates, signChallengeWithCryptoPro, type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
 import {checkChzSignature} from "../integrations/chzSignatureCheck";
@@ -18,7 +19,7 @@ async function call(body:Record<string,unknown>){
  if(data?.mode!=="production_readonly")throw new Error("Ответ не относится к режиму безопасного чтения.");
  return data;
 }
-export default function ChestnyZnakAuthTestPage(){
+export default function ChestnyZnakAuthTestPage({ownerDiagnostics=false}:{ownerDiagnostics?:boolean}={}){
  const [stage,setStage]=useState<Stage>("idle");
  const [certs,setCerts]=useState<CryptoProCertificateInfo[]>([]);
  const [thumb,setThumb]=useState("");
@@ -67,6 +68,7 @@ export default function ChestnyZnakAuthTestPage(){
   </section>
   <section style={card}>
    <div style={{fontSize:17,fontWeight:800}}>Параметры рабочего подключения</div>
+   <OwnerEdgeDiagnostic kind="chz" enabled={ownerDiagnostics}/>
    <button type="button" disabled={checkingConfig||busy} style={{...btn,justifySelf:"start"}} onClick={()=>void configStatus()}>Прочитать сохранённые настройки ERP</button>
    {connection&&<div>СУЗ: <b>{connection.configured?"параметры найдены":"не настроен"}</b>{connection.configured&&<div>OMS ID {connection.omsIdHint} · устройство {connection.connectionHint}</div>}<div>Рабочая сессия СУЗ: {connection.suzExpiresAt?new Date(connection.suzExpiresAt).toLocaleString("ru-RU"):"нет данных"}</div></div>}
    {configError&&<div role="alert" style={{color:"#b91c1c"}}>{configError}</div>}
