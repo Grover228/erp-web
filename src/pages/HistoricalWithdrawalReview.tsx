@@ -78,5 +78,5 @@ export default function HistoricalWithdrawalReview(){
  {adultSizes.map(size=><section key={size} aria-label={'Исторический вывод · размер '+size} style={cardStyle}><b>Размер {size}</b><button type="button" className="signature-secondary-action" disabled={busy!==null||sampleBusy!==null} onClick={()=>void verify(size)}>Проверить исторические КИЗ {size} по датам</button>{busy===size&&<small role="status">{stage}…</small>}{failures[size]&&<small role="alert">{failures[size]} Данные не изменены.</small>}{cohorts[size]&&<ProofView cohort={cohorts[size]!} now={clock}/>} {adultEconomics&&<AdultEconomicView schedule={adultEconomics.sizes[size]} cohort={cohorts[size]??null} now={clock}/>} {samplePanel(size)}</section>)}
  {adultSizes.length>0&&!adultEconomics&&<small role="status">Общая экономическая сводка по трём размерам пока недоступна. Проверка КИЗ по датам работает отдельно.</small>}
  <GroupedWithdrawalPreview disabled={busy!==null||sampleBusy!==null}/>
- <small>Черновики юридических документов не созданы. Подпись/отправка недоступны до полного подтверждения первичных документов, состава и фактического МОД.</small></section>;
+ <small>Состояние черновиков показано выше. Подпись и отправка требуют отдельного подтверждения.</small></section>;
 }

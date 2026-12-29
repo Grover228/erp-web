@@ -239,7 +239,7 @@ def run(browser,width):
  else:historical.get_by_text("Зарегистрированные МОД: 1",exact=True).wait_for(timeout=15000)
  historical.get_by_text("Частичная историческая выборка" if width==390 else "Точная историческая выборка подтверждена",exact=False).wait_for(timeout=15000)
  assert [a for _,a,_ in calls if a in ("withdrawal_mods_readonly","withdrawal_cohort_readonly")]==["withdrawal_mods_readonly","withdrawal_cohort_readonly"]
- assert historical.get_by_text("Черновики юридических документов не созданы.",exact=False).count()==1
+ assert historical.get_by_text("Состояние черновиков показано выше.",exact=False).count()==1
  if adult_fixture:
   r54=historical.get_by_role("region",name="Исторический вывод · размер 54")
   r56=historical.get_by_role("region",name="Исторический вывод · размер 56")
