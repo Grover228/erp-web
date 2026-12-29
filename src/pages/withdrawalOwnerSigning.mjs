@@ -18,6 +18,10 @@ export async function validateSigningStatus(value,{expectedManifest=manifest,exp
  requireThat(q===2143&&m===60791328&&await sha(new TextEncoder().encode(canonical(b)))===b.manifestHash,'Итоги или контрольная сумма изменились');
  return value;
 }
+export function confirmedBlackPackage(status){
+ const d=status?.prepared===true?status.batch?.documents:null;
+ return Array.isArray(d)&&d.length===108&&d.every(x=>x.state==='confirmed'&&x.upstreamStatus==='CHECKED_OK'&&uuid.test(x.externalId))&&new Set(d.map(x=>x.externalId)).size===108;
+}
 export function canBegin(status){return status?.prepared===true&&status.signEnabled===true&&status.sendEnabled===true&&status.batch.documents.some(d=>d.state==='prepared')&&status.batch.documents.every(d=>['prepared','confirmed'].includes(d.state))}
 const prefix='withdrawal_sign_';
 export async function runOwnerSigning({status,certificate,confirmed,invoke,sign,verify,onState=()=>{},onStage=()=>{},validationScope={}}){

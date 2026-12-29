@@ -1,3 +1,5 @@
+import {validateSigningStatus,confirmedBlackPackage} from './withdrawalOwnerSigning.mjs';
+import GreyWithdrawalPreview from './GreyWithdrawalPreview';
 import GroupedWithdrawalPreview from './GroupedWithdrawalPreview';
 import {useEffect,useRef,useState} from 'react';
 import {supabase} from '../supabase';
@@ -25,6 +27,7 @@ function AggregationSampleView({result}:{result:AggregationSample}){
 }
 
 export default function HistoricalWithdrawalReview(){
+ const [blackDone,setBlackDone]=useState(false);
  const [enabled,setEnabled]=useState(false),[adultSizes,setAdultSizes]=useState<AdultSize[]>([]),[busy,setBusy]=useState<AdultSize|null>(null),[stage,setStage]=useState(''),[failures,setFailures]=useState<Partial<Record<AdultSize,string>>>({}),[mods,setMods]=useState<ModProof|null>(null),[cohorts,setCohorts]=useState<Partial<Record<AdultSize,SizedCohort>>>({});
  const [adultEconomics,setAdultEconomics]=useState<AdultEconomics|null>(null);
  const [sampleSizes,setSampleSizes]=useState<AdultSize[]>([]),[sampleBusy,setSampleBusy]=useState<AdultSize|null>(null),[sampleFailures,setSampleFailures]=useState<Partial<Record<AdultSize,string>>>({}),[samples,setSamples]=useState<Partial<Record<AdultSize,AggregationSample>>>({});
@@ -37,6 +40,8 @@ export default function HistoricalWithdrawalReview(){
   let active=true;mounted.current=true;
   supabase.functions.invoke(endpoint,{body:{action:'capability'}}).then(async({data,error})=>{
    if(!active)return;const allowed=!error&&data?.readOnly===true&&data?.withdrawalReviewReadOnly===true;setEnabled(allowed);if(!allowed)return;
+   const signing=await supabase.functions.invoke(endpoint,{body:{action:"withdrawal_sign_status"}});
+   if(active&&!signing.error){try{setBlackDone(confirmedBlackPackage(await validateSigningStatus(signing.data)))}catch{}}
    const cap=adultWithdrawalCapabilities(data);setAdultSizes(cap.sizes);setSampleSizes(aggregationSampleCapabilities(data));
    const legacy=async()=>{const r=await supabase.functions.invoke(endpoint,{body:{action:'withdrawal_economic_summary'}});if(active&&!r.error){setEconomics(validateWithdrawalEconomics(r.data));setSubset(r.data?.subset??null)}};
    const adult=async()=>{if(!cap.economics)return;const r=await supabase.functions.invoke(endpoint,{body:{action:'withdrawal_adult_economic_review'}});if(active&&!r.error)setAdultEconomics(validateAdultWithdrawalEconomics(r.data))};
@@ -67,6 +72,10 @@ export default function HistoricalWithdrawalReview(){
  const chronology=economics&&cohort?.complete?prefixFeasibility({groups:economics.documentedByDate.map(d=>({actionDate:d.date,quantity:d.count})),pendingQuantity:economics.pendingQuantity,expectedWhole:economics.wholeQuantity},cohort,economics.provisionalByDate):null;
  const project:ReviewProjection|null=previewReview({economics,subset,cohort,now:clock});
  if(!enabled)return null;
+ const onStatus=(s:any)=>{setBlackDone(confirmedBlackPackage(s))};
+ if(blackDone)return <section aria-label="Исторический вывод из оборота" style={{display:'grid',gap:7,borderTop:'1px solid var(--border,#dbe2ea)',paddingTop:8,minWidth:0}}>
+  <b>Исторический вывод из оборота</b><details><summary>Завершено: чёрные бини · 2143 шт. · 108 документов</summary><GroupedWithdrawalPreview completed onStatus={onStatus}/></details><GreyWithdrawalPreview/>
+ </section>;
  return <section aria-label="Исторический вывод из оборота" style={{display:'grid',gap:7,borderTop:'1px solid var(--border,#dbe2ea)',paddingTop:8,minWidth:0}}><b>Исторический вывод из оборота · дистанционная продажа</b>{adultSizes.length>0&&<small>Чёрные бини 54, 56 и 58. Каждый размер проверяется отдельно; место отгрузки и связь с продажей подтверждаются отдельно.</small>}<section aria-label="Исторический вывод · размер 58" style={cardStyle}><b>Размер 58</b>{economics?<div style={{display:'grid',gap:3}}><b>Сверено по первичным отчётам: {economics.quantity} шт. · {economics.groups} групп · {money(economics.totalMinor)}</b><small>Ещё {economics.pendingQuantity} шт. · {money(economics.provisionalTotalMinor)} — предварительные начисления, закрывающий отчёт ожидается.</small><small>Общий предварительный объём: {economics.wholeQuantity} шт. · {money(economics.wholeTotalMinor)}. Владелец подтвердил продажу всей исторической партии; индивидуальная привязка КИЗ неизвестна. {economics.oneReturnInTransit?'Один возврат в пути требует отдельной сверки.':''}</small></div>:<small>Защищённая экономическая сводка пока не подтверждена.</small>}<small>Экономические основания, исторические КИЗ и место отгрузки должны быть подтверждены отдельно. Эта проверка ничего не списывает и не подписывает.</small><button type="button" className="signature-secondary-action" disabled={busy!==null||sampleBusy!==null} onClick={()=>void verify(58)}>Проверить исторические КИЗ и МОД</button>{busy===58&&<small role="status">{stage}…</small>}{failures[58]&&<small role="alert">{failures[58]} Данные не изменены.</small>}
  {mods&&<div><b>Зарегистрированные МОД: {mods.count}</b><small> · {when(mods.checkedAt)}. Не доказано место исторических отгрузок.</small>{mods.mods.length>0&&<details><summary>Места деятельности</summary>{mods.mods.map(m=><p key={m.fiasId} style={{overflowWrap:'anywhere',margin:'5px 0'}}>{m.address}</p>)}</details>}</div>}
  {cohort&&<ProofView cohort={cohort} now={clock}/>}
@@ -77,6 +86,7 @@ export default function HistoricalWithdrawalReview(){
  </section>
  {adultSizes.map(size=><section key={size} aria-label={'Исторический вывод · размер '+size} style={cardStyle}><b>Размер {size}</b><button type="button" className="signature-secondary-action" disabled={busy!==null||sampleBusy!==null} onClick={()=>void verify(size)}>Проверить исторические КИЗ {size} по датам</button>{busy===size&&<small role="status">{stage}…</small>}{failures[size]&&<small role="alert">{failures[size]} Данные не изменены.</small>}{cohorts[size]&&<ProofView cohort={cohorts[size]!} now={clock}/>} {adultEconomics&&<AdultEconomicView schedule={adultEconomics.sizes[size]} cohort={cohorts[size]??null} now={clock}/>} {samplePanel(size)}</section>)}
  {adultSizes.length>0&&!adultEconomics&&<small role="status">Общая экономическая сводка по трём размерам пока недоступна. Проверка КИЗ по датам работает отдельно.</small>}
- <GroupedWithdrawalPreview disabled={busy!==null||sampleBusy!==null}/>
+ <GroupedWithdrawalPreview disabled={busy!==null||sampleBusy!==null} onStatus={onStatus}/>
+ <GreyWithdrawalPreview disabled={busy!==null||sampleBusy!==null}/>
  <small>Состояние черновиков показано выше. Подпись и отправка требуют отдельного подтверждения.</small></section>;
 }

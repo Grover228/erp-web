@@ -3,7 +3,7 @@ import {useState,useRef,useEffect} from 'react';
 import {supabase} from '../supabase';
 import {groupedPreviewAction,validateGroupedPreview,groupedDraftPrepareAction,groupedDraftReadbackAction,validatePreparedDraft} from './groupedWithdrawalPreview.mjs';
 const money=(n:number)=>(n/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';
-export default function GroupedWithdrawalPreview({disabled=false}:{disabled?:boolean}){
+export default function GroupedWithdrawalPreview({disabled=false,completed=false,onStatus}:{disabled?:boolean;completed?:boolean;onStatus?:(status:any)=>void}){
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState<ReturnType<typeof validateGroupedPreview>>(null);
  const lock=useRef(false);
  const [draft,setDraft]=useState<Awaited<ReturnType<typeof validatePreparedDraft>>>(null);
@@ -46,12 +46,12 @@ export default function GroupedWithdrawalPreview({disabled=false}:{disabled?:boo
   }finally{lock.current=false;setBusy(false)}
  }
  return <section aria-label="Проект группового вывода" style={{display:'grid',gap:4,minWidth:0,borderTop:'1px solid var(--border,#dbe2ea)',paddingTop:8}}>
-  <b>Групповой проект · 2143 продажи</b><small>Проверка состава по отчётам Ozon и свежим данным ГИС. Без списания, подписи или отправки.</small>
-  <button type="button" className="signature-secondary-action" disabled={disabled||busy||draftBusy} onClick={()=>void preview()}>Подготовить проект 2143 продаж</button>
+  <b>{completed?"Завершённый пакет · 2143 продажи":"Групповой проект · 2143 продажи"}</b>{!completed&&<><small>Проверка состава по отчётам Ozon и свежим данным ГИС. Без списания, подписи или отправки.</small>
+  <button type="button" className="signature-secondary-action" disabled={disabled||busy||draftBusy} onClick={()=>void preview()}>Подготовить проект 2143 продаж</button></>}
   {busy&&<small role="status">Проверяем три исторические выборки и фактические даты…</small>}
   {error&&<small role="alert">{error}</small>}
-  {draft?.prepared&&'documents' in draft&&<div role="status"><b>Сохранён пакет: 108 черновиков · 2143 шт. · {money(60791328)}</b><small style={{display:'block'}}>Черновики сохранены. Статус подписи ниже.</small><small style={{display:'block',overflowWrap:'anywhere'}}>Отпечаток пакета: {draft.manifestHash}</small><details><summary>Сохранённые черновики (108)</summary>{draft.documents.map(d=><small key={d.id} style={{display:'block'}}>{d.date} · {d.reference} · {d.count} шт. · {money(d.totalMinor)}</small>)}</details></div>}
-  {draft?.prepared&&<WithdrawalBatchOwnerSigning/>}
+  {draft?.prepared&&'documents' in draft&&<div role="status"><b>{completed?"Сохранён пакет: 108 подтверждённых документов":"Сохранён пакет: 108 черновиков"} · 2143 шт. · {money(60791328)}</b><small style={{display:'block'}}>{completed?"Вывод подтверждён. Архив документов ниже.":"Черновики сохранены. Статус подписи ниже."}</small><small style={{display:'block',overflowWrap:'anywhere'}}>Отпечаток пакета: {draft.manifestHash}</small><details><summary>{completed?"Документы пакета (108)":"Сохранённые черновики (108)"}</summary>{draft.documents.map(d=><small key={d.id} style={{display:'block'}}>{d.date} · {d.reference} · {d.count} шт. · {money(d.totalMinor)}</small>)}</details></div>}
+  {draft?.prepared&&<WithdrawalBatchOwnerSigning onStatus={onStatus}/>}
   <button type="button" className="signature-secondary-action" disabled={busy||draftBusy} onClick={()=>void readback()}>Обновить сохранённые черновики</button>
   {draftBusy&&<small role="status">Проверяем журнал черновиков…</small>}{draftError&&<small role="alert">{draftError}</small>}
   {result&&<div role="status"><b>Проект проверен: {result.documentCount} документов · {result.count} шт. · {money(result.totalMinor)}</b><small style={{display:'block'}}>Не документы на подпись. Остаток 229 кодов вне проекта.</small>
