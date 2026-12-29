@@ -1,0 +1,9 @@
+# Media-only marketplace jobs
+A privileged, manually triggered server queue for resale products. The ERP web implementation and existing gallery editor are unchanged. The endpoint has a dedicated Vault token; no public or authenticated user access, no background publishing schedule. Use approved product assets only. 
+
+1. Insert immutable JPEG asset rows (UUID, base64 content, SHA-256 hex; max 1.35 MB per JPEG). Keep the original files separately. Insert one job per market and offer with exact ERP item UUID, expected Ozon product ID, reference SKU/ID and the explicit one-based common slide positions. Jobs are isolated by batch UUID.
+2. Call `public.marketplace_media_dispatch(job_id, 'preview')` as a privileged database operator. The worker confirms local/remote identity, reads current and reference galleries, uploads immutable assets to the existing product-images bucket and verifies their public bytes. `previewed` stores before/after, original color image, reference and selected common URLs.
+3. Review the complete preview, including intended reference and order. Only after explicit publication authorization call dispatch with `publish`. It re-reads both galleries, checks byte-identical assets and uses only the media-specific endpoints. Ozon shares the existing gallery edit fence.
+4. Call dispatch with `verify` after upstream processing. Exact ordered URLs and Ozon color image must match before state becomes `verified`. Rehosted images require visual review; count alone does not prove correct content. Never blindly repeat uncertain/sending states. Preserve historical job records.
+
+No stock, prices, descriptions, product-category or publication flags are written. One pending job per market/SKU. Disable the new endpoint by revoking the dedicated token/dispatch grant or pausing its deployment; never delete historical jobs. Design intentionally excludes a frontend change and unattended publication. 
