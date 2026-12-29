@@ -26,7 +26,7 @@ test('exact source adapter only reads correct route and validates hash; returns 
  const p=buildNightPackage(report,feed),source=p.rows[0],r=source.row;
  const content=new TextEncoder().encode('fixture-content'),signature=new TextEncoder().encode('fixture-sign');
  const response={readOnly:true,localOnly:true,exactSource:true,receiptsUnchanged:true,legalReady:false,sendEnabled:false,documentKey:r.documentKey,number:r.number,date:r.date,facts:{totalMinor:r.totalMinor},sellerFilename:'fixture.xml',sellerXmlHash:await hashBytes(content),sellerSignatureHash:await hashBytes(signature),contentBase64:Buffer.from(content).toString('base64'),signatureBase64:Buffer.from(signature).toString('base64')};
- let calls=0;const result=await checkNightPackageSource(source,async(endpoint,body)=>{calls++;assert.equal(endpoint,'edo-legacy-services-source-review');assert.deepEqual(body,{action:'review_legacy_service',documentKey:r.documentKey,documentNumber:r.sourceSelector});return {data:response}});
+ let calls=0;const result=await checkNightPackageSource(source,async(endpoint,body)=>{calls++;assert.equal(endpoint,'edo-audit-review-feed');assert.deepEqual(body,{action:'review_legacy_service',documentKey:r.documentKey,documentNumber:r.sourceSelector});return {data:response}});
  assert.deepEqual(result,{verified:true,legalReady:false,sendEnabled:false});assert.equal(calls,1);
  await assert.rejects(()=>checkNightPackageSource(source,async()=>({data:{...response,sellerXmlHash:'a'.repeat(64)}})),/Контроль хэшей/);
  await assert.rejects(()=>checkNightPackageSource(source,async()=>({data:{...response,sendEnabled:true}})),/не совпал/);

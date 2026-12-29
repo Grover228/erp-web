@@ -166,11 +166,11 @@ def run(browser,width):
     data={**scope,"version":"withdrawal-cohort-readonly-v1","article":f"bini-black-{size}","gtin":gtin,"complete":True,"expectedHistorical":expected,"confirmedHistorical":expected,"searchComplete":True,"exactComplete":True,"cohortDigest":"f"*64,"ownIntroducedExact":True,"preOctExactNoLocalOverlap":True,"noSpecialState":True,"eligibilityByDay":[{"date":"2026-07-01","count":expected}],"noIndividualSaleMapping":True}
     if width==390 and size==58:data.update(complete=False,confirmedHistorical=expected-1,cohortDigest=None,eligibilityByDay=None,ownIntroducedExact=False,preOctExactNoLocalOverlap=False,noSpecialState=False)
     if adult_fixture and width==390 and size==56:data["gtin"]="01234567890123"
-  elif url.path.endswith("/edo-audit-review-feed"):
+  elif url.path.endswith("/edo-audit-review-feed") and a=="audit_feed":
    assert a=="audit_feed";data=feed
   elif url.path.endswith("/edo-crpt-november-review"):
    assert a=="triage";data={"readOnly":True,"complete":True,"documents":[]}
-  elif url.path.endswith(("/edo-legacy-services-source-review","/edo-reconciliation-acts-source-review","/edo-returns-source-review")):
+  elif url.path.endswith("/edo-audit-review-feed") and a in ("review_legacy_service","review_act","review_return"):
    r=next(x for x in feed["rows"] if x["documentKey"]==b["documentKey"]);kind=r["sourceKind"]
    assert a=={"service":"review_legacy_service","act":"review_act","return":"review_return"}[kind]
    assert b["actKey" if kind=="act" else "documentNumber"]==r["sourceSelector"]

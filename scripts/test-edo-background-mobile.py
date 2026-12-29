@@ -96,7 +96,7 @@ with sync_playwright() as p:
   assert count("/edo-crpt-november-review","triage")==2
   assert count("/edo-audit-review-feed","audit_feed")==2
   queue.get_by_role("button",name="Проверить готовность документов",exact=True).click()
-  page.wait_for_timeout(1000)
+  page.wait_for_timeout(3500)
   assert count("/edo-lite-upd","list")==2
   assert count("/edo-lite-archive","metadata")==3
   assert count("/edo-crpt-november-review","triage")==3

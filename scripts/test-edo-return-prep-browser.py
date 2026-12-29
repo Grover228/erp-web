@@ -130,11 +130,11 @@ def run(browser,width):
       st["prepared"]=True
       data={"status":"pinned_for_manual_review","count":group["size"],"sendEnabled":False,"legalReady":False,"titles":[{"documentKey":k,"buyerHash":"f"*64,"issueDate":today.date().isoformat(),"acceptanceDate":next(r["date"] for r in rows if r["documentKey"]==k),"expiresAt":expiry.isoformat()} for k in group["documentKeys"]]}
      else:raise AssertionError("forbidden action "+a)
-  elif url.path.endswith("/edo-audit-review-feed"):
+  elif url.path.endswith("/edo-audit-review-feed") and a=="audit_feed":
    assert a=="audit_feed";data=feed
   elif url.path.endswith("/edo-crpt-november-review"):
    assert a=="triage";data={"readOnly":True,"complete":True,"documents":[]}
-  elif url.path.endswith(("/edo-legacy-services-source-review","/edo-reconciliation-acts-source-review","/edo-returns-source-review")):
+  elif url.path.endswith("/edo-audit-review-feed") and a in ("review_legacy_service","review_act","review_return"):
    r=next(x for x in feed["rows"] if x["documentKey"]==b["documentKey"]);kind=r["sourceKind"]
    assert a=={"service":"review_legacy_service","act":"review_act","return":"review_return"}[kind]
    assert b["actKey" if kind=="act" else "documentNumber"]==r["sourceSelector"]
