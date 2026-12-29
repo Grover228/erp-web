@@ -1,5 +1,6 @@
 import {useRef,useState} from "react";
 import {supabase} from "../supabase";
+import {uploadProductImage} from "../integrations/productImageUpload.mjs";
 import "./ozon-card-edit.css";
 
 type Gallery={before:string[];color:string};
@@ -54,11 +55,8 @@ export default function OzonGalleryEditor({offer,localId,kind,onGallery}:Props){
      throw Error("Каждое фото должно быть JPEG или PNG до 5 МБ.");
    const storage=supabase.storage.from("product-images");
    for(const file of files){
-     const name="ozon/"+crypto.randomUUID()+(file.type==="image/png"?".png":".jpg");
-     const {error}=await storage.upload(name,file,{contentType:file.type,cacheControl:"3600",upsert:false});
-     if(error)throw error;
-     const publicUrl=storage.getPublicUrl(name).data.publicUrl;
-     setImages(previous=>[...previous,publicUrl]);
+     const publicUrl=await uploadProductImage(storage,file);
+     setImages(previous=>previous.includes(publicUrl)||(mode==="append"&&gallery.before.includes(publicUrl))?previous:[...previous,publicUrl]);
    }
  }
  function move(index:number,offset:number){

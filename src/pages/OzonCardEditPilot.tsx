@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { supabase } from "../supabase";
+import {uploadProductImage} from "../integrations/productImageUpload.mjs";
 import "./ozon-card-edit.css";
 
 type Field = { id:number; name:string; type:string; value:string };
@@ -80,11 +81,7 @@ export default function OzonCardEditPilot({ localId }:{localId:string}) {
   async function upload(file:File){
     if(!["image/jpeg","image/png"].includes(file.type)||!file.size||file.size>5*1024*1024)throw Error("Нужен JPEG или PNG до 5 МБ.");
     const bucket=supabase.storage.from("product-images");
-    const ext=file.type==="image/png"?"png":"jpg";
-    const path=`ozon/${crypto.randomUUID()}.${ext}`;
-    const {error:e}=await bucket.upload(path,file,{contentType:file.type,cacheControl:"3600",upsert:false});
-    if(e)throw Error(e.message);
-    setNewImage(bucket.getPublicUrl(path).data.publicUrl);setPreview(null);
+    setNewImage(await uploadProductImage(bucket,file));setPreview(null);
   }
   async function submit(action:"submit"|"retry_photo"){
     const r=await call(action,action==="submit"?{changes,newImage,preview}:{});

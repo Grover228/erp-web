@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { supabase } from "../supabase";
+import {uploadProductImage} from "../integrations/productImageUpload.mjs";
 
 type Preview = { fingerprint: string; item: { primary_image: string; name: string; price: string }; needsSourceGrouping: boolean };
 
@@ -25,10 +26,8 @@ export default function OzonSalFiveImport({productId}: {productId:string}) {
     setPreview(undefined);
     void run(async()=>{
       if(file.type!=="image/png"||file.size>5*1024*1024||file.size===0)throw Error("Нужна зелёная обложка PNG до 5 МБ");
-      const bucket=supabase.storage.from("product-images"),path="ozon/sal-005/"+crypto.randomUUID()+".png";
-      const {error}=await bucket.upload(path,file,{contentType:"image/png",upsert:false});
-      if(error)throw error;
-      const {data:{publicUrl}}=bucket.getPublicUrl(path);
+      const bucket=supabase.storage.from("product-images");
+      const publicUrl=await uploadProductImage(bucket,file,"ozon/sal-005/");
       setPreview(await invoke({action:"sal5_preview",productId,cover:publicUrl}));
     });
   }

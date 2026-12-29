@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { supabase } from "../supabase";
+import {uploadProductImage} from "../integrations/productImageUpload.mjs";
 type Cat={description_category_id:number;type_id:number;label:string};
 type Attr={id:number;name:string;is_required:boolean;dictionary_id:number;attribute_complex_id?:number};
 type Value={id:number;value:string};
@@ -19,12 +20,8 @@ export default function OzonProductCardImport(){
       let uploaded=0;
       try{
         for(const file of photoFiles){
-          const extension=file.type==="image/png"?"png":"jpg";
-          const path=`ozon/${crypto.randomUUID()}.${extension}`;
-          const {error:uploadError}=await bucket.upload(path,file,{contentType:file.type,cacheControl:"3600",upsert:false});
-          if(uploadError)throw Error(uploadError.message);
-          const {data:{publicUrl}}=bucket.getPublicUrl(path);
-          setImages(previous=>[previous.trim(),publicUrl].filter(Boolean).join("\n"));
+          const publicUrl=await uploadProductImage(bucket,file);
+          setImages(previous=>previous.split(/\r?\n/).some(line=>line.trim()===publicUrl)?previous:[previous.trim(),publicUrl].filter(Boolean).join("\n"));
           uploaded++;
         }
       }finally{
