@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase";
+import OzonSal001PausePanel,{SAL001_CAMPAIGN} from "./OzonSal001PausePanel";
 type Metric = "views"|"clicks"|"toCart"|"orders"|"sales"|"expense";
 type Stats = Record<Metric,number|null>;
 type Campaign = {id:string;title:string;state:string;paymentType:string;type:string;placement?:string;from:string;to:string;createdAt:string};
@@ -37,6 +38,10 @@ export default function OzonAdvertising({onFinance}:{onFinance:()=>void}){
  const [from,setFrom]=useState(firstDay),[to,setTo]=useState(today),[report,setReport]=useState<Report|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState("");
  const [finance,setFinance]=useState<Finance[]|null>(null),[financeError,setFinanceError]=useState(""),[financeLoading,setFinanceLoading]=useState(false);
  const seq=useRef(0);
+ const [pilotOwner,setPilotOwner]=useState(false);
+ useEffect(()=>{let cancelled=false;void supabase.auth.getSession().then(async ({data})=>{const id=data.session?.user?.id;if(!id)return;const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(id));if(!cancelled)setPilotOwner(Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("")==="a7c9f470252ffcaf8fd7d64fcb3bf06cf67ea1552286df2e884d3952f9c49496");}).catch(()=>{});return()=>{cancelled=true;};},[]);
+ async function pilotInvoke(body:Record<string,string>){const {data,error}=await supabase.functions.invoke("ozon-advertising",{body});if(error||!data)throw Error("Операция не подтверждена");return data;}
+ function pilotVerified(state:string){setReport(old=>old?{...old,campaigns:old.campaigns.map(c=>c.id===SAL001_CAMPAIGN?{...c,state}:c)}:old);}
  const [receivedAt,setReceivedAt]=useState(""),[phrase,setPhrase]=useState<Phrases|null>(null),[phraseCampaign,setPhraseCampaign]=useState(""),[phraseLoading,setPhraseLoading]=useState(false),[phraseError,setPhraseError]=useState("");
  async function refresh(start=from,end=to){
   const n=++seq.current;
@@ -90,6 +95,7 @@ export default function OzonAdvertising({onFinance}:{onFinance:()=>void}){
  {!report.complete&&<p style={{color:"#b45309"}}>Список кампаний получен не полностью.</p>}
  {report.warnings.map(w=><p key={w.period.dateFrom} style={{color:"#b45309",fontSize:13}}>{w.period.dateFrom} – {w.period.dateTo}: {w.error}</p>)}
  {campaignRows.length===0?<p style={{color:"#64748b"}}>За выбранный период кампаний не найдено.</p>:<div style={{overflowX:"auto"}}><table style={{borderCollapse:"collapse",width:"100%",fontSize:14}}><thead><tr>{["Кампания","Статус","Расход","Показы","Клики","Корзины","Продано, шт.","Продажи с рекламы","Расход на продажу","ДРР"].map(x=><th key={x} style={{...cell,textAlign:"left",color:"#64748b"}}>{x}</th>)}</tr></thead><tbody>{campaignRows.map(c=>{const r=report.reported?rowById.get(c.id):null;return <tr key={c.id}><td style={{...cell,whiteSpace:"normal",minWidth:180}}><strong>{c.title||c.id}</strong><div style={{fontSize:12,color:"#64748b"}}>{c.from||c.createdAt.slice(0,10)} · {c.paymentType==="CPC"?"За клик":c.paymentType==="CPO"?"За заказ":c.paymentType}</div></td><td style={cell}>{states[c.state]||c.state.replace("CAMPAIGN_STATE_","")}</td><td style={cell}>{rub(r?.expense)}</td><td style={cell}>{count(r?.views)}</td><td style={cell}>{count(r?.clicks)}</td><td style={cell}>{count(r?.toCart)}</td><td style={cell}>{count(r?.orders)}</td><td style={cell}>{rub(r?.sales)}</td><td style={cell}>{rub(r?ratio(r.expense,r.orders):null)}</td><td style={cell}>{percent(r?ratio(r.expense,r.sales,100):null)}</td></tr>})}</tbody></table></div>}
+ {pilotOwner&&report.complete&&details.filter(c=>c.id===SAL001_CAMPAIGN&&c.type==="SKU"&&c.paymentType==="CPC").length===1&&<OzonSal001PausePanel invoke={pilotInvoke} onVerified={pilotVerified}/>}
  <p style={{color:"#64748b",fontSize:12}}>Сводка по оплате за клик; сумма продаж — не чистая выручка. Прочие виды кампаний показаны без статистики. «—» означает нет сведений, а не нулевой результат.</p></div>
  <div style={box}><h3 style={{margin:"0 0 8px"}}>Поисковые запросы</h3>
  <p style={{color:"#64748b",fontSize:13}}>Фразы, по которым покупатели кликнули на рекламу в поиске. Ozon не раскрывает все запросы с показами без кликов; формирование отдельного отчёта может занять время.</p>
