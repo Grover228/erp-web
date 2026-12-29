@@ -6,14 +6,14 @@ function fixture(opts={}){
  const calls={read:0,writes:[],finish:[],claims:[]};
  const row={id:'row',article,sku:'6693390039',reason:'candidate',remote_free:10,local_free:15};
  const input={
-  seller:'2755428',warehouse:wh,now:()=>now,
+  seller:'2755428',warehouse:wh,now:()=>now,promotionGate:async()=>({ok:!opts.promoBlocked,reason:"promotion_readback_unconfirmed"}),
   read:async()=>{calls.read++;const n=calls.read>=3?15:(calls.read===2&&opts.remoteChanged?9:10);return {complete:true,warehouse:{id:wh,isRfbs:false},stocks:[{article,sku:row.sku,present:n,free:n,reserved:0}],fetchedAt:new Date(now).toISOString()};},
   send:async(path,body)=>{calls.writes.push([path,body]);if(opts.timeout)throw Error('timeout');return {result:[{warehouse_id:Number(wh),offer_id:article,updated:true,errors:[]}]};},
   db:{control:async()=>({enabled:!opts.disabled,enabled_at:new Date(now).toISOString()}),
   preview:async()=>({runId:'run',counts:{candidate:1}}),
   candidates:async()=>[{...row,...opts.row}],
   blocked:async()=>opts.blocked?[article]:[],
-  isNewTransfer:async()=>!opts.old,
+  isNewTransfer:async()=>!(opts.old||opts.row?.reason==='reserve_review'),
   claim:async(id,fresh)=>{calls.claims.push([id,fresh]);return opts.claimBlocked?{status:'blocked',reason:'local_changed'}:{id:'attempt',warehouseId:wh,sku:row.sku,target:15,article};},
   finish:async(...args)=>calls.finish.push(args)}
  };
@@ -31,3 +31,5 @@ test('indeterminate write is recorded once and never retried here',async()=>{
  const [x,c]=fixture({timeout:true});assert.equal((await autoPublish(x)).status,'uncertain');assert.equal(c.writes.length,1);
  assert.deepEqual(c.finish,[['attempt','uncertain','transport_unknown']]);
 });
+
+test("blocked promotion never claims or publishes",async()=>{const [x,c]=fixture({promoBlocked:true});assert.equal((await autoPublish(x)).status,"promotion_opt_out_unconfirmed");assert.equal(c.claims.length,0);assert.equal(c.writes.length,0);});

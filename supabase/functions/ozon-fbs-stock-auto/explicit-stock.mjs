@@ -10,7 +10,7 @@ export function catalogFbs(row,job) {
  if(String(s.sku)!==job.sku||present===null||reserve===null||reserve>present)return null;
  return {present,reserve,free:present-reserve};
 }
-export async function explicitStock(job,{read,aggregate,allow,claim,send,finish}) {
+export async function explicitStock(job,{read,aggregate,allow,claim,send,finish,promotionGate}) {
  // Any indeterminate accepted/attempted write is never repeated.
  const check=async()=>{
   const w=await read(job.warehouse),r=w?.stocks?.filter(x=>x.article===job.article)??[];
@@ -24,6 +24,7 @@ export async function explicitStock(job,{read,aggregate,allow,claim,send,finish}
  if(current===null||!(await allow(job))){await finish(job,"blocked","stock_or_identity_unconfirmed","pending");return "blocked";}
  if(current===job.target){await finish(job,"verified","already_at_target","pending");return "verified";}
  if(current!==(job.target===0?job.expected_erp_free:0)){await finish(job,"blocked","ozon_changed","pending");return "blocked";}
+ if(job.target>0){const gate=await promotionGate({article:job.article,productId:job.external_product_id,sku:job.sku});if(gate?.ok!==true){await finish(job,"blocked",gate?.reason??"promotion_check_failed","pending");return "blocked";}}
  if(!(await claim(job)))return "occupied";
  let accepted=false;
  try{

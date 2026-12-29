@@ -5,6 +5,7 @@ const specs=[
 ["ozonSellerCredentials.ts","supabase/functions/_shared/ozonSellerCredentials.ts"],
 ["ozonSellerCredentialsLogic.mjs","supabase/functions/_shared/ozonSellerCredentialsLogic.mjs"],
 ["logic.mjs","supabase/functions/ozon-fbs-stock-auto/logic.mjs"],
+["promotion-opt-out-logic.mjs","supabase/functions/ozon-auto-add-opt-out/logic.mjs"],
 ["auto.mjs","supabase/functions/ozon-fbs-stock-auto/auto.mjs"],
 ["publication.mjs","supabase/functions/ozon-fbs-stock-auto/publication.mjs"],
 ["shared-auto.mjs","supabase/functions/ozon-fbs-stock-auto/shared-auto.mjs"],

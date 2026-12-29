@@ -1,7 +1,7 @@
 // Staged only. SQL control/claim wiring must be verified before activation.
 import {stockRequest,verifyWriteResult} from "./logic.mjs";
 const valid=x=>Number.isSafeInteger(x)&&x>=0;
-export async function sharedAutoPublish({warehouse,db,read,send,now=Date.now}){
+export async function sharedAutoPublish({warehouse,db,read,send,promotionGate,now=Date.now}){
  const ctrl=await db.control();
  if(ctrl?.mode!=="shared"||!ctrl.enabled)return {status:"disabled"};
  // The connector must first import latest Ozon orders and post local reserves.
@@ -11,8 +11,10 @@ export async function sharedAutoPublish({warehouse,db,read,send,now=Date.now}){
  const delayed=db.reconcileDelayed?await db.reconcileDelayed(remote):{status:"none"};
  if(delayed.status==="review_required")return {status:"delayed_review_required"};
  const plan=await db.previewShared(remote);
+ let promotionBlocked=null;
  for(const row of plan.changes){
   if(!valid(row.target)||!valid(row.previous)||!row.article||!row.sku||row.target===row.previous)continue;
+  if(row.target>0){const gate=await promotionGate({article:row.article,sku:row.sku});if(gate?.ok!==true){promotionBlocked={article:row.article,reason:gate?.reason??"promotion_check_failed"};continue;}}
   const fresh=await read(warehouse);
   const targets=fresh.stocks?.filter(x=>x.article===row.article&&String(x.sku)===String(row.sku))||[];
   const absent=row.initialZero===true&&targets.length===0?(fresh.initialZeros??[]).filter(x=>x.article===row.article&&String(x.sku)===String(row.sku)&&["aggregate_zero_warehouse_absent","targeted_complete_empty_warehouse_absent"].includes(x.source)):[];
@@ -35,5 +37,6 @@ export async function sharedAutoPublish({warehouse,db,read,send,now=Date.now}){
   await db.finish(claim.id,state,detail);
   return {status:state,article:row.article,quantity:row.target,...(delayed.status==="verified"?{delayedReconciled:delayed}:{})};
  }
+ if(promotionBlocked)return {status:"promotion_opt_out_unconfirmed",...promotionBlocked};
  return {status:"nothing_to_publish",...(delayed.status==="verified"?{delayedReconciled:delayed}:{})};
 }

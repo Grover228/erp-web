@@ -37,7 +37,7 @@ export function exactStockEvidence(remote,article,sku,warehouse){
  return [r.free,r.present,r.reserved].every(x=>Number.isSafeInteger(x)&&x>=0)&&r.present===r.free+r.reserved?r:null;
 }
 const reason=e=>typeof e?.message==="string"&&/^[a-z0-9_]{1,64}$/.test(e.message)?e.message:"source_not_confirmed";
-export async function processMarkedManifest({server,seller,warehouse,call,readWarehouse,manifest,fetcher=fetch,preview=false}){
+export async function processMarkedManifest({server,seller,warehouse,call,readWarehouse,manifest,fetcher=fetch,preview=false,promotionGate}){
  const product=one(await readRows(server.from("products").select("id,article,gtin,is_active").eq("id",manifest.product_id).eq("is_active",true).limit(2)));
  if(product.article==="bini-pink-36-40")throw Error("explicit_exclusion");
  const exclusion=await readRows(server.from("primary_marked_fbs_exclusions").select("article").eq("seller",seller).eq("article",product.article).limit(1));if(exclusion.length)throw Error("explicit_exclusion");
@@ -73,19 +73,20 @@ export async function processMarkedManifest({server,seller,warehouse,call,readWa
  const decision=primaryEnrollmentDecision({article:product.article,sku,active:true,exactMapping:true,activeCard:cardConfirmed,channelEnabled:true,primaryFree:free,explicitlyExcluded:false,paused:false,category:"marked",cohort:{article:product.article,sku,physicalConfirmed:true,ownershipConfirmed:true,current:true,available:Number(manifest.quantity)},alreadyEnrolled:!!scope});
  if(!decision.eligible||decision.target<1)throw Error("eligibility_unconfirmed");
  if(preview)return {status:"eligible",article:product.article,quantity:Number(manifest.quantity),applied:proof.applied,introduced:proof.introduced,proof:proof.proof};
+ const gate=await promotionGate({article:product.article,productId:external.ozon_product_id,sku});if(gate?.ok!==true)throw Error(gate?.reason??"promotion_check_failed");
  const {data,error}=await server.rpc("primary_marked_manifest_verify",{p_manifest:manifest.id,p_seller:seller,p_article:product.article,p_sku:sku,p_warehouse:Number(warehouse),p_codes:proof.proof,p_remote_zero:!!initialZero||!!row&&row.free===0&&row.present===0&&row.reserved===0});
  if(error||data!==manifest.id)throw Error("manifest_enrollment_unconfirmed");
  return {status:"verified",manifestId:manifest.id,article:product.article,quantity:Number(manifest.quantity),applied:proof.applied,introduced:proof.introduced};
 }
 // Called by existing stock worker before shared preview, bounded one manifest per run.
 // No external write; the normal worker subsequently claims and publishes PRIMARY availability.
-export async function autoEnrollMarked({server,seller,warehouse,call,readWarehouse,fetcher=fetch}){
+export async function autoEnrollMarked({server,seller,warehouse,call,readWarehouse,fetcher=fetch,promotionGate}){
  const ctl=await server.from("primary_marked_fbs_control").select("enabled").eq("seller",seller).limit(2);
  if(ctl.error||ctl.data?.length!==1||ctl.data[0].enabled!==true)return {status:"disabled"};
  const pending=await server.from("primary_marked_transfer_manifest").select("id,transfer_id,batch_id,product_id,quantity,gtin,state").in("state",["pending","review"]).lte("next_check_at",new Date().toISOString()).order("next_check_at").limit(1);
  if(pending.error||!Array.isArray(pending.data))return {status:"review"};
  if(!pending.data.length)return {status:"nothing_to_verify"};
  const manifest=pending.data[0];
- try{return await processMarkedManifest({server,seller,warehouse,call,readWarehouse,manifest,fetcher})}
+ try{return await processMarkedManifest({server,seller,warehouse,call,readWarehouse,manifest,fetcher,promotionGate})}
  catch(e){const code=reason(e);await server.rpc("primary_marked_manifest_retry",{p_manifest:manifest.id,p_reason:code}).catch(()=>{});return {status:"review",reason:code}}
 }

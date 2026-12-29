@@ -18,3 +18,23 @@ try{after=await getStatuses(api,products);}catch(error){errors.push({error:"Ит
 const rows=products.map(p=>stateFor(p,after));const pricesChanged=action==="disable_all"?products.filter(p=>{const b=before.get(p.product_id)?.signature,a=after.get(p.product_id)?.signature;return b!=null&&a!=null&&a!==b;}).map(p=>p.offer_id||String(p.product_id)):[];
 if(pricesChanged.length){errors.push({error:"При контрольном чтении обнаружено изменение цен или иных ценовых настроек: "+pricesChanged.join(", ")});}
 return {total:rows.length,disabled:rows.filter(p=>p.enabled===false).length,enabled:rows.filter(p=>p.enabled===true).length,unknown:rows.filter(p=>p.enabled===null).length,attempted,stopped,prices_changed:pricesChanged,errors,rows};}
+
+// Exact single-card gate. Never change a price field, never accept a missing/duplicate identity,
+// and never authorize publication until the API confirms DISABLED with the same price signature.
+export async function ensureProductOptOut(api,{article,productId=null,sku=null}){
+ if(typeof article!=="string"||!article.trim()||article.length>200)return {ok:false,reason:"promotion_identity_unconfirmed"};
+ try{
+  const current=await api("/v3/product/info/list",{offer_id:[article]});
+  const cards=current?.items??current?.result?.items;if(!Array.isArray(cards)||cards.length!==1||cards[0]?.offer_id!==article)return {ok:false,reason:"promotion_identity_unconfirmed"};
+  const card=cards[0],id=toId(card.id??card.product_id);if(productId!==null&&toId(productId)!==id)return {ok:false,reason:"promotion_identity_unconfirmed"};
+  if(sku!==null){const expected=String(toId(sku)),skus=[card.sku,...(Array.isArray(card.sources)?card.sources.map(x=>x.sku):[])].map(String);if(!skus.includes(expected))return {ok:false,reason:"promotion_identity_unconfirmed"};}
+  const products=[{product_id:id,offer_id:article}],before=(await getStatuses(api,products)).get(id);
+  if(before?.enabled==null||before.signature==null)return {ok:false,reason:"promotion_price_unconfirmed"};
+  if(before.enabled===false)return {ok:true,changed:false,productId:id};
+  let response;try{response=await api("/v1/product/import/prices",makePayload(products));}catch{return {ok:false,reason:"promotion_write_uncertain"};}
+  const accepted=response?.result;if(!Array.isArray(accepted)||accepted.length!==1||toId(accepted[0].product_id)!==id||accepted[0].updated!==true||!Array.isArray(accepted[0].errors)||accepted[0].errors.length!==0)return {ok:false,reason:"promotion_write_unconfirmed"};
+  const after=(await getStatuses(api,products)).get(id);if(after?.enabled!==false)return {ok:false,reason:"promotion_readback_unconfirmed"};
+  if(after.signature!==before.signature)return {ok:false,reason:"promotion_price_changed"};
+  return {ok:true,changed:true,productId:id};
+ }catch{return {ok:false,reason:"promotion_check_failed"};}
+}
