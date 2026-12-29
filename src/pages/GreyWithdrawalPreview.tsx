@@ -1,3 +1,4 @@
+import Grey56UtilizationReview from './Grey56UtilizationReview';
 import WithdrawalBatchOwnerSigning from './WithdrawalBatchOwnerSigning';
 import {useEffect,useRef,useState} from 'react';
 import {supabase} from '../supabase';
@@ -38,5 +39,6 @@ export default function GreyWithdrawalPreview({disabled=false}:{disabled?:boolea
   </div>}
   {draftBusy&&<small role="status">Проверяем и сохраняем серый пакет…</small>}
   {draft?.prepared&&<div role="status"><b>Серый пакет сохранён: 43 документа · 238 шт. · {money(draft.totalMinor)}</b><WithdrawalBatchOwnerSigning greyDraft={draft}/></div>}
+  <Grey56UtilizationReview disabled={disabled||busy||draftBusy}/>
  </section>
 }
