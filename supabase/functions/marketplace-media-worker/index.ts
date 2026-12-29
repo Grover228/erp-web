@@ -84,6 +84,8 @@ async function setState(db:any,id:string,prior:string,state:string,fields:Record
  if(!r)throw Error("job_state_changed");return r;
 }
 Deno.serve(async req=>{
+ // Retain the closed one-time endpoint behavior for all legacy callers.
+ if(!req.headers.has("X-Media-Worker-Token"))return reply({status:"closed",reason:"one_time_operation_completed"},410);
  if(req.method!=="POST")return reply({error:"method_not_allowed"},405);
  const url=env("SUPABASE_URL"),service=env("SUPABASE_SERVICE_ROLE_KEY");
  if(!url||!service)return reply({error:"configuration_missing"},503);
