@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import {useFbsMarkingTasks,taskLabel,type FbsMarkingTask} from "./useFbsMarkingTasks";
 import OzonFbsMarkingPanel from "./OzonFbsMarkingPanel";
 import {useTaskDisclosure} from "./useTaskDisclosure";
-import { supabase } from "../supabase";
+import {readFbsBackground,subscribeFbsBackground,invalidateFbsBackground} from "../integrations/fbsBackgroundRefresh";
 import DashboardFbsPicking from "./DashboardFbsPicking";
 import { openFbsLabelPreview,openYandexLabelPreview } from "./ozonFbsLabelPreview";
 import {useYandexFbsFeed,type YandexOrder} from "./useYandexFbsFeed";
@@ -21,6 +21,7 @@ const legacyPilot=(row:Posting)=>["awaiting_packaging","awaiting_deliver"].inclu
 
 export default function DashboardFbsTasks({ openOrders, openYandex, refreshed }: { openOrders: () => void; openYandex?:()=>void; refreshed: string | null }) {
   const [state, setState] = useState<{ data: Mirror | null; loading: boolean; failed: boolean }>({ data: null, loading: true, failed: false });
+  const [retry,setRetry]=useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [markingOpen,setMarkingOpen]=useState("");
   const [sessionProof,setSessionProof]=useState<Record<string,FbsMarkingTask>>({});
@@ -37,7 +38,7 @@ export default function DashboardFbsTasks({ openOrders, openYandex, refreshed }:
     const refresh = async () => {
       setState(previous => ({ ...previous, loading: true, failed: false }));
       try {
-        const result = await supabase.functions.invoke("ozon-order-sync", { body: { action: "dashboard_fbs" } });
+        const result = await readFbsBackground("ozon-order-sync", { action: "dashboard_fbs" });
         if (result.error || !Array.isArray(result.data?.rows) || !Number.isInteger(result.data?.total)) throw new Error("Не удалось обновить заказы ФБС.");
         if (!cancelled) {
           const data = result.data as Mirror;
@@ -50,9 +51,9 @@ export default function DashboardFbsTasks({ openOrders, openYandex, refreshed }:
       }
     };
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 120_000);
-    return () => { cancelled = true; window.clearInterval(interval); };
-  }, [refreshed]);
+    const unsubscribe=subscribeFbsBackground(()=>void refresh());
+    return () => { cancelled = true; unsubscribe(); };
+  }, [refreshed,retry]);
 
   const known=!!state.data?.fresh&&!state.loading&&!state.failed;
   const count=known?state.data!.total:null;
@@ -104,7 +105,7 @@ export default function DashboardFbsTasks({ openOrders, openYandex, refreshed }:
     {open&&<>
     <header className="production-dashboard-panel-header">
       <h2>Заказы FBS</h2>
-      <div><button type="button" className="production-fbs-open" onClick={openOrders}>Ozon</button>{openYandex&&<button type="button" className="production-fbs-open" onClick={openYandex}>Яндекс Маркет</button>}</div>
+      <div><button type="button" className="production-fbs-open" onClick={()=>{invalidateFbsBackground();setRetry(n=>n+1);window.dispatchEvent(new Event("erp:fbs-manual-refresh"))}}>Обновить Ozon</button><button type="button" className="production-fbs-open" onClick={openOrders}>Ozon</button>{openYandex&&<button type="button" className="production-fbs-open" onClick={openYandex}>Яндекс Маркет</button>}</div>
     </header>
     {state.failed ? <p role="status">Не удалось обновить заказы. {state.data ? "Ниже последние полученные данные." : "Откройте список заказов для проверки."}</p> : state.loading ? <p role="status">Обновляю заказы…</p> : null}
     {state.data && <p className="production-fbs-meta">
