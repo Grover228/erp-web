@@ -29,3 +29,12 @@ test('readback is not verified merely by count or rehosting',()=>{
  assert.equal(readback(plan,{pictures:plan.after,color:''}).matches,false);
  assert.equal(readback(plan,cur).unchanged,true);
 });
+import {imageGrid,verifyRehostedGrid} from '../supabase/functions/marketplace-media-worker/logic.mjs';
+const grid=(r,g,b)=>imageGrid({width:100,height:150,data:Uint8Array.from({length:100*150*4},(_,i)=>[r,g,b,255][i%4])});
+test('CDN similarity permits small compression difference and rejects swaps',()=>{
+ const src=[grid(20,90,140),grid(190,50,35),grid(45,200,85)];
+ const cdn=[grid(21,89,142),grid(189,50,36),grid(44,199,86)];
+ assert.equal(verifyRehostedGrid(src,cdn).matches,true);
+ assert.equal(verifyRehostedGrid(src,[cdn[1],cdn[0],cdn[2]]).matches,false);
+ assert.equal(verifyRehostedGrid([src[0],src[0]],[cdn[0],cdn[0]]).matches,false);
+});

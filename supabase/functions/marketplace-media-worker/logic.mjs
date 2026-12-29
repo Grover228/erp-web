@@ -43,3 +43,34 @@ export function readback(plan,current){
  const unchanged=eq(plan.before,current.pictures)&&plan.color===current.color;
  return {matches,unchanged,pictures:current.pictures,color:current.color,commonExact:plan.common.every((x,i)=>current.pictures[plan.newUrls.length+i]===x),countExact:current.pictures.length===plan.after.length};
 }
+
+// Compare re-encoded CDN images, not just different URL strings. Small normalized RGB
+// sample grid is tolerant of JPEG compression and proportional resizing, not slide swaps.
+export function imageGrid(decoded){
+ const {width:w,height:h,data}=decoded??{};
+ if(!Number.isInteger(w)||!Number.isInteger(h)||w<100||h<100||w*h>25000000||data?.length!==w*h*4)throw Error('image_decode_invalid');
+ const out=[];const cols=32,rows=48;
+ for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+  const rgb=[0,0,0];
+  for(let dy=0;dy<3;dy++)for(let dx=0;dx<3;dx++){
+   const px=Math.min(w-1,Math.floor((x+(dx+.5)/3)*w/cols)),py=Math.min(h-1,Math.floor((y+(dy+.5)/3)*h/rows)),i=(py*w+px)*4;
+   for(let c=0;c<3;c++)rgb[c]+=data[i+c];
+  }
+  out.push(...rgb.map(v=>v/9));
+ }
+ return {ratio:w/h,out};
+}
+export function gridDiff(a,b){
+ if(!a||!b||a.out.length!==b.out.length||Math.abs(a.ratio/b.ratio-1)>.015)return {mean:255,largeFraction:1};
+ let sum=0,large=0;for(let i=0;i<a.out.length;i++){const d=Math.abs(a.out[i]-b.out[i]);sum+=d;if(d>25)large++;}
+ return {mean:sum/a.out.length,largeFraction:large/a.out.length};
+}
+export function verifyRehostedGrid(expected,actual){
+ if(expected.length!==actual.length||!expected.length)return {matches:false,scores:[]};
+ const scores=actual.map((a,i)=>{
+  const self=gridDiff(expected[i],a);
+  const other=Math.min(255,...expected.map((e,j)=>j===i?255:gridDiff(e,a).mean));
+  return {...self,other,match:self.mean<=5&&self.largeFraction<=.05&&other-self.mean>=3}
+ });
+ return {matches:scores.every(s=>s.match),scores};
+}
