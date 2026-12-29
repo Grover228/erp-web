@@ -1,0 +1,49 @@
+import {useState,useRef,useEffect} from 'react';
+import {supabase} from '../supabase';
+import {getCryptoProCertificates,getCryptoProVerificationApi,signDocumentBytesWithCryptoPro} from '../integrations/cryptoproTest';
+import {verifyExactPersonalSignature,verifyOwnerCertificateChain,runCryptoStep} from '../integrations/edoRepresentativeCryptoReview.mjs';
+import {validateSigningStatus,canBegin,runOwnerSigning,refreshAccepted} from './withdrawalOwnerSigning.mjs';
+const labels:Record<string,string>={prepared:'Черновик',submitting:'Отправка не подтверждена',submitted:'Принят к обработке',confirmed:'Вывод подтверждён',rejected:'Отклонён',uncertain:'Требует сверки'};
+async function invoke(action:string,b:Record<string,unknown>={}){
+ const {data,error}=await supabase.functions.invoke('chz-bini-black58-cohort',{body:{action,...b}});
+ if(error)throw Error('Операция не подтверждена. Обновите статус; повторная отправка не выполняется.');
+ return data;
+}
+export default function WithdrawalBatchOwnerSigning(){
+ const [status,setStatus]=useState<any>(null),[busy,setBusy]=useState(false),[stage,setStage]=useState(''),[notice,setNotice]=useState(''),[certs,setCerts]=useState<Awaited<ReturnType<typeof getCryptoProCertificates>>>([]),[cert,setCert]=useState('');
+ const lock=useRef(false);
+ async function read(){const s=await validateSigningStatus(await invoke('withdrawal_sign_status'));setStatus(s);return s;}
+ useEffect(()=>{void read().catch(()=>setNotice('Статус пакетной подписи пока не доступен.'))},[]);
+ async function work(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setNotice('');try{await fn()}catch(e){setNotice(e instanceof Error?e.message:'Результат не подтверждён')}finally{lock.current=false;setBusy(false);setStage('')}}
+ async function choose(){await work(async()=>{const list=await getCryptoProCertificates();setCerts(list);setCert(list.find(x=>x.hasPrivateKey)?.thumbprint||'');if(!list.length)setNotice('Подключите Рутокен. Сертификат не найден.')})}
+ const patch=(id:string,data:any)=>setStatus((old:any)=>({...old,batch:{...old.batch,documents:old.batch.documents.map((d:any)=>d.id===id?{...d,state:data.state,externalId:data.externalId??d.externalId,upstreamStatus:data.upstreamStatus??d.upstreamStatus}:d)}}));
+ async function sign(){
+  if(!canBegin(status)||!cert)return;
+  const actual=status.batch.documents.filter((d:any)=>d.state==='prepared');
+  const info=certs.find(x=>x.thumbprint===cert);if(!info)return;
+  if(!window.confirm('Лично подтверждаете УКЭП и отправку выбранного неизменяемого пакета? Оставшиеся документы: '+actual.length+' · '+actual.reduce((n:number,d:any)=>n+d.count,0)+' кодов · '+(actual.reduce((n:number,d:any)=>n+d.totalMinor,0)/100).toLocaleString('ru-RU')+' ₽. Отпечаток '+status.batch.manifestHash.slice(0,12)+'… Честный знак обработает вывод из оборота.'))return;
+  await work(async()=>{
+   const {api:plugin}=await runCryptoStep('подключение КриптоПро',getCryptoProVerificationApi,25000);
+   await verifyOwnerCertificateChain({plugin,info,expectedInnHash:status.ownerInnHash,onStage:setStage});
+   const r=await runOwnerSigning({status,certificate:cert,confirmed:true,invoke,sign:signDocumentBytesWithCryptoPro,
+    verify:(base64:string,signature:string,hash:string,certificate:string,innHash:string)=>verifyExactPersonalSignature({plugin,contentBase64:base64,signatureBase64:signature,expectedXmlHash:hash,expectedThumbprint:certificate,expectedInnHash:innHash,onStage:setStage}),
+    onState:patch,onStage:setStage});
+   const latest=await read();
+   if(latest?.prepared&&latest.batch.documents.some((d:any)=>d.state==='submitted')){await refreshAccepted({status:latest,invoke,onState:patch,onStage:setStage});await read()}
+   setNotice(r.complete?'Пакет передан в ГИС. Проверьте итоговые состояния документов.':'Обработка остановлена. Сначала проверьте результаты; неизвестный документ повторно не отправляется.');
+  })
+ }
+ async function refresh(){await work(async()=>{const latest=await read();if(latest?.prepared){await refreshAccepted({status:latest,invoke,onState:patch,onStage:setStage});await read()}})}
+ if(status?.prepared===false)return null;
+ if(!status?.prepared)return <small>{notice||'Проверяем возможность пакетной подписи…'}</small>;
+ const docs=status.batch.documents,counts=docs.reduce((o:Record<string,number>,d:any)=>({...o,[d.state]:(o[d.state]||0)+1}),{});
+ return <section aria-label="Пакетная подпись исторического вывода" style={{display:'grid',gap:5,borderTop:'1px solid var(--border,#dbe2ea)',paddingTop:7}}>
+  <b>Пакетная подпись УКЭП · 108 документов</b>
+  <small>{Object.entries(counts).map(([state,n])=>labels[state]+': '+n).join(' · ')}</small>
+  {!status.signEnabled&&<small>Пакет сохранён. Подписание и отправка ещё не включены.</small>}
+  {canBegin(status)&&<><button type="button" disabled={busy} onClick={()=>void choose()}>Выбрать сертификат Рутокена</button>{certs.length>0&&<select aria-label="Сертификат Рутокена" value={cert} onChange={e=>setCert(e.target.value)}>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName}</option>)}</select>}<button type="button" disabled={busy||!cert} onClick={()=>void sign()}>Подписать и отправить пакет</button><small>Одно подтверждение пакета; КриптоПро подписывает каждый документ отдельно. Рутокен может запросить PIN.</small></>}
+  <button type="button" disabled={busy} onClick={()=>void refresh()}>Проверить результаты в ГИС</button>
+  {stage&&<small role="status">{stage}</small>}{notice&&<small role="status">{notice}</small>}
+  <details><summary>Результаты 108 документов</summary>{docs.map((d:any)=><small key={d.id} style={{display:'block',overflowWrap:'anywhere'}}>{d.date} · {d.reference} · {d.count} шт. · {labels[d.state]}{d.externalId?' · '+d.externalId:''}</small>)}</details>
+ </section>
+}

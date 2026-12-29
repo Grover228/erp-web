@@ -1,3 +1,4 @@
+import WithdrawalBatchOwnerSigning from './WithdrawalBatchOwnerSigning';
 import {useState,useRef,useEffect} from 'react';
 import {supabase} from '../supabase';
 import {groupedPreviewAction,validateGroupedPreview,groupedDraftPrepareAction,groupedDraftReadbackAction,validatePreparedDraft} from './groupedWithdrawalPreview.mjs';
@@ -49,7 +50,8 @@ export default function GroupedWithdrawalPreview({disabled=false}:{disabled?:boo
   <button type="button" className="signature-secondary-action" disabled={disabled||busy||draftBusy} onClick={()=>void preview()}>Подготовить проект 2143 продаж</button>
   {busy&&<small role="status">Проверяем три исторические выборки и фактические даты…</small>}
   {error&&<small role="alert">{error}</small>}
-  {draft?.prepared&&'documents' in draft&&<div role="status"><b>Сохранён пакет: 108 черновиков · 2143 шт. · {money(60791328)}</b><small style={{display:'block'}}>Черновики сохранены; возможность подписи пока не подключена.</small><small style={{display:'block',overflowWrap:'anywhere'}}>Отпечаток пакета: {draft.manifestHash}</small><details><summary>Сохранённые черновики (108)</summary>{draft.documents.map(d=><small key={d.id} style={{display:'block'}}>{d.date} · {d.reference} · {d.count} шт. · {money(d.totalMinor)}</small>)}</details></div>}
+  {draft?.prepared&&'documents' in draft&&<div role="status"><b>Сохранён пакет: 108 черновиков · 2143 шт. · {money(60791328)}</b><small style={{display:'block'}}>Черновики сохранены. Статус подписи ниже.</small><small style={{display:'block',overflowWrap:'anywhere'}}>Отпечаток пакета: {draft.manifestHash}</small><details><summary>Сохранённые черновики (108)</summary>{draft.documents.map(d=><small key={d.id} style={{display:'block'}}>{d.date} · {d.reference} · {d.count} шт. · {money(d.totalMinor)}</small>)}</details></div>}
+  {draft?.prepared&&<WithdrawalBatchOwnerSigning/>}
   <button type="button" className="signature-secondary-action" disabled={busy||draftBusy} onClick={()=>void readback()}>Обновить сохранённые черновики</button>
   {draftBusy&&<small role="status">Проверяем журнал черновиков…</small>}{draftError&&<small role="alert">{draftError}</small>}
   {result&&<div role="status"><b>Проект проверен: {result.documentCount} документов · {result.count} шт. · {money(result.totalMinor)}</b><small style={{display:'block'}}>Не документы на подпись. Остаток 229 кодов вне проекта.</small>

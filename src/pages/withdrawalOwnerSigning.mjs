@@ -1,0 +1,54 @@
+const hex=/^[a-f0-9]{64}$/,uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i,thumb=/^[A-F0-9]{40}$/;
+const states=new Set(['prepared','submitting','submitted','confirmed','rejected','uncertain']);
+const manifest='2683ed61eebba90b531a73296d55e884234359eb5840388133d288953ca745e6';
+const allocation='a57693aca91fe561a5e288ac076c5da26e95ff70eecffb127f22cb4e5672de1d';
+const sha=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+const requireThat=(v,m)=>{if(!v)throw Error(m)};
+const canonical=b=>JSON.stringify([b.id,b.proofHash,b.documents.map(d=>[d.id,d.payloadHash,d.count,d.totalMinor,d.date,d.reference])]);
+export async function validateSigningStatus(value,{expectedManifest=manifest,expectedAllocation=allocation}={}){
+ if(value?.prepared===false&&typeof value.signEnabled==='boolean'&&typeof value.sendEnabled==='boolean')return {prepared:false,signEnabled:false,sendEnabled:false};
+ const b=value?.batch;
+ requireThat(value?.prepared===true&&typeof value.signEnabled==='boolean'&&typeof value.sendEnabled==='boolean'&&value.signEnabled===value.sendEnabled&&hex.test(value.ownerInnHash)&&uuid.test(b?.id)&&b.manifestHash===expectedManifest&&b.allocationDigest===expectedAllocation&&hex.test(b.proofHash)&&b.documents?.length===108,'Пакет не подтверждён');
+ const ids=new Set(),refs=new Set();let q=0,m=0;
+ for(const d of b.documents){
+  const ref=d.date+'|'+d.reference;
+  requireThat(uuid.test(d.id)&&!ids.has(d.id)&&!refs.has(ref)&&hex.test(d.payloadHash)&&/^\d{4}-\d{2}-\d{2}$/.test(d.date)&&/^\d+$/.test(d.reference)&&Number.isSafeInteger(d.count)&&d.count>0&&Number.isSafeInteger(d.totalMinor)&&d.totalMinor>=0&&states.has(d.state)&&(!d.externalId||uuid.test(d.externalId))&&(!['submitted','confirmed','rejected'].includes(d.state)||uuid.test(d.externalId))&&!Object.keys(d).some(k=>!['id','date','reference','count','totalMinor','payloadHash','state','externalId','upstreamStatus'].includes(k)),'Строка пакета не подтверждена');
+  q+=d.count;m+=d.totalMinor;ids.add(d.id);refs.add(ref);
+ }
+ requireThat(q===2143&&m===60791328&&await sha(new TextEncoder().encode(canonical(b)))===b.manifestHash,'Итоги или контрольная сумма изменились');
+ return value;
+}
+export function canBegin(status){return status?.prepared===true&&status.signEnabled===true&&status.sendEnabled===true&&status.batch.documents.some(d=>d.state==='prepared')&&status.batch.documents.every(d=>['prepared','confirmed'].includes(d.state))}
+const prefix='withdrawal_sign_';
+export async function runOwnerSigning({status,certificate,confirmed,invoke,sign,verify,onState=()=>{},onStage=()=>{},validationScope={}}){
+ if(!confirmed)return {cancelled:true};
+ await validateSigningStatus(status,validationScope);requireThat(canBegin(status)&&thumb.test(certificate),'Пакет или сертификат пока не готовы');
+ const b=status.batch,scope={id:b.id,manifestHash:b.manifestHash};
+ const begin=await invoke(prefix+'begin',{...scope,certificate,explicitOwnerApproval:true});
+ requireThat(uuid.test(begin?.session)&&begin.manifestHash===b.manifestHash&&begin.allocationDigest===b.allocationDigest&&await sha(new TextEncoder().encode(canonical(begin)))===b.manifestHash&&begin.documents.every(d=>['prepared','confirmed'].includes(d.state)),'Состав изменился. Обновите пакет.');
+ const session=begin.session;let submitted=0;
+ try{
+  const todo=begin.documents.filter(d=>d.state==='prepared');
+  for(let i=0;i<todo.length;i++){
+   const d=todo[i];onStage('Документ '+(i+1)+' из '+todo.length);
+   const p=await invoke(prefix+'payload',{...scope,session,documentId:d.id});
+   requireThat(p?.documentId===d.id&&p.payloadHash===d.payloadHash&&p.certificate===certificate&&typeof p.base64==='string'&&p.base64.length<=350000&&p.base64.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(p.base64)&&await sha(Uint8Array.from(atob(p.base64),x=>x.charCodeAt(0)))===d.payloadHash,'Контрольная сумма документа не совпала');
+   let proof,signature;try{signature=await sign(p.base64,certificate);proof=await verify(p.base64,signature,d.payloadHash,certificate,status.ownerInnHash)}catch{return {stopped:'signature-refused',documentId:d.id,submitted}}
+   let r;
+   try{r=await invoke(prefix+'submit',{...scope,session,documentId:d.id,payloadHash:d.payloadHash,signature,proof})}catch{return {stopped:'uncertain',documentId:d.id,submitted}}
+   if(r?.documentId!==d.id||r.state!=='submitted'||!uuid.test(r.externalId))return {stopped:r?.state||'uncertain',documentId:d.id,submitted};
+   submitted++;onState(d.id,{state:'submitted',externalId:r.externalId});
+  }
+  return {submitted,complete:true};
+ }finally{try{await invoke(prefix+'close',{...scope,session})}catch{}}
+}
+export async function refreshAccepted({status,invoke,onState=()=>{},onStage=()=>{},validationScope={}}){
+ await validateSigningStatus(status,validationScope);
+ const b=status.batch,scope={id:b.id,manifestHash:b.manifestHash},todo=b.documents.filter(d=>['submitted','uncertain'].includes(d.state)&&uuid.test(d.externalId));
+ for(let i=0;i<todo.length;i++){
+  const d=todo[i];onStage('Проверяем ответ ГИС '+(i+1)+' из '+todo.length);
+  let r;try{r=await invoke(prefix+'refresh',{...scope,documentId:d.id})}catch{continue}
+  if(r?.documentId===d.id&&r.externalId===d.externalId&&states.has(r.state))onState(d.id,r);
+ }
+ return todo.length;
+}
