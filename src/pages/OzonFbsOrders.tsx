@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabase";
+import {invalidateFbsBackground} from "../integrations/fbsBackgroundRefresh";
 import { openFbsLabelPreview, readFbsArticlePreference, saveFbsArticlePreference } from "./ozonFbsLabelPreview";
 import {useFbsMarkingTasks,taskLabel,type FbsMarkingTask} from "./useFbsMarkingTasks";
 import OzonFbsMarkingPanel from "./OzonFbsMarkingPanel";
@@ -108,6 +109,7 @@ export default function OzonFbsOrders() {
       setLoading(true);
       setError("");
       if (firstPage) {
+        invalidateFbsBackground("ozon-fbs-marking-readonly");
         setMarkingOpen("");
         setConfirmedNoLabel([]);
         setSelected([]);
