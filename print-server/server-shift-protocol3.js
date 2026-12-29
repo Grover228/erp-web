@@ -358,7 +358,7 @@ function startQueueWorker() {
     if(!response.ok||result.ok!==true)throw Error("Printer wake signal unavailable");
     return result;
   };
-  console.log("Print queue worker: shift active 30s, idle wake RPC 60s");
+  console.log("Print queue worker: shift active 10s, idle wake RPC 60s");
   createShiftQueueWorker({getStatus,processQueueOnce,onError:e=>console.error("Shift status:",e.message)}).start();
 }
 
