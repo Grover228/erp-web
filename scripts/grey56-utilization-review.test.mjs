@@ -8,11 +8,15 @@ test('exact scoped read-only receipt; no extra/private values accepted',()=>{
  assert.equal(action,'withdrawal_grey56_utilization_preview');assert.equal(validateGrey56Utilization(f).reserved,4);
  for(const v of [{writeEnabled:true},{legalReady:true},{signEnabled:true},{sendEnabled:true},{quantity:2},{remainingBuyoutReserved:3},{closedGrey56:78},{cis:'secret'},{cohortDigest:'malformed'},{evidence:{...f.evidence,reason:'DISTANCE'}},{evidence:{...f.evidence,cis:'secret'}}])assert.equal(validateGrey56Utilization({...f,...v}),null)
 });
-test('UI has exactly one manual read-only call and no signing/data mutations',()=>{
+test('Preview remains read-only; persisted draft requires separate explicit consent',()=>{
  const s=readFileSync(new URL('../src/pages/Grey56UtilizationReview.tsx',import.meta.url),'utf8');
- assert.equal((s.match(/supabase.functions.invoke\(/g)||[]).length,1);
+ assert.equal((s.match(/supabase.functions.invoke\(/g)||[]).length,3);
+ const preview=s.slice(s.indexOf('async function check()'),s.indexOf('return <section'));
+ assert.equal((preview.match(/supabase.functions.invoke\(/g)||[]).length,1);
+ assert.match(s,/window.confirm\('Сохранить один черновик/);
+ assert.match(s,/action:'withdrawal_grey56_utilization_draft_prepare',expectedPayloadHash:fixed,explicitOwnerApproval:true/);
  assert.match(s,/body:\{action\}/);
- assert.doesNotMatch(s,/useEffect|\.insert\(|\.update\(|\.delete\(|\.rpc\(|withdrawal_sign_/);
+ assert.doesNotMatch(s,/\.insert\(|\.update\(|\.delete\(|\.rpc\(|withdrawal_sign_/);
  const parent=readFileSync(new URL('../src/pages/GreyWithdrawalPreview.tsx',import.meta.url),'utf8');
  assert.match(parent,/<Grey56UtilizationReview disabled=\{disabled\|\|busy\|\|draftBusy\}/);assert.match(parent,/<WithdrawalBatchOwnerSigning/);
 });

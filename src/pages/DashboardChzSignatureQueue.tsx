@@ -39,6 +39,7 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
    {active.fbsReady.length>0&&<div className="signature-incoming-card" aria-label="Готовые документы FBS"><b>Маркировка заказов FBS</b>{active.fbsReady.map(t=><div key={t.postingNumber}><small>{t.postingNumber} · {t.article}</small><button type="button" className="fbs-hat-pilot-order__action" onClick={()=>setPilotOpen(t.postingNumber)}>Документ готов к подписи</button></div>)}</div>}
    {active.historicReady.length>0&&<WithdrawalBatchOwnerSigning activeOnly/>}
    {active.historicGreyReady.length>0&&priority.historical.greyDraft&&<WithdrawalBatchOwnerSigning activeOnly greyDraft={priority.historical.greyDraft}/>}
+   {active.historicUtilReady.length===1&&priority.historical.utilDraft&&<WithdrawalBatchOwnerSigning activeOnly utilDraft={priority.historical.utilDraft} initialStatus={priority.historical.utilStatus}/>}
   </>}
   {pilotOpen&&<PilotHatModal key={pilotOpen} postingNumber={pilotOpen} onClose={()=>setPilotOpen("")} onState={()=>{}}/>}
   {batchEdoOpen&&active.individual.length>0&&<EdoBatchSigning candidates={active.individual} initialSelected={active.individual.map(c=>c.documentKey)} onClose={()=>{setBatchEdoOpen(false);void priority.incoming.reload()}}/>}

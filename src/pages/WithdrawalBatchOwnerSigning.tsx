@@ -9,12 +9,12 @@ async function invoke(action:string,b:Record<string,unknown>={}){
  if(error)throw Error('Операция не подтверждена. Обновите статус; повторная отправка не выполняется.');
  return data;
 }
-export default function WithdrawalBatchOwnerSigning({onStatus,greyDraft,activeOnly=false}:{onStatus?:(status:any)=>void;activeOnly?:boolean;greyDraft?:{manifestHash:string;allocationDigest:string;totalMinor:number}}={}){
- const grey=!!greyDraft,variant=grey?'grey':'black',scope=grey?{variant,expectedManifest:greyDraft!.manifestHash,expectedAllocation:greyDraft!.allocationDigest,expectedTotalMinor:greyDraft!.totalMinor}:{},documentCount=grey?43:108;
- const [status,setStatus]=useState<any>(null),[busy,setBusy]=useState(false),[stage,setStage]=useState(''),[notice,setNotice]=useState(''),[certs,setCerts]=useState<Awaited<ReturnType<typeof getCryptoProCertificates>>>([]),[cert,setCert]=useState('');
+export default function WithdrawalBatchOwnerSigning({onStatus,greyDraft,utilDraft,initialStatus,activeOnly=false}:{onStatus?:(status:any)=>void;activeOnly?:boolean;greyDraft?:{manifestHash:string;allocationDigest:string;totalMinor:number};utilDraft?:{manifestHash:string;allocationDigest:string;totalMinor:0};initialStatus?:any}={}){
+ const util=!!utilDraft,grey=!!greyDraft,variant=util?'util56':grey?'grey':'black',draft=utilDraft||greyDraft,scope=draft?{variant,expectedManifest:draft.manifestHash,expectedAllocation:draft.allocationDigest,expectedTotalMinor:draft.totalMinor}:{},documentCount=util?1:grey?43:108;
+ const [status,setStatus]=useState<any>(initialStatus??null),[busy,setBusy]=useState(false),[stage,setStage]=useState(''),[notice,setNotice]=useState(''),[certs,setCerts]=useState<Awaited<ReturnType<typeof getCryptoProCertificates>>>([]),[cert,setCert]=useState('');
  const lock=useRef(false);
- async function read(){const s=await validateSigningStatus(await invoke(grey?'withdrawal_grey_sign_status':'withdrawal_sign_status'),scope);setStatus(s);onStatus?.(s);return s;}
- useEffect(()=>{void read().catch(()=>setNotice('Статус пакетной подписи пока не доступен.'))},[]);
+ async function read(){const s=await validateSigningStatus(await invoke(util?'withdrawal_grey56_util_sign_status':grey?'withdrawal_grey_sign_status':'withdrawal_sign_status'),scope);setStatus(s);onStatus?.(s);return s;}
+ useEffect(()=>{if(initialStatus){setStatus(initialStatus);return;}void read().catch(()=>setNotice('Статус пакетной подписи пока не доступен.'))},[initialStatus]);
  async function work(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setNotice('');try{await fn()}catch(e){setNotice(e instanceof Error?e.message:'Результат не подтверждён')}finally{lock.current=false;setBusy(false);setStage('')}}
  async function choose(){await work(async()=>{const list=await getCryptoProCertificates();setCerts(list);setCert(list.find(x=>x.hasPrivateKey)?.thumbprint||'');if(!list.length)setNotice('Подключите Рутокен. Сертификат не найден.')})}
  const patch=(id:string,data:any)=>setStatus((old:any)=>({...old,batch:{...old.batch,documents:old.batch.documents.map((d:any)=>d.id===id?{...d,state:data.state,externalId:data.externalId??d.externalId,upstreamStatus:data.upstreamStatus??d.upstreamStatus}:d)}}));
@@ -22,7 +22,7 @@ export default function WithdrawalBatchOwnerSigning({onStatus,greyDraft,activeOn
   if(!canBegin(status)||!cert)return;
   const actual=status.batch.documents.filter((d:any)=>d.state==='prepared');
   const info=certs.find(x=>x.thumbprint===cert);if(!info)return;
-  if(!window.confirm('Лично подтверждаете УКЭП и отправку выбранного неизменяемого пакета? Оставшиеся документы: '+actual.length+' · '+actual.reduce((n:number,d:any)=>n+d.count,0)+' кодов · '+(actual.reduce((n:number,d:any)=>n+d.totalMinor,0)/100).toLocaleString('ru-RU')+' ₽. Отпечаток '+status.batch.manifestHash.slice(0,12)+'… Честный знак обработает вывод из оборота.'))return;
+  if(!window.confirm((util?'Лично подтверждаете УКЭП и отправку одного документа УТИЛИЗАЦИЯ серой шапки 56? ':'Лично подтверждаете УКЭП и отправку выбранного неизменяемого пакета? ')+' Оставшиеся документы: '+actual.length+' · '+actual.reduce((n:number,d:any)=>n+d.count,0)+' кодов'+(util?'. Без цены реализации.':' · '+(actual.reduce((n:number,d:any)=>n+d.totalMinor,0)/100).toLocaleString('ru-RU')+' ₽.')+' Отпечаток '+status.batch.manifestHash.slice(0,12)+'… Честный знак обработает вывод из оборота.'))return;
   window.dispatchEvent(new Event("erp:historical-signature-started"));
   try{await work(async()=>{
    const {api:plugin}=await runCryptoStep('подключение КриптоПро',getCryptoProVerificationApi,25000);
@@ -40,12 +40,12 @@ export default function WithdrawalBatchOwnerSigning({onStatus,greyDraft,activeOn
  if(!status?.prepared)return <small>{notice||'Проверяем возможность пакетной подписи…'}</small>;
  if(activeOnly&&!busy&&!canBegin(status))return null;
  const docs=status.batch.documents,counts=docs.reduce((o:Record<string,number>,d:any)=>({...o,[d.state]:(o[d.state]||0)+1}),{});
- return <section aria-label={grey?"Пакетная подпись серого исторического вывода":"Пакетная подпись исторического вывода"} style={{display:'grid',gap:5,borderTop:'1px solid var(--border,#dbe2ea)',paddingTop:7}}>
-  <b>{activeOnly?(grey?"Серый":"Чёрный")+" исторический вывод · готово "+(counts.prepared??0):"Пакетная подпись УКЭП · "+documentCount+" документов"}</b>
+ return <section aria-label={util?'Подпись утилизации серой 56':grey?"Пакетная подпись серого исторического вывода":"Пакетная подпись исторического вывода"} style={{display:'grid',gap:5,borderTop:'1px solid var(--border,#dbe2ea)',paddingTop:7}}>
+  <b>{activeOnly?(util?'Утилизация серой 56':grey?"Серый":"Чёрный")+" исторический вывод · готово "+(counts.prepared??0):(util?"Утилизация · 1 документ":"Пакетная подпись УКЭП · "+documentCount+" документов")}</b>
   {!activeOnly&&<small>{Object.entries(counts).map(([state,n])=>labels[state]+': '+n).join(' · ')}</small>}
   {!activeOnly&&!status.signEnabled&&<small>Пакет сохранён. Подписание и отправка ещё не включены.</small>}
   {canBegin(status)&&<><button type="button" disabled={busy} onClick={()=>void choose()}>Выбрать сертификат Рутокена</button>{certs.length>0&&<select aria-label="Сертификат Рутокена" value={cert} onChange={e=>setCert(e.target.value)}>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName}</option>)}</select>}<button type="button" disabled={busy||!cert} onClick={()=>void sign()}>Подписать и отправить пакет</button><small>Одно подтверждение пакета; КриптоПро подписывает каждый документ отдельно. Рутокен может запросить PIN.</small></>}
-  {!activeOnly&&!(grey?confirmedGreyPackage(status):confirmedBlackPackage(status))&&<button type="button" disabled={busy} onClick={()=>void refresh()}>Проверить результаты в ГИС</button>}
+  {!activeOnly&&!(util?docs.length===1&&docs[0].state==='confirmed'&&docs[0].upstreamStatus==='CHECKED_OK':grey?confirmedGreyPackage(status):confirmedBlackPackage(status))&&<button type="button" disabled={busy} onClick={()=>void refresh()}>Проверить результаты в ГИС</button>}
   {stage&&<small role="status">{stage}</small>}{notice&&<small role="status">{notice}</small>}
   {!activeOnly&&<details><summary>Результаты {documentCount} документов</summary>{docs.map((d:any)=><small key={d.id} style={{display:'block',overflowWrap:'anywhere'}}>{d.date} · {d.reference} · {d.count} шт. · {labels[d.state]}{d.externalId?' · '+d.externalId:''}</small>)}</details>}
  </section>
