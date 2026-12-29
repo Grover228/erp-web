@@ -1,7 +1,6 @@
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import {resolveSellerCredentials} from "../_shared/ozonSellerCredentials.ts";
-import {eq,uuid,safeOffer,photo,ozonGallery,yandexGallery,planGallery,payload,readback,imageGrid,verifyRehostedGrid} from "./logic.mjs";
-import jpeg from "npm:jpeg-js@0.4.4";
+import {eq,uuid,safeOffer,photo,ozonGallery,yandexGallery,planGallery,payload,readback} from "./logic.mjs";
 const env=(k:string)=>Deno.env.get(k)||"";
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 const yBase="https://api.partner.market.yandex.ru";
@@ -15,13 +14,16 @@ async function http(origin:string,path:string,key:Record<string,string>,body?:un
 }
 const checked=(r:any)=>{if(r.error)throw Error("database_error");return r.data};
 async function hash(bytes:Uint8Array){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("")}
-async function readGrid(url:string,origin:string){
+// Do not decode large JPEGs in the constrained Edge runtime. Capture only bytes
+// of the already verified public CDN URLs for a privileged local content comparison.
+async function captureImage(url:string,origin:string){
  if(!photo(url,origin))throw Error("readback_url_invalid");
  const r=await fetch(url,{headers:{Accept:"image/jpeg"},redirect:"error",signal:AbortSignal.timeout(12000)});
  if(!r.ok||Number(r.headers.get("content-length")||0)>5000000)throw Error("readback_image_unavailable");
  const bytes=new Uint8Array(await r.arrayBuffer());
  if(bytes.length>5000000||bytes[0]!==255||bytes[1]!==216)throw Error("readback_image_invalid");
- return imageGrid(jpeg.decode(bytes,{useTArray:true,formatAsRGBA:true,maxResolutionInMP:25,maxMemoryUsageInMB:128,tolerantDecoding:false}));
+ let b64="";for(let i=0;i<bytes.length;i+=32766)b64+=btoa(String.fromCharCode(...bytes.subarray(i,i+32766)));
+ return {url,sha256:await hash(bytes),b64};
 }
 async function assets(db:any,ids:string[],origin:string){
  if(!Array.isArray(ids)||!ids.length||ids.some(x=>!uuid(x))||new Set(ids).size!==ids.length)throw Error("invalid_asset_ids");
@@ -119,21 +121,21 @@ Deno.serve(async req=>{
   if(phase==="verify"){
    if(!j.plan)throw Error("plan_missing");
    let rb:any={...readback(j.plan,current),verification:"exact_urls"};
+   let capture:any[]=[];
    if(!rb.matches&&rb.countExact&&rb.commonExact&&j.plan.color===current.color&&!rb.unchanged&&j.market==="ozon"){
     try{
-     const expected=[],actual=[];
-     for(let i=0;i<j.plan.newUrls.length;i++){
-      expected.push(await readGrid(j.plan.newUrls[i],origin));
-      actual.push(await readGrid(current.pictures[i],origin));
-     }
-     const compared=verifyRehostedGrid(expected,actual);
-     rb={...rb,verification:"cdn_image_similarity",matches:compared.matches,similarity:compared.scores};
+     const source=checked(await db.from("marketplace_media_assets").select("id,sha256").in("id",j.asset_ids));
+     const expected=j.asset_ids.map((id:string)=>source.find((a:any)=>a.id===id)?.sha256);
+     const results=await Promise.all(j.plan.newUrls.map((_:string,i:number)=>captureImage(current.pictures[i],origin)));
+     const checks=results.map((r,i)=>({position:i+1,sha256:r.sha256,expected:expected[i],matches:r.sha256===expected[i]}));
+     rb={...rb,verification:"cdn_sha256",matches:checks.every(c=>c.matches),checks};
+     if(!rb.matches)capture=results.map((r,i)=>({...r,position:i+1}));
     }catch{rb={...rb,verification:"cdn_image_unavailable"}}
    }
    const status=rb.matches?"verified":"review";
    await setState(db,id,j.state,status,{readback:rb,issue:rb.matches?null:"exact_order_or_urls_not_confirmed"});
    if(j.market==="ozon"&&rb.matches)await db.from("ozon_gallery_edits").update({state:"verified",issue:null,updated_at:new Date().toISOString()}).eq("offer",j.offer).eq("request_id",id);
-   return reply({state:status});
+   return reply({state:status,...(capture.length?{capture}:{})});
   }
   const reference=await api.read(j.reference_offer,j.reference_ozon_id);
   if(phase==="preview"){
