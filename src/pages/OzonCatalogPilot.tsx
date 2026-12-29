@@ -66,7 +66,7 @@ export default function OzonCatalogPilot({ diagnostics = false }: { diagnostics?
    for(let i=0;i<offers.length;i+=20){
     const batch=offers.slice(i,i+20);
     setPhotoReport("Сверяю фото: "+(i+1)+"–"+(i+batch.length)+" из "+offers.length);
-    const {data,error}=await supabase.functions.invoke("ozon-card-photo-reconcile",{body:{action,offers:batch}});
+    const {data,error}=await supabase.functions.invoke("ozon-gallery-editor?route=photo-reconcile",{body:{action,offers:batch}});
     if(error||!Array.isArray(data?.results)){for(const offer of batch)issues.push({offer,error:error?.message||"Нет результата"});continue;}
     for(const result of data.results){
      if(result.state==="same")same++;

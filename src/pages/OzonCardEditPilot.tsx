@@ -62,7 +62,7 @@ export default function OzonCardEditPilot({ localId }:{localId:string}) {
     finally{setBusy(false);}
   };
   async function call(action:string,payload:Record<string,unknown>={}){
-    const {data,error:e}=await supabase.functions.invoke("ozon-card-edit-pilot",{body:{offer:"sal-001",localId,action,...payload}});
+    const {data,error:e}=await supabase.functions.invoke("ozon-gallery-editor?route=edit-pilot",{body:{offer:"sal-001",localId,action,...payload}});
     if(e){
       let message=e.message;
       try{const j=await (e as {context?:Response}).context?.json();if(j?.error)message=j.error;}catch{/* Preserve original error. */}

@@ -41,7 +41,7 @@ export default function OzonApiDiagnostics({ from, to }: { from: string; to: str
         } else {
           if (id === "turnover") lastTurnover.current = Date.now();
           try {
-            const { data, error: invokeError } = await supabase.functions.invoke("ozon-api-probe", {
+            const { data, error: invokeError } = await supabase.functions.invoke("ozon-api-connections?route=api-probe", {
               body: { method: id, payload: payloads[id] },
             });
             if (invokeError) {

@@ -51,7 +51,7 @@ function OzonSalDescriptionPilot(){
  async function invoke(action:"preview"|"submit"|"status"){
   setBusy(true);setStatus("");
   try{
-   const {data,error}=await supabase.functions.invoke("ozon-card-description-pilot",{body:{action,offer:"sal-001",...(action==="submit"?{before:preview?.before,after:preview?.after}:{})}});
+   const {data,error}=await supabase.functions.invoke("ozon-gallery-editor?route=description-pilot",{body:{action,offer:"sal-001",...(action==="submit"?{before:preview?.before,after:preview?.after}:{})}});
    if(error){const detail=await error.context?.json?.().catch(()=>null);throw Error(detail?.error||error.message);}
    if(action==="preview")setPreview(data);
    else{
