@@ -1,0 +1,11 @@
+{
+  "name": "ozon-fbs-sal-001-pilot",
+  "entrypoint_path": "index.ts",
+  "verify_jwt": true,
+  "files": [
+    {
+      "name": "index.ts",
+      "content": "Deno.serve(() => new Response(null, {status: 410, headers: {\"Cache-Control\":\"no-store\"}}));"
+    }
+  ]
+}

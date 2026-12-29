@@ -1,0 +1,10 @@
+{
+  "id": "87d0d043-bec3-4633-91c7-5f324eccd8e4",
+  "slug": "yandex-zero-shop-availability-once",
+  "version": 5,
+  "status": "ACTIVE",
+  "verify_jwt": true,
+  "import_map": false,
+  "bundle_sha256": "cfac8831d4fe373c036272be9b732561e417a9aa6c8f2cd31210988cb2e7cce2",
+  "archived_at": "2026-12-29"
+}

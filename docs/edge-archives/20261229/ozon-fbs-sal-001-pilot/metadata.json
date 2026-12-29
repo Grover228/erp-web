@@ -1,0 +1,10 @@
+{
+  "id": "b2029bb6-d4e0-4779-8128-d91801c6d441",
+  "slug": "ozon-fbs-sal-001-pilot",
+  "version": 14,
+  "status": "ACTIVE",
+  "verify_jwt": true,
+  "import_map": false,
+  "bundle_sha256": "e24f0d3911561e1cd510dda410c9c0a5188184088f3e735eb510dbb7aedd97da",
+  "archived_at": "2026-12-29"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "yandex-nine-inactive-media-once",
+  "entrypoint_path": "index.ts",
+  "verify_jwt": true,
+  "files": [
+    {
+      "name": "index.ts",
+      "content": "Deno.serve(()=>Response.json({status:'closed',reason:'one_time_operation_completed'},{status:410,headers:{'Cache-Control':'no-store'}}));"
+    }
+  ]
+}
