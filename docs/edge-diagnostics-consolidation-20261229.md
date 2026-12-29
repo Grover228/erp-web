@@ -1,0 +1,7 @@
+# Edge diagnostic consolidation candidate (not deployed)
+Base ERP348 efeae53e87a975a30cf5ec3b0dd90f1c58f11858. Existing functions retain original handler bodies, authentication and JWT settings; exact query selector routes diagnostics without request body rewrite.
+- ozon-promotions?diagnostic=ozon-promo-probe from ozon-promos-probe v18 (read-only)
+- chz-readonly-auth-test?diagnostic=legacy-auth-test from chz-auth-test v13 (demonstration environment ONLY)
+- yandex-badge-fbs-preview?diagnostic=key-scope from yandex-key-scope-readonly v3 (service-only)
+No change to frontend, data, cron, stock, signatures, credentials. Unknown/duplicate diagnostic values reject HTTP400 with zero upstream calls. Original targets v14/v13/v4 retained in private rollback. Old URLs still active until separately authorized deletion, no caller references in current app/cron/routines/views. External callers must update the URL if any exist. Original endpoints deleted only after actual staging/verification and approval. Test command: EDGE_DIAG_ROLLBACK=/path/live-rollback.json EDGE_DIAG_CANDIDATE=/path/candidate.json node --test scripts/edge-diagnostics-consolidation.test.mjs. Test uses synthetic external responses, never signs/sends or mutates market/ERP. Private archive SHA256 80484d69413e5624628b36b22e2fffcad37e9d90a2a8609864e3963d28be0752; candidate payload SHA256 ec25a3070f9400d9cdf3f0d82f7a96c2739edc6b17e9a803290df958453c24f6.
+Yandex preview's prior live dependency is isolated as preview-logic.mjs; production worker logic is not overwritten.
