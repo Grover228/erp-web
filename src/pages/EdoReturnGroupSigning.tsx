@@ -23,7 +23,7 @@ export default function EdoReturnGroupSigning({groups,onClose,onBusyChange,recov
  useEffect(()=>{mounted.current=true;dialog.current?.showModal();return()=>{mounted.current=false}},[]);
  useEffect(()=>{if(!busy)return;const tick=()=>{const now=Date.now();setElapsed(Math.floor((now-startAt.current)/1000));setStageElapsed(Math.floor((now-stageAt.current)/1000))};tick();const timer=window.setInterval(tick,1000);return()=>clearInterval(timer)},[busy]);
  const invoke=(endpoint:string,body:Record<string,unknown>)=>{if(!mounted.current)throw Error('Окно закрыто. Дальнейшие действия остановлены.');return supabase.functions.invoke(endpoint,{body})};
- const close=()=>{if(!lock.current){if(attempt.current)window.dispatchEvent(new Event("erp:signature-updated"));onClose()}};
+ const close=()=>{if(!lock.current){if(attempt.current)(window.dispatchEvent(new Event("erp:signature-updated")),window.dispatchEvent(new Event("erp:edo-incoming-updated")));onClose()}};
  function progress(x:Stage){if(!mounted.current)throw Error('Окно закрыто.');stageAt.current=Date.now();lastStage.current=x;setStageElapsed(0);setStage(x);if(x.documentKey)setRows(p=>({...p,[x.documentKey!]:x.phase as RowPhase}));}
  async function work(fn:()=>Promise<void>,legal=false){
   if(lock.current||!packet||attempt.current)return;
@@ -58,7 +58,7 @@ export default function EdoReturnGroupSigning({groups,onClose,onBusyChange,recov
    };
    if(recovery)await sendRecoverySignature(packet[0],checked,true,invoke,cryptoOps,progress);else await sendExactSignaturePacket(packet,checked,true,invoke,cryptoOps,progress);
    setFinished(true);
-   window.dispatchEvent(new Event('erp:signature-updated'));
+   (window.dispatchEvent(new Event('erp:signature-updated')),window.dispatchEvent(new Event('erp:edo-incoming-updated')));
   },true);
  }
  const confirmed=Object.values(rows).filter(x=>x==='confirmed').length;

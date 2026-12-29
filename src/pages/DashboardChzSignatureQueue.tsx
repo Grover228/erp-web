@@ -39,7 +39,9 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
  useEffect(()=>{if(!pilotKey)return;let ignore=false;const numbers=pilotKey.split("|");const refresh=()=>void callPilotTaskList(numbers).then(next=>{if(!ignore)setPilotProof(old=>({...old,...next}))}).catch(()=>{if(!ignore)setPilotProof(old=>({...old,...Object.fromEntries(numbers.map(n=>[n,null]))}))});refresh();window.addEventListener("erp:signature-updated",refresh);return()=>{ignore=true;window.removeEventListener("erp:signature-updated",refresh)}},[pilotKey]);
  const {open,toggle}=useTaskDisclosure(priority.summary.important,typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("erp_sign_queue")==="1");
  const lastRequest=useRef(0);
- useEffect(()=>{if(openRequest<=lastRequest.current)return;lastRequest.current=openRequest;if(!open)toggle();requestAnimationFrame(()=>document.getElementById("erp-signature-queue")?.scrollIntoView({block:"start"}));},[openRequest,open,toggle]);
+ const reloadEdo=()=>{void priority.edo.reload();void priority.incoming.reload();};
+ const direct=useRef(false);useEffect(()=>{if(!direct.current&&new URLSearchParams(window.location.search).get("erp_sign_queue")==="1"){direct.current=true;reloadEdo()}},[]);
+ useEffect(()=>{if(openRequest<=lastRequest.current)return;lastRequest.current=openRequest;reloadEdo();if(!open)toggle();requestAnimationFrame(()=>document.getElementById("erp-signature-queue")?.scrollIntoView({block:"start"}));},[openRequest,open,toggle]);
  const [mode,setMode]=useState<"single"|"batch">("single"),[code,setCode]=useState(""),[physical,setPhysical]=useState(false),[camera,setCamera]=useState(false);
  const [certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState(""),[signDoc,setSignDoc]=useState(""),[signConfirmed,setSignConfirmed]=useState(false);
  const lock=useRef(false),mounted=useRef(true);
@@ -86,9 +88,9 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
   });
  }
  const [batchEdoOpen,setBatchEdoOpen]=useState(false);
- const incomingReady=priority.incoming.data?.signable??[];
+ const incomingReady=priority.incoming.failed?[]:priority.incoming.data?.signable??[];
  const readyCount=incomingReady.length;
- const matrix=priority.incoming.data?.matrix;
+ const matrix=priority.incoming.failed?null:priority.incoming.data?.matrix;
  const incomingCount=priority.summary.incomingCount;
  const reviewCount=incomingCount==null?null:Math.max(0,incomingCount-readyCount);
  const outgoingCount=priority.summary.updCount;
@@ -99,8 +101,8 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
  const readyLabel=(n:number)=>n===1?"1 документ":n>=2&&n<=4?n+" документа":n+" документов";
  return <section id="erp-signature-queue" className="production-fbs-tasks" aria-label="На подпись" style={{display:"grid",gap:open?9:0,padding:open?undefined:0}}>
 
-  <button type="button" className="signature-priority-header signature-workbench-header" data-important={priority.summary.important} aria-expanded={open} onClick={()=>{toggle();if(!open&&!lock.current)void work(list);}}>
-   <span className="signature-priority-count"><b>На подпись</b>{readyCount>0&&<span className="signature-workbench-count">К проверке: {readyLabel(readyCount)}</span>}{reviewCount!==null&&reviewCount>0&&<small>{reviewCount} требуют проверки</small>}{outgoingCount>0&&<small>Исходящие УПД: {signatureUpdText(priority.summary)}</small>}{codeCount!==null&&codeCount>0&&<small>Маркировка: {codeCount} кодов</small>}{pilotTasks!==null&&pilotTasks.filter(t=>t.needsSignature).length>0&&<small>Маркированные FBS: {pilotTasks.filter(t=>t.needsSignature).length} требуют подготовки</small>}{pilotTasks===null&&<small>Заказы FBS: проверка не завершена</small>}{priority.summary.unknown&&<small>Часть статусов неизвестна</small>}{!priority.summary.important&&!priority.summary.unknown&&<small>Нет ожидающих документов</small>}</span>
+  <button type="button" className="signature-priority-header signature-workbench-header" data-important={priority.summary.important} aria-expanded={open} onClick={()=>{toggle();if(!open&&!lock.current){void work(list);reloadEdo();}}}>
+   <span className="signature-priority-count"><b>На подпись</b>{readyCount>0&&<span className="signature-workbench-count">К проверке: {readyLabel(readyCount)}</span>}{reviewCount!==null&&reviewCount>0&&<small>{reviewCount} требуют проверки</small>}{outgoingCount>0&&<small>Исходящие УПД: {signatureUpdText(priority.summary)}</small>}{codeCount!==null&&codeCount>0&&<small>Маркировка: {codeCount} кодов</small>}{pilotTasks!==null&&pilotTasks.filter(t=>t.needsSignature).length>0&&<small>Маркированные FBS: {pilotTasks.filter(t=>t.needsSignature).length} требуют подготовки</small>}{pilotTasks===null&&<small>Заказы FBS: проверка не завершена</small>}{priority.summary.unknown&&<small>Часть статусов неизвестна</small>}{!priority.summary.important&&!priority.summary.unknown&&<small>По последней проверке нет ожидающих документов</small>}<small>ЭДО: входящие {priority.incoming.checkedAt?new Date(priority.incoming.checkedAt).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"—"} · исходящие {priority.edo.checkedAt?new Date(priority.edo.checkedAt).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"по запросу"}</small></span>
    <span aria-hidden="true">{open?"−":"+"}</span>
   </button>
   {open&&pilotTasks!==null&&pilotTasks.length>0&&<div className="signature-incoming-card" aria-label="Маркировка заказов FBS">
@@ -108,6 +110,7 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
   </div>}
   {pilotOpen&&pilotTasks?.some(t=>t.postingNumber===pilotOpen&&t.needsSignature)&&<PilotHatModal key={pilotOpen} postingNumber={pilotOpen} onClose={()=>setPilotOpen("")} onState={next=>setPilotProof(old=>({...old,[pilotOpen]:next}))}/>}
   {open&&onOpenIncomingEdo&&<div className="signature-incoming-card" aria-label="Входящие ЭДО">
+   <small>ЭДО: входящие {priority.incoming.checkedAt?new Date(priority.incoming.checkedAt).toLocaleString("ru-RU"):"не проверены"} · исходящие {priority.edo.checkedAt?new Date(priority.edo.checkedAt).toLocaleString("ru-RU"):"не проверены"}. {priority.summary.edoCheckFailed?"Последняя проверка не подтверждена. ":""}Проверка документов: {priority.incoming.reviewedAt?new Date(priority.incoming.reviewedAt).toLocaleString("ru-RU"):"по запросу"}.</small><button type="button" className="signature-secondary-action" disabled={priority.incoming.loading} onClick={reloadEdo}>Обновить ЭДО</button>
    {readyCount>0?<><div className="signature-incoming-card__intro"><b>Готовы к подписи: {readyCount}</b><small>Сначала проверка, затем подтверждение Рутокеном.</small></div>
     <button type="button" className="signature-main-action" onClick={()=>setBatchEdoOpen(true)}>Подписать {readyLabel(readyCount)}</button>
    </>:incomingCount===0?<small>Входящие ЭДО: нет задач.</small>:<b>Входящие ЭДО: {incomingCount??"—"}</b>}

@@ -57,7 +57,7 @@ export default function EdoExactSourceReview({documentKey,disabled,onBusyChange,
  function applyStatus(r:any){
   if(!statusLabels[r.status]||preparationOnly&&!hasPreparationOnlyStatus(r,documentKey)){workflow.current=null;setWorkflowStatus(null);setStatus('unknown');throw Error('Маршрут подготовки не подтверждён');}
   setStatus(r.status);workflow.current=hasCurrentTitleWorkflow(r,documentKey)?r:null;setWorkflowStatus(workflow.current);if(signatureOnly&&!signatureStateMatches(workflow.current)){setBuyer(null);setTitleProof(null);setCerts([]);setThumb('')}
-  if(successful(r.status)||r.status==='provider_signed_archive')window.dispatchEvent(new Event('erp:signature-updated'));
+  if(successful(r.status)||r.status==='provider_signed_archive')(window.dispatchEvent(new Event('erp:signature-updated')),window.dispatchEvent(new Event('erp:edo-incoming-updated')));
   if(terminal(r.status)){attempt.current=true;setAttempted(true);setBuyer(null);setTitleProof(null);setCerts([]);setThumb('')}
   return r.status as string;
  }

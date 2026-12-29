@@ -1,36 +1,49 @@
 import {useEffect,useRef,useState,useCallback} from 'react';
 import {supabase} from '../supabase';
-import {validNightFeed} from './edoNightReview.mjs';
-import {readNextIncomingPreflights,type PreflightObservation} from './edoIncomingQueue.mjs';
 import {incomingSignatureSummary,type IncomingSignatureSummary} from './incomingSignature.mjs';
+import {EDO_INCOMING_INTERVAL_MS,dueIncomingRead,deferUntilNoDialog} from '../integrations/edoBackgroundCore.mjs';
 export function useIncomingSignature(enabled:boolean,ownerId:string|null=null){
- const [data,setData]=useState<IncomingSignatureSummary|null>(null),[loading,setLoading]=useState(false);
- const serial=useRef(0),busy=useRef(false),observations=useRef<PreflightObservation>(new Map()),preflightOwner=useRef<string|null>(null),reader=useRef<AbortController|null>(null),lastAutoAt=useRef(0);
- const [preflighting,setPreflighting]=useState(false);
- const safeIdle=()=>document.visibilityState==='visible'&&!document.querySelector('dialog[open]');
- const reload=useCallback(async()=>{
-  if(!enabled||!ownerId||busy.current)return;reader.current?.abort();reader.current=null;setPreflighting(false);if(preflightOwner.current!==ownerId){observations.current.clear();lastAutoAt.current=0;preflightOwner.current=ownerId;}busy.current=true;const n=++serial.current;setLoading(true);
-  try{const r=await supabase.functions.invoke('edo-lite-archive',{body:{action:'metadata',offsets:{incoming:0}}});if(r.error)throw Error('archive');
-   let triage=null,nightFeed=null;const base=incomingSignatureSummary(r.data,null);if(!base)throw Error('archive');
-   if(base.count>0){const t=await supabase.functions.invoke('edo-crpt-november-review',{body:{action:'triage'}});if(!t.error)triage=t.data;const f=await supabase.functions.invoke('edo-audit-review-feed',{body:{action:'audit_feed'}});if(!f.error)nightFeed=f.data;}
-   const next=incomingSignatureSummary(r.data,triage,nightFeed,observations.current);if(n===serial.current)setData(next);
-   // No background source reads during approved manual signing/preparation/recovery, or an open modal.
-   const active=!!next?.signable.length||!!next?.matrix?.groups.some(g=>g.signatureAvailable||g.preparationAvailable||g.recoveryAvailable||g.recoverySignatureAvailable||g.recoveryChild);
-   if(n===serial.current&&next?.normalizedQueue&&next.triageKnown&&validNightFeed(nightFeed)&&!active&&safeIdle()&&Date.now()-lastAutoAt.current>=120000){
-    const abort=new AbortController();reader.current=abort;
-    const snapshot=next.normalizedQueue,archive=r.data;
-    window.setTimeout(async()=>{
-     const valid=()=>n===serial.current&&!abort.signal.aborted&&safeIdle()&&preflightOwner.current===ownerId;
-     if(!valid())return;lastAutoAt.current=Date.now();setPreflighting(true);
-     try{const results=await readNextIncomingPreflights(archive,snapshot,observations.current,async(endpoint,body)=>{if(!valid())return {error:'stopped'};return supabase.functions.invoke(endpoint,{body})},{limit:4,automatic:true,signal:abort.signal,canContinue:valid});if(valid()&&results){observations.current=results;setData(incomingSignatureSummary(archive,triage,nightFeed,results));}}finally{if(n===serial.current){setPreflighting(false);reader.current=null;}}
-    },1200);
+ const [data,setData]=useState<IncomingSignatureSummary|null>(null),[loading,setLoading]=useState(false),[checkedAt,setCheckedAt]=useState<number|null>(null),[reviewedAt,setReviewedAt]=useState<number|null>(null),[failed,setFailed]=useState(false);
+ const serial=useRef(0),busy=useRef(false),busyFull=useRef(false),queuedAfter=useRef(false),lastAttempt=useRef(0),queuedFull=useRef(false),snapshot=useRef<IncomingSignatureSummary|null>(null);
+ const refresh=useCallback(async(full:boolean,afterOperation=false)=>{
+  if(!enabled||!ownerId)return;if(busy.current){if(full&&!busyFull.current)queuedFull.current=true;else if(afterOperation)queuedAfter.current=true;return}
+  if(!full&&!afterOperation&&!dueIncomingRead(lastAttempt.current,Date.now(),document.visibilityState==='visible'&&!document.querySelector('dialog[open]')))return;
+  busy.current=true;busyFull.current=full;lastAttempt.current=Date.now();const n=++serial.current;setLoading(true);
+  try{
+   const r=await supabase.functions.invoke('edo-lite-archive',{body:{action:'metadata',offsets:{incoming:0}}});if(r.error)throw Error('archive');
+   const base=incomingSignatureSummary(r.data,null);if(!base)throw Error('archive');
+   let next=base;
+   if(full&&base.count>0){
+    let triage=null,nightFeed=null;const t=await supabase.functions.invoke('edo-crpt-november-review',{body:{action:'triage'}});if(!t.error)triage=t.data;
+    const f=await supabase.functions.invoke('edo-audit-review-feed',{body:{action:'audit_feed'}});if(!f.error)nightFeed=f.data;
+    next=incomingSignatureSummary(r.data,triage,nightFeed)??base;
    }
-  }catch{if(n===serial.current)setData(null)}finally{if(n===serial.current){setLoading(false);busy.current=false}}
+   if(n!==serial.current||(!full&&document.querySelector("dialog[open]")))return;
+   // A notification read cannot renew title/source proof. Preserve old detailed review only
+   // while the pending identities/statuses are unchanged; explicit work rechecks all sources.
+   const old=snapshot.current;const key=(x:IncomingSignatureSummary|null)=>JSON.stringify(x?.docs.map(d=>[d.documentKey,d.status,d.needsOurSignature]).sort()??null);
+   if(!full&&old&&key(old)===key(base))next=old;
+   else if(!full)setReviewedAt(null);
+   snapshot.current=next;setData(next);setCheckedAt(Date.now());setFailed(false);
+   if(full)setReviewedAt(Date.now());
+  }catch{if(n===serial.current&&(full||!document.querySelector("dialog[open]")))setFailed(true)}
+  finally{if(n===serial.current){busy.current=false;busyFull.current=false;setLoading(false);if(queuedFull.current){queuedFull.current=false;queuedAfter.current=false;void refresh(true)}else if(queuedAfter.current){queuedAfter.current=false;window.dispatchEvent(new Event("erp:edo-incoming-updated"))}}}
  },[enabled,ownerId]);
- useEffect(()=>{if(!enabled||!ownerId){++serial.current;reader.current?.abort();observations.current.clear();lastAutoAt.current=0;preflightOwner.current=null;setData(null);setLoading(false);setPreflighting(false);return}
-  const initial=window.setTimeout(()=>void reload(),0);const refresh=()=>{if(document.visibilityState==='visible')void reload()};
-  const timer=setInterval(refresh,120000);window.addEventListener('focus',refresh);window.addEventListener('erp:signature-updated',refresh);document.addEventListener('visibilitychange',refresh);
-  return()=>{++serial.current;reader.current?.abort();observations.current.clear();lastAutoAt.current=0;preflightOwner.current=null;busy.current=false;clearTimeout(initial);clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('erp:signature-updated',refresh);document.removeEventListener('visibilitychange',refresh)};
- },[enabled,ownerId,reload]);
- return {data:enabled&&preflightOwner.current===ownerId?data:null,loading,preflighting,reload};
+ const reload=useCallback(()=>refresh(true),[refresh]);
+ useEffect(()=>{
+  ++serial.current;busy.current=false;busyFull.current=false;queuedFull.current=false;queuedAfter.current=false;snapshot.current=null;lastAttempt.current=0;setData(null);setCheckedAt(null);setReviewedAt(null);setFailed(false);setLoading(false);
+  if(!enabled||!ownerId)return;
+  const notification=()=>void refresh(false);
+  // Notification metadata only. Ordinary focus uses the 30-minute TTL, never triage/audit.
+  const initial=window.setTimeout(notification,0);const timer=window.setInterval(notification,EDO_INCOMING_INTERVAL_MS);
+  window.addEventListener('focus',notification);document.addEventListener('visibilitychange',notification);
+  // Only actual EDO workflow events, not generic FBS/marking changes.
+  const deferred=deferUntilNoDialog(()=>void refresh(false,true),{
+   isOpen:()=>!!document.querySelector("dialog[open]"),
+   observe:check=>{const observer=new MutationObserver(check);observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["open"]});return()=>observer.disconnect()}
+  });
+  const afterDocument=()=>deferred.request();window.addEventListener('erp:edo-incoming-updated',afterDocument);
+  return()=>{++serial.current;busy.current=false;busyFull.current=false;queuedFull.current=false;queuedAfter.current=false;deferred.cancel();window.clearTimeout(initial);window.clearInterval(timer);window.removeEventListener('focus',notification);document.removeEventListener('visibilitychange',notification);window.removeEventListener('erp:edo-incoming-updated',afterDocument)};
+ },[enabled,ownerId,refresh,reload]);
+ return {data:enabled&&ownerId?data:null,loading,preflighting:false,reload,checkedAt,reviewedAt,failed};
 }

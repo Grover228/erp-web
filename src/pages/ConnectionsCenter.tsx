@@ -1,4 +1,6 @@
 import {useEffect,useRef,useState} from "react";
+import {useUpdList} from "./OzonFboUpdPanel";
+import {edoAuthorizationGate} from "./connectionsNavigation.mjs";
 import {supabase} from "../supabase";
 import OzonApiConnections from "./OzonApiConnections";
 import TochkaAcquiringConnection from "./TochkaAcquiringConnection";
@@ -81,6 +83,7 @@ function YandexConnection({onOpen}:{onOpen:()=>void}){
  </div>;
 }
 export function EdoConnection({authEnabled,onOpen,onRenewed,compact=false,disabled=false,refreshRequest=0,onBusyChange,onStatusChange}:{authEnabled:boolean|null;onOpen?:()=>void;onRenewed:()=>Promise<unknown>;compact?:boolean;disabled?:boolean;refreshRequest?:number;onBusyChange?:(busy:boolean)=>void;onStatusChange?:(authorized:boolean|null)=>void}){
+ const gateFeed=useUpdList(true,true);authEnabled=gateFeed.error?null:gateFeed.result?edoAuthorizationGate(gateFeed.result):authEnabled;
  const [status,setStatus]=useState<{authorized:boolean;expiresAt:string|null}|null>(null),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
  const lock=useRef(false),mounted=useRef(true);
  useEffect(()=>{onStatusChange?.(status?.authorized??null)},[status,onStatusChange]);
@@ -88,13 +91,7 @@ export function EdoConnection({authEnabled,onOpen,onRenewed,compact=false,disabl
  function working(value:boolean){if(mounted.current){setBusy(value);onBusyChange?.(value)}}
  async function refresh(){if(lock.current)return;lock.current=true;working(true);setNotice("");try{setStatus(parseAuthorizationStatus(await call("auth_status")))}catch{setStatus(null);setNotice("Статус авторизации ЭДО не подтверждён.")}finally{lock.current=false;working(false)}}
  useEffect(()=>{void refresh()},[refreshRequest]);
- // Archive login is a working tool, not a hidden integration setting.
- useEffect(()=>{
-  if(!compact)return;
-  const onVisible=()=>{if(document.visibilityState==="visible")void refresh()};
-  window.addEventListener("focus",onVisible);document.addEventListener("visibilitychange",onVisible);
-  return()=>{window.removeEventListener("focus",onVisible);document.removeEventListener("visibilitychange",onVisible)};
- },[compact]);
+ // Exact session expiry and explicit actions remain; no focus-driven duplicate auth_status.
  useEffect(()=>{
   if(!compact||status?.authorized!==true||!status.expiresAt)return;
   const remaining=Date.parse(status.expiresAt)-Date.now();

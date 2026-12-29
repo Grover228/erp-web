@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {isVerifiedReadyToSign,isVerifiedFinalUpd} from "./fboDocumentsStage.mjs";
 import {edoInvokeErrorMessage} from "./edoInvokeError.mjs";
 import {supabase} from "../supabase";
+import {createEdoSnapshot} from "../integrations/edoBackgroundCore.mjs";
 import {getCryptoProCertificates,signDocumentBytesWithCryptoPro,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
 
 type Upd={id:string;selection_id:string;original_filename:string;filename:string;order_number:string;document_number:string;document_date:string;quantity:number;status:string;edo_id?:string;upstream_status?:number|null;last_error?:string;autoPrepareEligible?:boolean};
@@ -34,23 +35,29 @@ function automaticPreparation(row:Upd){
  const task=invoke("auto_prepare",{id:row.id,edoId:row.edo_id}).then(r=>{if(r.document?.status==="ready_to_sign")window.dispatchEvent(new Event("erp:edo-upd"));return r}).catch(()=>null);
  autoPreparations.set(key,task);return task;
 }
-export function useUpdList(enabled=true){
- const [result,setResult]=useState<Reply|null>(null),[error,setError]=useState("");
- const request=useRef(0);
- async function reload(){const id=++request.current;try{
+const updSnapshot=createEdoSnapshot<Reply>();
+supabase.auth.onAuthStateChange((event,session)=>{updSnapshot.scope(event==="SIGNED_OUT"?null:session?.user.id??null)});
+async function loadOutgoing(force=false){
+ const {data,error}=await supabase.auth.getSession();const owner=data.session?.user.id;
+ if(error||!owner)return null;
+ updSnapshot.scope(owner);
+ return updSnapshot.read(async()=>{
   const r=await invoke("list");if(!Array.isArray(r.documents))throw Error("Список не подтверждён");
-  if(id!==request.current)return null;
-  setResult(r);setError("");
   if(r.autoPrepareEnabled===true){
    const initialized=await Promise.all(r.documents.filter(x=>x.autoPrepareEligible===true).map(automaticPreparation));
    const updates=new Map(initialized.filter(x=>x?.document).map(x=>[x!.document!.id,x!.document!]));
-   if(updates.size&&id===request.current){const next={...r,documents:r.documents.map(x=>updates.get(x.id)||x)};setResult(next);return next;}
+   if(updates.size)return {...r,documents:r.documents.map(x=>updates.get(x.id)||x)};
   }
   return r;
- }catch(e){if(id===request.current){setResult(null);setError(e instanceof Error?e.message:"ЭДО недоступен");}return null}}
- useEffect(()=>{if(!enabled){setResult(null);setError("");return;}void reload();const refresh=()=>{void reload()};window.addEventListener("focus",refresh);window.addEventListener("erp:edo-upd",refresh);const timer=window.setInterval(refresh,60000);return()=>{window.removeEventListener("focus",refresh);window.removeEventListener("erp:edo-upd",refresh);window.clearInterval(timer);request.current++;}},[enabled]);
- return {result,error,reload};
+ },{force});
 }
+export function useUpdList(enabled=true,loadOnEntry=true){
+ const [snapshot,setSnapshot]=useState(updSnapshot.get);
+ useEffect(()=>{if(!enabled)return;const unsubscribe=updSnapshot.subscribe(setSnapshot);if(loadOnEntry)void loadOutgoing();return unsubscribe},[enabled,loadOnEntry]);
+ const reload=()=>enabled?loadOutgoing(true):Promise.resolve(null);
+ return {result:enabled?snapshot.result:null,error:enabled?snapshot.error:"",checkedAt:enabled?snapshot.checkedAt:null,reload};
+}
+
 function base64(bytes:Uint8Array){let s="";for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)}
 export function EdoUpdQueue(){
  const {result,error}=useUpdList();
@@ -76,7 +83,7 @@ export default function OzonFboUpdPanel({selectionId,completed,feed}:{selectionI
  useEffect(()=>{if(row?.id||result?.authEnabled||result?.draftEnabled)void invoke("auth_status").then(r=>setAuthorized(r.authorized===true)).catch(()=>setAuthorized(null))},[row?.id,result?.authEnabled,result?.draftEnabled]);
  async function refreshDraft(){await work(async()=>{if(!row?.edo_id)return;setDiagnostic(null);const r=await invoke("refresh",{id:row.id});setDiagnostic(r);setNotice(r.autoPrepared===true?"Сверка пройдена. УПД автоматически перемещён в «На подпись». Отправки не было.":r.diagnosticApproved===true?"Сверка пройдена. Черновик остаётся неподписанным.":r.remoteStatus===0?"Черновик найден. Проверьте результаты сверки.":"Статус ЭДО получен; проверьте результаты.")})}
 
- async function work(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setNotice("");try{await fn();await reload();window.dispatchEvent(new Event("erp:edo-upd"))}catch(e){setNotice(e instanceof Error?e.message:"Не удалось выполнить операцию")}finally{lock.current=false;setBusy(false)}}
+ async function work(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setNotice("");try{await fn();await reload()}catch(e){setNotice(e instanceof Error?e.message:"Не удалось выполнить операцию")}finally{lock.current=false;setBusy(false)}}
  async function upload(file:File){await work(async()=>{if(file.size>2*1024*1024)throw Error("XML больше 2 МБ");const r=await invoke("import",{selectionId,filename:file.name,xmlBase64:base64(new Uint8Array(await file.arrayBuffer()))});setNotice(r.document?"УПД проверен и сохранён":"Сохранение не подтверждено")})}
  async function loadCerts(){await work(async()=>{const now=Date.now(),valid=(await getCryptoProCertificates()).filter(c=>c.hasPrivateKey&&Date.parse(c.validFrom)<=now&&Date.parse(c.validTo)>now);setCerts(valid);setThumb(valid.length===1?valid[0].thumbprint:"");if(!valid.length)throw Error("Нет действующего сертификата УКЭП")})}
  async function authorize(){

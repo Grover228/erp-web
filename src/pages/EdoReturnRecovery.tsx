@@ -8,7 +8,7 @@ const stages:Record<string,string>={status:'Сверяем остановлен�
 export default function EdoReturnRecovery({group,onClose}:{group:Group;onClose:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),lock=useRef(false),attempted=useRef(false),mounted=useRef(false);
  const [busy,setBusy]=useState(false),[started,setStarted]=useState(false),[stage,setStage]=useState(''),[elapsed,setElapsed]=useState(0),[error,setError]=useState(''),[done,setDone]=useState(false);
- const close=()=>{if(lock.current)return;if(attempted.current)window.dispatchEvent(new Event('erp:signature-updated'));onClose()};
+ const close=()=>{if(lock.current)return;if(attempted.current)(window.dispatchEvent(new Event('erp:signature-updated')),window.dispatchEvent(new Event('erp:edo-incoming-updated')));onClose()};
  useEffect(()=>{mounted.current=true;dialog.current?.showModal();return()=>{mounted.current=false}},[]);
  useEffect(()=>{if(!busy)return;const start=Date.now(),timer=window.setInterval(()=>setElapsed(Math.floor((Date.now()-start)/1000)),1000);return()=>clearInterval(timer)},[busy]);
  async function recover(){

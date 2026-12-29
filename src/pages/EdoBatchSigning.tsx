@@ -97,7 +97,7 @@ export default function EdoBatchSigning({candidates,onClose,onUpdated,initialSel
     try{let result=await invoke(c,'dispatch',c.returnGoods?gated(c,{finalBatchConfirmed:true,batchId:c.batchId,buyerHash:b.buyerHash,sellerHash:b.sellerHash,signature,buyerLocalVerificationAttested:true}):{confirmed:true,confirmMode:b.confirmMode,buyerHash:b.buyerHash,sellerHash:b.sellerHash,signature,buyerLocalVerificationAttested:true});if(!signed(result.status)){result=await invoke(c,'status');if(!signed(result.status)&&!archiveOnly(result.status)&&result.eventKnown)result=await invoke(c,'reconcile')}if(!signed(result.status))throw Error('Статус требует сверки');return result;}
     catch{throw Error('Ответ отправки №'+c.number+' не подтверждён. Повторная отправка запрещена; проверьте статус в карточке. Остальные документы не подписаны.')}
    },
-   onConfirmed({item}){rememberDone(item.candidate.documentKey);window.dispatchEvent(new Event('erp:signature-updated'));onUpdated?.();}
+   onConfirmed({item}){rememberDone(item.candidate.documentKey);(window.dispatchEvent(new Event('erp:signature-updated')),window.dispatchEvent(new Event('erp:edo-incoming-updated')));onUpdated?.();}
   });
   setPrepared([]);setCerts([]);setThumb('');setFinished(true);
  }
