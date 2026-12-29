@@ -84,7 +84,7 @@ Deno.serve(async(req:Request)=>{
       const task_id=result?.result?.task_id;
       if(!task_id)return reply({error:"Ozon не подтвердил номер задания. Не повторяйте отправку, пока не проверите список товаров"},502);
       const link_queued=await recordLink(task_id,offer,barcode,local.id);
-      return reply({task_id,offer_id:offer,needsSourceGrouping:!oldModel,stock_changed:false,link_queued});
+      return reply({task_id,offer_id:offer,needsSourceGrouping:!oldModel,stock_changed:false,link_queued,promotion_opt_out:link_queued?"pending_import_verification":"review_required"});
     }
     if(body.action==="categories"){
       const rows=await getCategories();
@@ -135,10 +135,11 @@ Deno.serve(async(req:Request)=>{
     const existing=await api("/v3/product/list",{filter:{offer_id:[draft.offer_id],visibility:"ALL"},last_id:"",limit:100});
     if(!Array.isArray(existing?.result?.items))throw Error("Нельзя проверить уникальность артикула");
     if(existing.result.items.length)return reply({error:"Артикул уже существует; повторное создание остановлено"},409);
+    const {data:local,error:localError}=await db.from("products").select("id,barcode").eq("article",draft.offer_id).eq("is_active",true).maybeSingle();
+    if(localError||!local?.barcode||local.barcode!==item.barcode)return reply({error:"Нужен точный активный товар ERP и его штрихкод для проверки запрета акций после импорта"},409);
     const result=await api("/v3/product/import",{items:[item]});
     const task_id=result?.result?.task_id??null;
-    const {data:local,error:localError}=await db.from("products").select("id,barcode").eq("article",draft.offer_id).eq("is_active",true).maybeSingle();
-    const link_queued=task_id&&!localError&&local?.barcode&&local.barcode===item.barcode ? await recordLink(task_id,draft.offer_id,local.barcode,local.id) : false;
-    return reply({task_id,result,stock_changed:false,link_queued});
+    const link_queued=task_id ? await recordLink(task_id,draft.offer_id,local.barcode,local.id) : false;
+    return reply({task_id,result,stock_changed:false,link_queued,promotion_opt_out:link_queued?"pending_import_verification":"review_required"});
   }catch(e){return reply({error:e instanceof Error?e.message:"Ошибка Ozon"},502);}
 });

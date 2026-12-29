@@ -6,7 +6,7 @@ const read=async q=>{const r=await q.limit(1001);if(r.error||!Array.isArray(r.da
 const cardsFor=async(call,offers)=>{const rows=[];for(let i=0;i<offers.length;i+=50){const batch=offers.slice(i,i+50),r=await call("/v3/product/info/list",{offer_id:batch});if(!Array.isArray(r?.items)||r.items.some(x=>!batch.includes(x.offer_id))||new Set(r.items.map(x=>x.offer_id)).size!==r.items.length)throw Error("card_source_unconfirmed");rows.push(...r.items)}return rows};
 const callRpc=async(server,name,args)=>{const r=await server.rpc(name,args);if(r.error||r.data!==true)throw Error("catalog_rpc_unconfirmed")};
 // Scheduler discovers exact eligible cards by category and local stock, never manually lists articles.
-export async function autoEnrollCatalog({server,seller,warehouse,call,readWarehouse}){
+export async function autoEnrollCatalog({server,seller,warehouse,call,readWarehouse,promotionGate}){
  const ctl=await server.from("primary_catalog_fbs_control").select("enabled").eq("seller",seller).limit(2);
  if(ctl.error||ctl.data?.length!==1||ctl.data[0].enabled!==true)return {status:"disabled"};
  const [products,items,mappings,ozonProducts,existing,pauses,exclusions,rules,marks,primary]=await Promise.all([
@@ -48,6 +48,7 @@ export async function autoEnrollCatalog({server,seller,warehouse,call,readWareho
   let decision=assessCatalogRow({local:c.local,identity,stock:c.stock,group,remote,aggregate,excluded:false,paused:false,shared:null});
   if(decision.reason==="remote_baseline_unconfirmed"&&targetedReads<3&&targetedEvidenceNeeded(remote,aggregate,identity)){targetedReads++;try{const targeted=await readTargetedStock(call,{article:identity.externalArticle,sku:identity.sku,productId:identity.productId});decision=assessCatalogRow({local:c.local,identity,stock:c.stock,group,remote,aggregate,targeted,excluded:false,paused:false,shared:null});}catch{/* Leave exact row unconfirmed. */}}
   if(!["eligible_now","eligible_future_zero"].includes(decision.reason))continue;
+  const gate=await promotionGate({article:identity.externalArticle,productId:identity.productId,sku:identity.sku});if(gate?.ok!==true)continue;
   await callRpc(server,"primary_catalog_enroll_unmarked",{p_seller:seller,p_article:identity.externalArticle,p_local_article:identity.localArticle,p_kind:identity.kind,p_local_id:identity.localId,p_sku:identity.sku,p_external:Number(identity.productId),p_rule:group.rule.id,p_remote_zero:true});
   return {status:"auto_enrolled",article:identity.externalArticle,free:c.stock.free};
  }
