@@ -13,7 +13,7 @@ import type {IncomingReviewMatrix} from './incomingSignature.mjs';
 type Group=IncomingReviewMatrix['groups'][number];
 type Result={phase:'checking'|'verified'|'unconfirmed';count?:number;checkedAt?:number;nameCaveatCount?:number;message?:string};
 const when=(ms:number)=>new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(ms)+' МСК';
-export default function EdoReturnGroupInspection({groups,disabled=false,allowSignature=false}:{groups:Group[];disabled?:boolean;allowSignature?:boolean}){
+export default function EdoReturnGroupInspection({groups,disabled=false,allowSignature=false,signatureOnly=false}:{groups:Group[];disabled?:boolean;allowSignature?:boolean;signatureOnly?:boolean}){
  const [prepOpen,setPrepOpen]=useState(false);
  const [recoveryGroup,setRecoveryGroup]=useState<Group|null>(null);
  const [signPacket,setSignPacket]=useState<Group[]|null>(null);
@@ -48,6 +48,13 @@ export default function EdoReturnGroupInspection({groups,disabled=false,allowSig
   try{const proof=await inspectReturnIncident(g,(endpoint,body)=>supabase.functions.invoke(endpoint,{body}));if(id===generation.current)setIncidentProof(proof)}catch(e){if(id===generation.current)setIncidentError(e instanceof Error?e.message:'Проверка не подтверждена. Повтор запрещён.')}finally{if(id===generation.current){lock.current=false;setBusy(false)}}
  }
  if(!groups.length&&!signPacket&&!recoveryGroup&&!childSign)return null;
+ if(signatureOnly)return <section aria-label="Готовые возвратные УПД" style={{display:"grid",gap:6}}>
+  {signablePacket&&<button type="button" className="signature-main-action" disabled={disabled||busy||!!signPacket} onClick={()=>setSignPacket(signablePacket)}>Подписать 11 проверенных возвратных УПД</button>}
+  {groups.filter(g=>allowSignature&&!!exactRecoverySignatureGroup(g)).map(g=><button key={g.kind} type="button" className="signature-main-action" disabled={disabled||busy||!!childSign||!!signPacket} onClick={()=>setChildSign(g)}>Подписать 8 восстановленных УПД</button>)}
+  {childSign&&<EdoReturnGroupSigning groups={[childSign]} recovery onClose={()=>setChildSign(null)}/>}
+  {signPacket&&<EdoReturnGroupSigning groups={signPacket} onClose={()=>setSignPacket(null)}/>}
+ </section>;
+
  return <section aria-label="Проверка групп возвратов" style={{display:'grid',gap:8,minWidth:0}}>
   <small>Проверка оригиналов и статусов оператора. Без явного подтверждения владельца подпись не выполняется.</small>
   {signablePacket&&<button type="button" className="signature-main-action" disabled={disabled||busy||!!signPacket||prepOpen} onClick={()=>setSignPacket(signablePacket)}>Подписать 11 проверенных возвратных УПД</button>}

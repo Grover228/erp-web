@@ -25,6 +25,7 @@ selection={"id":sid,"route":"warehouse","status":"confirmed","created_at":"2026-
 state="needs_review"
 upstream=0
 unavailable=False
+send_enabled=False
 requests=[]
 def mock(route):
     req=route.request; url=urlparse(req.url)
@@ -49,7 +50,7 @@ def mock(route):
         assert body.get("action") in ("list","auth_status"),body
         if body.get("action")=="auth_status": return route.fulfill(status=200,headers=headers,content_type="application/json",body='{"authorized":false}')
         if unavailable: return route.fulfill(status=503,headers=headers,body='{"error":"fixture unavailable"}')
-        data={"documents":[{"id":"test-document","selection_id":sid,"filename":"TEST.xml","original_filename":"TEST.xml","order_number":"TEST-42","document_number":"TEST-UPD","document_date":"2026-01-01","quantity":42,"status":state,"edo_id":"test-edo","upstream_status":upstream,"last_error":"Fixture mismatch" if state=="needs_review" else None}],"draftEnabled":False,"sendEnabled":False}
+        data={"documents":[{"id":"test-document","selection_id":sid,"filename":"TEST.xml","original_filename":"TEST.xml","order_number":"TEST-42","document_number":"TEST-UPD","document_date":"2026-01-01","quantity":42,"status":state,"edo_id":"test-edo","upstream_status":upstream,"last_error":"Fixture mismatch" if state=="needs_review" else None}],"draftEnabled":True,"sendEnabled":send_enabled}
     elif url.path.endswith("/chz-intro-queue"):
         assert json.loads(req.post_data or "{}").get("action")=="list"
         data={"queued":0,"awaitingSignature":0,"documents":[],"writeEnabled":False,"submitEnabled":False}
@@ -63,7 +64,7 @@ with sync_playwright() as p:
         context.add_init_script("localStorage.setItem('sb-jjwmaibsqdaofilxuvaw-auth-token', "+json.dumps(json.dumps(session))+");")
         context.route("**/*",mock)
         page=context.new_page(); errors=[];page.on("pageerror",lambda err:errors.append(str(err)))
-        state="needs_review";upstream=0;unavailable=False
+        state="needs_review";upstream=0;unavailable=False;send_enabled=False
         page.goto(base+"/erp/?erp_screen=ozon&ozon_tab=fbo")
         card=page.locator(".fbo-docs-card").first
         card.wait_for(timeout=25000)
@@ -77,7 +78,7 @@ with sync_playwright() as p:
         assert panel.get_by_text(re.compile(r"Нужна сверка|требуется сверка")).count()
         assert page.get_by_role("button",name="Подписать и отправить").count()==0
         page.get_by_role("button",name="← К поставкам").click()
-        state="ready_to_sign"; upstream=0
+        state="ready_to_sign"; upstream=0; send_enabled=True
         page.get_by_role("button",name="Обновить УПД").click()
         card.get_by_role("button",name="К подписи →").wait_for()
         page.get_by_text("На подпись: 1",exact=True).wait_for()
@@ -85,7 +86,7 @@ with sync_playwright() as p:
         queue=page.get_by_role("region",name="На подпись",exact=True);header=queue.locator(".signature-priority-header")
         header.wait_for(timeout=25000)
         if header.get_attribute("aria-expanded")=="false":header.click()
-        else:queue.get_by_role("button",name="Обновить ЭДО",exact=True).click()
+        else:queue.get_by_role("button",name="Проверить готовность документов",exact=True).click()
         dash=page.get_by_label("УПД на подпись",exact=True)
         dash.get_by_text("УПД на подпись: 1",exact=True).wait_for(timeout=25000)
         toggle=dash.get_by_role("button",name=re.compile("Поставка TEST-42.*подписи",re.I))

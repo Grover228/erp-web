@@ -1,3 +1,5 @@
+import {deriveActiveSignature,retainLastKnownReady} from "./activeSignatureQueue.mjs";
+import {useHistoricalSignature} from "./useHistoricalSignature";
 import {useFbsHatPilot} from "./useFbsHatPilot";
 import {consolidateSignatureQueue} from './unifiedSignatureQueue.mjs';
 import {useCallback,useEffect,useRef,useState} from "react";
@@ -12,8 +14,11 @@ export function useSignaturePriority(enabled:boolean,ownerId:string|null=null){
  const fbsPilot=useFbsHatPilot(enabled);
  const edo=useUpdList(enabled,false);
  const incoming=useIncomingSignature(enabled,ownerId);
+ const historical=useHistoricalSignature(enabled,ownerId);
  const [data,setData]=useState<ChzSignatureQueue|null>(null),[error,setError]=useState("");
  const request=useRef(0);
+ const lastReady=useRef<{owner:string|null;counts:Record<string,number>}>({owner:null,counts:{}});
+ if(lastReady.current.owner!==ownerId||!enabled)lastReady.current={owner:ownerId,counts:{}};
  const reload=useCallback(async()=>{
   if(!enabled)return null;
   const id=++request.current;
@@ -30,8 +35,12 @@ export function useSignaturePriority(enabled:boolean,ownerId:string|null=null){
   const timer=window.setInterval(refresh,60000);return()=>{++request.current;window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);window.removeEventListener("erp:signature-updated",refresh);window.clearInterval(timer);};
  },[enabled,reload]);
  const baseSummary=includeIncomingSignature(summarizeSignaturePriority(enabled&&!error?data:null,enabled?edo.result?.documents:null),incoming.data);
- const summary={...baseSummary,edoOutgoingAt:edo.checkedAt,edoIncomingAt:incoming.checkedAt,edoReviewAt:incoming.reviewedAt,edoCheckFailed:!!edo.error||incoming.failed,updExact:baseSummary.updExact&&!edo.error,unknown:baseSummary.unknown||!!edo.error||incoming.failed,important:baseSummary.important||!!fbsPilot.tasks?.some(t=>t.needsSignature)};
+ const active=deriveActiveSignature({chz:enabled&&!error?data:null,chzKnown:enabled&&!error&&!!data,edo:edo.result,edoKnown:enabled&&!edo.error&&!!edo.result,incoming:incoming.data,incomingConfirmed:enabled&&!incoming.failed&&!!incoming.data&&incoming.reviewComplete,fbs:fbsPilot.tasks,historical:historical.status,historicalKnown:enabled&&!historical.error&&!!historical.status,historicalGrey:historical.greyStatus,historicalGreyKnown:enabled&&!historical.greyError&&!!historical.greyStatus});
+ const retained=retainLastKnownReady(lastReady.current.counts,active);
+ lastReady.current.counts=retained.last;
+ const summary={...baseSummary,unconfirmedReadyCount:retained.unconfirmedReadyCount,edoOutgoingAt:edo.checkedAt,edoIncomingAt:incoming.checkedAt,edoReviewAt:incoming.reviewedAt,edoCheckFailed:!!edo.error||incoming.failed,updExact:baseSummary.updExact&&!edo.error,unknown:active.unknown,important:active.important,activeCount:active.count,activeIncoming:active.incomingReady,activeOutgoing:active.outgoing.length,activeMarking:active.chzDocs.length,activeFbs:active.fbsReady.length,activeHistorical:active.historicReady.length+active.historicGreyReady.length,reviewCount:active.reviewCount};
+
  const unified=consolidateSignatureQueue({incoming:incoming.data?.normalizedQueue,outgoing:enabled&&!edo.error?edo.result?.documents:null,marking:enabled&&!error?data:null});
- return {summary,unified,edo,incoming,fbsPilot,chz:{data:enabled&&!error?data:null,error,reload}};
+ return {summary,active,unified,edo,incoming,fbsPilot,historical,chz:{data:enabled&&!error?data:null,error,reload}};
 }
 export type SignaturePriorityFeed=ReturnType<typeof useSignaturePriority>;

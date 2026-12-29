@@ -81,26 +81,26 @@ with sync_playwright() as p:
   page.wait_for_timeout(1200)
   assert count("/edo-lite-archive","metadata")==1,requests
   assert count("/edo-lite-upd","list")==0
-  assert count("/edo-crpt-november-review","triage")==0
-  assert count("/edo-audit-review-feed","audit_feed")==0
+  assert count("/edo-crpt-november-review","triage")==1
+  assert count("/edo-audit-review-feed","audit_feed")==1
   for _ in range(3):page.evaluate("window.dispatchEvent(new Event('focus'));document.dispatchEvent(new Event('visibilitychange'))")
   page.wait_for_timeout(500)
   assert count("/edo-lite-archive","metadata")==1
   assert count("/edo-lite-upd","list")==0
   queue=page.get_by_role("region",name="На подпись",exact=True);header=queue.locator(".signature-priority-header")
   if header.get_attribute("aria-expanded")=="false":header.click()
-  else:queue.get_by_role("button",name="Обновить ЭДО",exact=True).click()
+  else:queue.get_by_role("button",name="Проверить готовность документов",exact=True).click()
   page.wait_for_timeout(1200)
   assert count("/edo-lite-upd","list")==1,requests
   assert count("/edo-lite-archive","metadata")==2
-  assert count("/edo-crpt-november-review","triage")==1
-  assert count("/edo-audit-review-feed","audit_feed")==1
-  queue.get_by_role("button",name="Обновить ЭДО",exact=True).click()
+  assert count("/edo-crpt-november-review","triage")==2
+  assert count("/edo-audit-review-feed","audit_feed")==2
+  queue.get_by_role("button",name="Проверить готовность документов",exact=True).click()
   page.wait_for_timeout(1000)
   assert count("/edo-lite-upd","list")==2
   assert count("/edo-lite-archive","metadata")==3
-  assert count("/edo-crpt-november-review","triage")==2
-  assert count("/edo-audit-review-feed","audit_feed")==2
+  assert count("/edo-crpt-november-review","triage")==3
+  assert count("/edo-audit-review-feed","audit_feed")==3
   # Real document event while a legal modal is active is deferred; no mid-signing polling.
   page.evaluate("const d=document.createElement('dialog');d.id='fixture-signing';document.body.append(d);d.showModal();for(let i=0;i<3;i++)window.dispatchEvent(new Event('erp:edo-incoming-updated'))")
   page.wait_for_timeout(500)
@@ -108,12 +108,12 @@ with sync_playwright() as p:
   page.evaluate("const d=document.getElementById('fixture-signing');d.close();d.remove()")
   page.wait_for_timeout(800)
   assert count("/edo-lite-archive","metadata")==4
-  assert count("/edo-crpt-november-review","triage")==2
-  assert count("/edo-audit-review-feed","audit_feed")==2
+  assert count("/edo-crpt-november-review","triage")==3
+  assert count("/edo-audit-review-feed","audit_feed")==3
   assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1")
   assert not [e for e in errors if e!="Плагин недоступен"],errors
   assert not [x for x in requests if x[0]=="POST" and "/functions/v1/edo-lite-upd" in x[1] and json.loads(x[2] or "{}").get("action") not in ("list","auth_status")]
-  context.close();print(f"PASS {width}px no outgoing or triage/audit on ordinary launch/focus, one metadata, explicit EDO refresh immediate")
+  context.close();print(f"PASS {width}px one initial review for new cohort, no repeated focus reads, manual refresh immediate")
 
  browser.close()
  server.shutdown()

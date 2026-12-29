@@ -29,7 +29,9 @@ test("dashboard prioritizes legal document action and never displays a zero-code
  const layout=fs.readFileSync('src/pages/DashboardChzSignatureQueue.tsx','utf8');
  const css=fs.readFileSync('src/pages/signature-priority.css','utf8');
  assert.ok(layout.includes('className="signature-main-action" onClick={()=>setBatchEdoOpen(true)}>Подписать'));
- assert.match(layout,/data\.writeEnabled&&data\.queued>0&&<button/);
- assert.match(layout,/signature-marking-toggle/);
+ const marking=fs.readFileSync("src/pages/ChzIntroQueuePanel.tsx","utf8");
+ assert.match(marking,/data\.writeEnabled&&data\.queued>0&&<button/);
+ assert.match(layout,/ChzIntroQueuePanel priority=\{priority\} activeOnly/);
+ assert.doesNotMatch(layout,/HistoricalWithdrawalReview|EdoIncomingQueueSummary|Акты PDF/);
  assert.match(css,/\.signature-main-action\{[^}]*width:100%/);
 });

@@ -28,7 +28,7 @@ export default function GroupedWithdrawalPreview({disabled=false,completed=false
    if(error)throw Error('Не удалось подтвердить сохранение. Обновите журнал перед повтором.');
    const parsed=await validatePreparedDraft(data);
    if(!parsed?.prepared||parsed.allocationDigest!==result.allocationDigest)throw Error('Сохранение не подтверждено. Обновите журнал.');
-   setDraft(parsed);
+   setDraft(parsed);window.dispatchEvent(new Event("erp:historical-signature-updated"));
   }catch(e){setDraftError(e instanceof Error?e.message:'Сохранение не подтверждено')}
   finally{draftLock.current=false;setDraftBusy(false)}
  }

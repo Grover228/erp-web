@@ -10,7 +10,7 @@ const clock=createFbsRefreshClock({
 supabase.auth.onAuthStateChange((event,session)=>{if(event==="SIGNED_OUT")cache.useScope(null);else if(session?.user.id)cache.useScope(session.user.id)});
 export function subscribeFbsBackground(fn:()=>void){return clock.subscribe(fn);}
 export function invalidateFbsBackground(functionName=""){cache.clear(functionName);}
-const allow=new Set(["ozon-order-sync:dashboard_fbs","ozon-order-sync:dashboard_fbs_picking","ozon-fbs-marking-readonly:marking_tasks","ozon-fbs-marking-readonly:pilot_order_tasks"]);
+const allow=new Set(["ozon-order-sync:dashboard_fbs","ozon-order-sync:dashboard_fbs_picking","ozon-fbs-marking-readonly:marking_tasks","ozon-fbs-marking-readonly:pilot_order_tasks","ozon-fbs-marking-readonly:pilot_order_status"]);
 export async function readFbsBackground(functionName:string,body:Record<string,unknown>,force=false){
  if(!allow.has(functionName+":"+body.action))throw Error("Not a background FBS read");
  const {data,error}=await supabase.auth.getSession();

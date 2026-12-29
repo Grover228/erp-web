@@ -1,6 +1,5 @@
 import {useState} from "react";
-import OzonFboUpdPanel,{describeUpdStatus,useUpdList} from "./OzonFboUpdPanel";
-import {summarizeSignaturePriority,signatureUpdText} from "./signaturePriority.mjs";
+import OzonFboUpdPanel,{useUpdList} from "./OzonFboUpdPanel";
 import {getVerifiedSignatureDocuments} from "./fboDocumentsStage.mjs";
 import "./dashboardEdoUpd.css";
 
@@ -12,15 +11,10 @@ export default function DashboardEdoUpdQueue({feed}:{feed:ReturnType<typeof useU
  const {result,error}=feed;
  const [expandedId,setExpandedId]=useState<string|null>(null);
  const documents=error?null:result?.documents??null;
- const pending=getVerifiedSignatureDocuments(documents);
- const selected=documents?.filter(row=>row.id===expandedId);
- const lastRow=selected?.length===1?selected[0]:null;
- const pendingSelected=pending.some(row=>row.id===expandedId);
- const summary=summarizeSignaturePriority(null,documents);
- const showCount=!summary.updExact||summary.updCount>0;
- if(!showCount&&!error&&!lastRow)return null;
+ const pending=result?.sendEnabled===true?getVerifiedSignatureDocuments(documents):[];
+ if(!pending.length)return null;
  return <div className="dashboard-edo-upd" aria-label="УПД на подпись">
-   {showCount&&<small className="dashboard-edo-upd-count"><b>УПД на подпись: {signatureUpdText(summary)}</b></small>}
+   <small className="dashboard-edo-upd-count"><b>УПД на подпись: {pending.length}</b></small>
    {error&&<small role="status">Статус ЭДО не подтверждён</small>}
    {pending.map(row=>{
      const expanded=expandedId===row.id;
@@ -35,10 +29,6 @@ export default function DashboardEdoUpdQueue({feed}:{feed:ReturnType<typeof useU
        </div>}
      </div>;
    })}
-   {!pendingSelected&&lastRow&&lastRow.status!=="ready_to_sign"&&<div className="dashboard-edo-upd-outcome" role="status">
-     <small>Поставка {lastRow.order_number} · {describeUpdStatus(lastRow)}</small>
-     <a href={supplyLink(lastRow.selection_id)}>Открыть поставку →</a>
-     <button type="button" onClick={()=>setExpandedId(null)}>Скрыть</button>
-   </div>}
+
  </div>;
 }

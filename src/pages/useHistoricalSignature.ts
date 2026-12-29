@@ -1,0 +1,47 @@
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {supabase} from '../supabase';
+import {validateSigningStatus} from './withdrawalOwnerSigning.mjs';
+import {greyDraftReadbackAction,validateGreyDraft} from './greyWithdrawalPreview.mjs';
+type GreyDraft=Extract<Awaited<ReturnType<typeof validateGreyDraft>>,{prepared:true}>;
+const read=async(action:string)=>{
+ const r=await supabase.functions.invoke('chz-bini-black58-cohort',{body:{action}});
+ if(r.error)throw Error('Статус исторического вывода не подтверждён');return r.data;
+};
+// Exact package status, independent black + grey. A preview or draft-only gate is
+// never a signature. Shared local operation events and rare visible focus refresh.
+export function useHistoricalSignature(enabled:boolean,ownerId:string|null){
+ const [status,setStatus]=useState<any>(null),[greyStatus,setGreyStatus]=useState<any>(null),[greyDraft,setGreyDraft]=useState<GreyDraft|null>(null),[error,setError]=useState(''),[greyError,setGreyError]=useState(''),[loading,setLoading]=useState(false);
+ const serial=useRef(0),pending=useRef<Promise<unknown>|null>(null),lastAt=useRef(0),signing=useRef(false);
+ const reload=useCallback(()=>{
+  if(!enabled||!ownerId||signing.current)return Promise.resolve(null);
+  if(pending.current)return pending.current;
+  const n=++serial.current;lastAt.current=Date.now();setLoading(true);
+  const p=(async()=>{
+   const black=async()=>validateSigningStatus(await read('withdrawal_sign_status'));
+   const grey=async()=>{
+    const draft=await validateGreyDraft(await read(greyDraftReadbackAction));
+    if(!draft)throw Error('Серый пакет не подтверждён');
+    if(!draft.prepared)return {draft:null,status:{prepared:false,signEnabled:false,sendEnabled:false}};
+    const s=await validateSigningStatus(await read('withdrawal_grey_sign_status'),{variant:'grey',expectedManifest:draft.manifestHash,expectedAllocation:draft.allocationDigest,expectedTotalMinor:draft.totalMinor});
+    return {draft,status:s};
+   };
+   const [b,g]=await Promise.allSettled([black(),grey()]);
+   if(n!==serial.current)return null;
+   if(b.status==='fulfilled'){setStatus(b.value);setError('')}else setError('Чёрный пакет не подтверждён');
+   if(g.status==='fulfilled'){setGreyDraft(g.value.draft);setGreyStatus(g.value.status);setGreyError('')}else setGreyError('Серый пакет не подтверждён');
+   pending.current=null;setLoading(false);return {b,g};
+  })();
+  pending.current=p;return p;
+ },[enabled,ownerId]);
+ useEffect(()=>{++serial.current;pending.current=null;lastAt.current=0;signing.current=false;setStatus(null);setGreyStatus(null);setGreyDraft(null);setError('');setGreyError('');setLoading(false);
+  if(!enabled||!ownerId)return;
+  void reload();const changed=()=>{void reload()};
+  const focus=()=>{if(document.visibilityState==='visible'&&Date.now()-lastAt.current>=30*60_000)void reload()};
+  const timer=window.setInterval(focus,30*60_000);
+  const start=()=>{signing.current=true;++serial.current;pending.current=null;setLoading(false)};
+  const finish=()=>{signing.current=false};
+  window.addEventListener('erp:historical-signature-started',start);window.addEventListener('erp:historical-signature-finished',finish);window.addEventListener('erp:historical-signature-updated',changed);window.addEventListener('focus',focus);
+  return()=>{++serial.current;pending.current=null;window.clearInterval(timer);window.removeEventListener('erp:historical-signature-started',start);window.removeEventListener('erp:historical-signature-finished',finish);window.removeEventListener('erp:historical-signature-updated',changed);window.removeEventListener('focus',focus)};
+ },[enabled,ownerId,reload]);
+ return {status:enabled?status:null,greyStatus:enabled?greyStatus:null,greyDraft:enabled?greyDraft:null,error,greyError,loading,reload};
+}

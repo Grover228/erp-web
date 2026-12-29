@@ -108,7 +108,7 @@ type Employee = {
 };
 
 const SCREEN_STORAGE_KEY = "erp:last-screen";
-const APP_BUILD = "2026.12.29-346";
+const APP_BUILD = "2026.12.29-347";
 
 function StartupScreen({label}:{label:string}) {
   return <div className="stream-startup" role="status" aria-label={label}>
@@ -1080,7 +1080,7 @@ function App() {
     if (currentScreen === "chestny-znak") {
       if (!canViewChestnyZnak) return renderAccessDenied();
 
-      return <ChestnyZnakTabs edoRequest={incomingEdoRequest} printRequest={dashboardPrintRequest} authEnabled={signaturePriority.edo.error?null:edoAuthorizationGate(signaturePriority.edo.result)} serviceTools={<>{canManageBusiness&&currentEmployee?.is_active===true&&session?.user?.id&&<EdoXmlSelfTest key={session.user.id} userId={session.user.id}/>}<details open={chzPrintOpen} onToggle={e=>setChzPrintOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Ручная печать этикеток (резерв)</summary>{chzPrintOpen&&<DashboardBatchLabels />}</details><details open={chzTestOpen} onToggle={e=>setChzTestOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Диагностика подключения Честного знака</summary>{chzTestOpen&&<ChestnyZnakAuthTestPage />}</details></>}>{serviceMode=><ChestnyZnakPage serviceMode={serviceMode}/>}</ChestnyZnakTabs>;
+      return <ChestnyZnakTabs signaturePriority={isAdmin?signaturePriority:undefined} edoRequest={incomingEdoRequest} printRequest={dashboardPrintRequest} authEnabled={signaturePriority.edo.error?null:edoAuthorizationGate(signaturePriority.edo.result)} serviceTools={<>{canManageBusiness&&currentEmployee?.is_active===true&&session?.user?.id&&<EdoXmlSelfTest key={session.user.id} userId={session.user.id}/>}<details open={chzPrintOpen} onToggle={e=>setChzPrintOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Ручная печать этикеток (резерв)</summary>{chzPrintOpen&&<DashboardBatchLabels />}</details><details open={chzTestOpen} onToggle={e=>setChzTestOpen(e.currentTarget.open)} style={{padding:16,background:"#fff",border:"1px solid #e2e8f0",borderRadius:14}}><summary style={{cursor:"pointer",fontWeight:800}}>Диагностика подключения Честного знака</summary>{chzTestOpen&&<ChestnyZnakAuthTestPage />}</details></>}>{serviceMode=><ChestnyZnakPage serviceMode={serviceMode}/>}</ChestnyZnakTabs>;
     }
 
     if (currentScreen === "directories") {
@@ -1614,7 +1614,7 @@ function App() {
                 </div>
               </div>
 
-              {isAdmin&&<WebsiteNotificationBell pickup={fbsPickupFeed.summary} onOpenReturns={canViewPickupReturns?()=>{setUserMenuOpen(false);setOzonReturnsRequest(x=>x+1);setCurrentScreen("ozon");}:undefined} userId={session?.user?.id??null} onOpenFbs={()=>{setUserMenuOpen(false);setCurrentScreen("dashboard");}} onOpenShift={()=>{setUserMenuOpen(false);setCurrentScreen("employee-home");}} signature={signaturePriority.summary} onOpenSignature={()=>{setUserMenuOpen(false);setSignatureOpenRequest(x=>x+1);setCurrentScreen("dashboard");}} onOpenOrders={()=>{setWebsiteRequest(x=>({tab:"orders",event:null,seq:x.seq+1}));setUserMenuOpen(false);setCurrentScreen("website")}} onOpenMessages={()=>{setWebsiteRequest(x=>({tab:"messages",event:null,seq:x.seq+1}));setUserMenuOpen(false);setCurrentScreen("website")}} onOpenSettings={()=>{setUserMenuOpen(false);setCurrentScreen("notifications")}}/>}
+              {isAdmin&&<WebsiteNotificationBell pickup={fbsPickupFeed.summary} onOpenReturns={canViewPickupReturns?()=>{setUserMenuOpen(false);setOzonReturnsRequest(x=>x+1);setCurrentScreen("ozon");}:undefined} userId={session?.user?.id??null} onOpenFbs={()=>{setUserMenuOpen(false);setCurrentScreen("dashboard");}} onOpenShift={()=>{setUserMenuOpen(false);setCurrentScreen("employee-home");}} signature={signaturePriority.summary} onOpenDocumentReview={()=>{setUserMenuOpen(false);setIncomingEdoRequest(v=>v+1);setCurrentScreen("chestny-znak")}} onOpenSignature={()=>{setUserMenuOpen(false);setSignatureOpenRequest(x=>x+1);setCurrentScreen("dashboard");}} onOpenOrders={()=>{setWebsiteRequest(x=>({tab:"orders",event:null,seq:x.seq+1}));setUserMenuOpen(false);setCurrentScreen("website")}} onOpenMessages={()=>{setWebsiteRequest(x=>({tab:"messages",event:null,seq:x.seq+1}));setUserMenuOpen(false);setCurrentScreen("website")}} onOpenSettings={()=>{setUserMenuOpen(false);setCurrentScreen("notifications")}}/>}
               <div
                 ref={userMenuRef} className="erp-topbar-user"
                 style={{

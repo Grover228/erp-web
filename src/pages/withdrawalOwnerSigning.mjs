@@ -5,27 +5,35 @@ const allocation='a57693aca91fe561a5e288ac076c5da26e95ff70eecffb127f22cb4e5672de
 const sha=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
 const requireThat=(v,m)=>{if(!v)throw Error(m)};
 const canonical=b=>JSON.stringify([b.id,b.proofHash,b.documents.map(d=>[d.id,d.payloadHash,d.count,d.totalMinor,d.date,d.reference])]);
-export async function validateSigningStatus(value,{expectedManifest=manifest,expectedAllocation=allocation}={}){
+export async function validateSigningStatus(value,{expectedManifest=manifest,expectedAllocation=allocation,variant='black',expectedTotalMinor=60791328}={}){
+ requireThat(variant==='black'||variant==='grey','Неизвестный пакет');
+ const expectedDocs=variant==='grey'?43:108,expectedCodes=variant==='grey'?238:2143;
+ requireThat(variant==='black'||hex.test(expectedManifest)&&hex.test(expectedAllocation)&&Number.isSafeInteger(expectedTotalMinor)&&expectedTotalMinor>0,'Серый пакет не подтверждён');
  if(value?.prepared===false&&typeof value.signEnabled==='boolean'&&typeof value.sendEnabled==='boolean')return {prepared:false,signEnabled:false,sendEnabled:false};
  const b=value?.batch;
- requireThat(value?.prepared===true&&typeof value.signEnabled==='boolean'&&typeof value.sendEnabled==='boolean'&&value.signEnabled===value.sendEnabled&&hex.test(value.ownerInnHash)&&uuid.test(b?.id)&&b.manifestHash===expectedManifest&&b.allocationDigest===expectedAllocation&&hex.test(b.proofHash)&&b.documents?.length===108,'Пакет не подтверждён');
+ requireThat(value?.prepared===true&&typeof value.signEnabled==='boolean'&&typeof value.sendEnabled==='boolean'&&value.signEnabled===value.sendEnabled&&hex.test(value.ownerInnHash)&&uuid.test(b?.id)&&b.manifestHash===expectedManifest&&b.allocationDigest===expectedAllocation&&hex.test(b.proofHash)&&b.documents?.length===expectedDocs,'Пакет не подтверждён');
  const ids=new Set(),refs=new Set();let q=0,m=0;
  for(const d of b.documents){
   const ref=d.date+'|'+d.reference;
   requireThat(uuid.test(d.id)&&!ids.has(d.id)&&!refs.has(ref)&&hex.test(d.payloadHash)&&/^\d{4}-\d{2}-\d{2}$/.test(d.date)&&/^\d+$/.test(d.reference)&&Number.isSafeInteger(d.count)&&d.count>0&&Number.isSafeInteger(d.totalMinor)&&d.totalMinor>=0&&states.has(d.state)&&(!d.externalId||uuid.test(d.externalId))&&(!['submitted','confirmed','rejected'].includes(d.state)||uuid.test(d.externalId))&&!Object.keys(d).some(k=>!['id','date','reference','count','totalMinor','payloadHash','state','externalId','upstreamStatus'].includes(k)),'Строка пакета не подтверждена');
   q+=d.count;m+=d.totalMinor;ids.add(d.id);refs.add(ref);
  }
- requireThat(q===2143&&m===60791328&&await sha(new TextEncoder().encode(canonical(b)))===b.manifestHash,'Итоги или контрольная сумма изменились');
+ requireThat(q===expectedCodes&&m===(variant==="grey"?expectedTotalMinor:60791328)&&await sha(new TextEncoder().encode(canonical(b)))===b.manifestHash,'Итоги или контрольная сумма изменились');
  return value;
 }
 export function confirmedBlackPackage(status){
  const d=status?.prepared===true?status.batch?.documents:null;
  return Array.isArray(d)&&d.length===108&&d.every(x=>x.state==='confirmed'&&x.upstreamStatus==='CHECKED_OK'&&uuid.test(x.externalId))&&new Set(d.map(x=>x.externalId)).size===108;
 }
+export function confirmedGreyPackage(status){
+ const d=status?.prepared===true?status.batch?.documents:null;
+ return Array.isArray(d)&&d.length===43&&d.every(x=>x.state==='confirmed'&&x.upstreamStatus==='CHECKED_OK'&&uuid.test(x.externalId))&&new Set(d.map(x=>x.externalId)).size===43;
+}
 export function canBegin(status){return status?.prepared===true&&status.signEnabled===true&&status.sendEnabled===true&&status.batch.documents.some(d=>d.state==='prepared')&&status.batch.documents.every(d=>['prepared','confirmed'].includes(d.state))}
-const prefix='withdrawal_sign_';
+const signingPrefix=scope=>scope?.variant==='grey'?'withdrawal_grey_sign_':'withdrawal_sign_';
 export async function runOwnerSigning({status,certificate,confirmed,invoke,sign,verify,onState=()=>{},onStage=()=>{},validationScope={}}){
  if(!confirmed)return {cancelled:true};
+ const prefix=signingPrefix(validationScope);
  await validateSigningStatus(status,validationScope);requireThat(canBegin(status)&&thumb.test(certificate),'Пакет или сертификат пока не готовы');
  const b=status.batch,scope={id:b.id,manifestHash:b.manifestHash};
  const begin=await invoke(prefix+'begin',{...scope,certificate,explicitOwnerApproval:true});
@@ -47,6 +55,7 @@ export async function runOwnerSigning({status,certificate,confirmed,invoke,sign,
  }finally{try{await invoke(prefix+'close',{...scope,session})}catch{}}
 }
 export async function refreshAccepted({status,invoke,onState=()=>{},onStage=()=>{},validationScope={}}){
+ const prefix=signingPrefix(validationScope);
  await validateSigningStatus(status,validationScope);
  const b=status.batch,scope={id:b.id,manifestHash:b.manifestHash},todo=b.documents.filter(d=>['submitted','uncertain'].includes(d.state)&&uuid.test(d.externalId));
  for(let i=0;i<todo.length;i++){

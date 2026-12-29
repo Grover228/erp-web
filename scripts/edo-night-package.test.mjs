@@ -218,7 +218,7 @@ test('dashboard PDF handoff uses only exact pending protected acts; separates ma
  assert.equal(incomingReviewMatrix(arc.map((x,i)=>i===1?{...x,titleSigned:true}:x),f).actHandoffs.length,3);
  assert.equal(incomingReviewMatrix(arc.map((x,i)=>i===0?{...x,date:'2026-02-02'}:x),f).actHandoffs.length,3);
  assert.equal(incomingReviewMatrix(arc,{...f,sendEnabled:true}),null);
- const ui=fs.readFileSync('src/pages/DashboardChzSignatureQueue.tsx','utf8');
+ const ui=fs.readFileSync('src/pages/EdoReviewWorkbench.tsx','utf8');
  const panel=ui.slice(ui.indexOf('{matrix.acts>0'),ui.indexOf('{matrix.services>0'));
  assert.match(panel,/markirovka\.crpt\.ru\/login-kep/);assert.match(panel,/priority\.incoming\.reload/);
  assert.doesNotMatch(panel,/signChallenge|submit|dispatch|invoke|Подписать\s*\{/);
