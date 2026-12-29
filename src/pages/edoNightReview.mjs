@@ -4,9 +4,9 @@ const short=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n&&!/[\x00-\x1f]/.
 const iso=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x);
 const types={service:524,return:520,act:null};
 export const sourceRoutes=Object.freeze({
- service:{endpoint:'edo-legacy-services-source-review',action:'review_legacy_service',selector:'documentNumber'},
- act:{endpoint:'edo-reconciliation-acts-source-review',action:'review_act',selector:'actKey'},
- return:{endpoint:'edo-returns-source-review',action:'review_return',selector:'documentNumber'}
+ service:{endpoint:'edo-audit-review-feed',action:'review_legacy_service',selector:'documentNumber'},
+ act:{endpoint:'edo-audit-review-feed',action:'review_act',selector:'actKey'},
+ return:{endpoint:'edo-audit-review-feed',action:'review_return',selector:'documentNumber'}
 });
 export function validNightFeed(r){
  if(r?.readOnly!==true||r.complete!==true||r.legalReady!==false||r.sendEnabled!==false||!iso(r.asOf)||!Array.isArray(r.rows)||r.rows.length>500)return false;

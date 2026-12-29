@@ -86,11 +86,11 @@ def run(browser,width):
     assert r["sourceBuyerNameMismatchAcknowledged"] is True and r["explicitOwnerAttestation"] is True and r["sellerHash"]==source_hash and r["sellerSignatureHash"]==sig_hash and r["certThumbprint"]=="b"*40 and r["acceptanceDate"]==day
     prepared=True;data={"status":"pinned_for_manual_review","buyerHash":"e"*64,"buyerIssueDate":day,"buyerExpiresAt":prepared_expiry,"localReviewAttested":True,"sendEnabled":False,"expectedBuyerInnHash":"f"*64}
    else:raise AssertionError("no sign/dispatch/readiness/payload in preparation fixture: "+str(a))
-  elif url.path.endswith("/edo-audit-review-feed"):
+  elif url.path.endswith("/edo-audit-review-feed") and a=="audit_feed":
    assert a=="audit_feed";data=feed
   elif url.path.endswith("/edo-crpt-november-review"):
    assert a=="triage";data={"readOnly":True,"complete":True,"documents":[]}
-  elif url.path.endswith(("/edo-legacy-services-source-review","/edo-reconciliation-acts-source-review","/edo-returns-source-review")):
+  elif url.path.endswith("/edo-audit-review-feed") and a in ("review_legacy_service","review_act","review_return"):
    r=next(x for x in feed["rows"] if x["documentKey"]==b["documentKey"]);kind=r["sourceKind"]
    assert a=={"service":"review_legacy_service","act":"review_act","return":"review_return"}[kind]
    assert b["actKey" if kind=="act" else "documentNumber"]==r["sourceSelector"]

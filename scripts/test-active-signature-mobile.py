@@ -63,6 +63,7 @@ def mock(route):
  elif url.path.endswith("/yandex-badge-control"):
   assert json.loads(req.post_data or "{}").get("action")=="status"
   data={"ok":True,"state":{"enabled":False,"publishEnabled":False,"effectiveSync":False,"effectivePublish":False,"canEnableSync":False,"canEnablePublish":False,"canDisableSync":True,"exposure":0,"unresolved":False,"reasons":[]}}
+ elif url.path.endswith("/chz-working-connection"):data={"configured":True,"gis":{"active":True,"expiresAt":None},"suz":{"active":True,"expiresAt":None,"lastPingOk":True}}
  elif url.path.endswith("/chz-fbo-introduction"):data={"documents":[]}
  elif url.path.endswith("/ozon-fbo-supply"):data={"ok":True,"data":[]}
  elif url.path.endswith("/edo-lite-upd"):
@@ -152,7 +153,7 @@ with sync_playwright() as p:
   assert not [e for e in errors if e!="Плагин недоступен"],errors
   assert not any(x in sign_calls for x in ("withdrawal_sign_begin","withdrawal_sign_payload","withdrawal_sign_submit"))
   # Finished black and locked grey are accessible in the correct ChZ workspace, not active queue.
-  historical_done();open_erp(page,"/erp/?erp_screen=chestny-znak")
+  historical_done();page.get_by_role("button",name="Открыть меню").click();page.get_by_role("button",name="Честный ЗНАК 🟨",exact=True).click()
   page.get_by_role("button",name="Исторический вывод",exact=True).click()
   page.get_by_text("Завершено: чёрные бини · 2143 шт. · 108 документов",exact=True).wait_for(timeout=25000)
   grey=page.get_by_role("region",name="Исторический вывод серых шапок",exact=True)
