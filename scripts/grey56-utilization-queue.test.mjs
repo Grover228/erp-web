@@ -11,7 +11,7 @@ test('utilization is actionable only as one fixed prepared document with both en
 test('same owner status hook and one existing refresh timer; dashboard panel receives cached status',()=>{
  const hook=readFileSync(new URL('../src/pages/useHistoricalSignature.ts',import.meta.url),'utf8'),dash=readFileSync(new URL('../src/pages/DashboardChzSignatureQueue.tsx',import.meta.url),'utf8'),work=readFileSync(new URL('../src/pages/WithdrawalBatchOwnerSigning.tsx',import.meta.url),'utf8');
  assert.equal((hook.match(/setInterval\(/g)||[]).length,1);
- assert.match(hook,/Promise\.allSettled\(\[black\(\),grey\(\),util\(\)\]\)/);
+ assert.match(hook,/Promise\.allSettled\(\[black\(\),grey\(\),util\(\),buy\(\)\]\)/);
  assert.match(dash,/initialStatus=\{priority\.historical\.utilStatus\}/);
  assert.match(work,/if\(initialStatus\)\{setStatus\(initialStatus\);return;\}/);
 });

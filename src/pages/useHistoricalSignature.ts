@@ -12,6 +12,7 @@ const read=async(action:string)=>{
 export function useHistoricalSignature(enabled:boolean,ownerId:string|null){
  const [status,setStatus]=useState<any>(null),[greyStatus,setGreyStatus]=useState<any>(null),[greyDraft,setGreyDraft]=useState<GreyDraft|null>(null),[error,setError]=useState(''),[greyError,setGreyError]=useState(''),[loading,setLoading]=useState(false);
  const [utilStatus,setUtilStatus]=useState<any>(null),[utilDraft,setUtilDraft]=useState<{manifestHash:string;allocationDigest:string;totalMinor:0}|null>(null),[utilError,setUtilError]=useState('');
+ const [buyoutStatus,setBuyoutStatus]=useState<any>(null),[buyoutDraft,setBuyoutDraft]=useState<{manifestHash:string;allocationDigest:string;totalMinor:0}|null>(null),[buyoutError,setBuyoutError]=useState('');
  const serial=useRef(0),pending=useRef<Promise<unknown>|null>(null),lastAt=useRef(0),signing=useRef(false);
  const reload=useCallback(()=>{
   if(!enabled||!ownerId||signing.current)return Promise.resolve(null);
@@ -32,16 +33,18 @@ export function useHistoricalSignature(enabled:boolean,ownerId:string|null){
     const d={manifestHash:v?.batch?.manifestHash,allocationDigest:v?.batch?.allocationDigest,totalMinor:0 as const};
     return {draft:d,status:await validateSigningStatus(v,{variant:'util56',expectedManifest:d.manifestHash,expectedAllocation:d.allocationDigest,expectedTotalMinor:0})};
    };
-   const [b,g,u]=await Promise.allSettled([black(),grey(),util()]);
+   const buy=async()=>{const v=await read('withdrawal_grey_buyout_sign_status');if(v?.prepared===false&&v.signEnabled===false&&v.sendEnabled===false)return {draft:null,status:v};const d={manifestHash:v?.batch?.manifestHash,allocationDigest:v?.batch?.allocationDigest,totalMinor:0 as const};return {draft:d,status:await validateSigningStatus(v,{variant:'buyout',expectedManifest:d.manifestHash,expectedAllocation:d.allocationDigest,expectedTotalMinor:0})}};
+   const [b,g,u,z]=await Promise.allSettled([black(),grey(),util(),buy()]);
    if(n!==serial.current)return null;
    if(b.status==='fulfilled'){setStatus(b.value);setError('')}else setError('Чёрный пакет не подтверждён');
    if(g.status==='fulfilled'){setGreyDraft(g.value.draft);setGreyStatus(g.value.status);setGreyError('')}else setGreyError('Серый пакет не подтверждён');
    if(u.status==='fulfilled'){setUtilDraft(u.value.draft);setUtilStatus(u.value.status);setUtilError('')}else{setUtilStatus(null);setUtilDraft(null);setUtilError('Пакет утилизации не подтверждён')}
-   pending.current=null;setLoading(false);return {b,g,u};
+   if(z.status==='fulfilled'){setBuyoutDraft(z.value.draft);setBuyoutStatus(z.value.status);setBuyoutError('')}else{setBuyoutStatus(null);setBuyoutDraft(null);setBuyoutError('Выкуп не подтверждён')}
+   pending.current=null;setLoading(false);return {b,g,u,z};
   })();
   pending.current=p;return p;
  },[enabled,ownerId]);
- useEffect(()=>{++serial.current;pending.current=null;lastAt.current=0;signing.current=false;setStatus(null);setGreyStatus(null);setGreyDraft(null);setError('');setGreyError('');setUtilStatus(null);setUtilDraft(null);setUtilError('');setLoading(false);
+ useEffect(()=>{++serial.current;pending.current=null;lastAt.current=0;signing.current=false;setStatus(null);setGreyStatus(null);setGreyDraft(null);setError('');setGreyError('');setUtilStatus(null);setUtilDraft(null);setUtilError('');setBuyoutStatus(null);setBuyoutDraft(null);setBuyoutError('');setLoading(false);
   if(!enabled||!ownerId)return;
   void reload();const changed=()=>{void reload()};
   const focus=()=>{if(document.visibilityState==='visible'&&Date.now()-lastAt.current>=30*60_000)void reload()};
@@ -51,5 +54,5 @@ export function useHistoricalSignature(enabled:boolean,ownerId:string|null){
   window.addEventListener('erp:historical-signature-started',start);window.addEventListener('erp:historical-signature-finished',finish);window.addEventListener('erp:historical-signature-updated',changed);window.addEventListener('focus',focus);
   return()=>{++serial.current;pending.current=null;window.clearInterval(timer);window.removeEventListener('erp:historical-signature-started',start);window.removeEventListener('erp:historical-signature-finished',finish);window.removeEventListener('erp:historical-signature-updated',changed);window.removeEventListener('focus',focus)};
  },[enabled,ownerId,reload]);
- return {status:enabled?status:null,greyStatus:enabled?greyStatus:null,greyDraft:enabled?greyDraft:null,utilStatus:enabled?utilStatus:null,utilDraft:enabled?utilDraft:null,error,greyError,utilError,loading,reload};
+ return {status:enabled?status:null,greyStatus:enabled?greyStatus:null,greyDraft:enabled?greyDraft:null,utilStatus:enabled?utilStatus:null,utilDraft:enabled?utilDraft:null,buyoutStatus:enabled?buyoutStatus:null,buyoutDraft:enabled?buyoutDraft:null,error,greyError,utilError,buyoutError,loading,reload};
 }

@@ -40,6 +40,7 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
    {active.historicReady.length>0&&<WithdrawalBatchOwnerSigning activeOnly/>}
    {active.historicGreyReady.length>0&&priority.historical.greyDraft&&<WithdrawalBatchOwnerSigning activeOnly greyDraft={priority.historical.greyDraft}/>}
    {active.historicUtilReady.length===1&&priority.historical.utilDraft&&<WithdrawalBatchOwnerSigning activeOnly utilDraft={priority.historical.utilDraft} initialStatus={priority.historical.utilStatus}/>}
+   {active.historicBuyoutReady.length>0&&priority.historical.buyoutDraft&&<WithdrawalBatchOwnerSigning activeOnly buyoutDraft={priority.historical.buyoutDraft} initialStatus={priority.historical.buyoutStatus}/>}
   </>}
   {pilotOpen&&<PilotHatModal key={pilotOpen} postingNumber={pilotOpen} onClose={()=>setPilotOpen("")} onState={()=>{}}/>}
   {batchEdoOpen&&active.individual.length>0&&<EdoBatchSigning candidates={active.individual} initialSelected={active.individual.map(c=>c.documentKey)} onClose={()=>{setBatchEdoOpen(false);void priority.incoming.reload()}}/>}
