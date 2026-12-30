@@ -12,6 +12,8 @@ import "./fbs-hat-pilot.css";
 const msk=(stamp:number|null|undefined)=>stamp?new Intl.DateTimeFormat("ru-RU",{timeZone:"Europe/Moscow",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}).format(stamp)+" МСК":"—";
 export default function DashboardChzSignatureQueue({priority,openRequest,onOpenIncomingEdo}:{priority:SignaturePriorityFeed;openRequest:number;onOpenIncomingEdo?:()=>void}){
  const active=priority.active;
+ const [outcomes,setOutcomes]=useState<Record<string,{variant:string;text:string;error:boolean}>>({});
+ useEffect(()=>{const receive=(event:Event)=>{const value=(event as CustomEvent).detail;if(value&&['black','grey','util56','buyout'].includes(value.variant)&&typeof value.text==='string'&&typeof value.error==='boolean')setOutcomes(old=>({...old,[value.variant]:value}))};window.addEventListener('erp:historical-signature-outcome',receive);return()=>window.removeEventListener('erp:historical-signature-outcome',receive)},[]);
  const [checking,setChecking]=useState(false),[pilotOpen,setPilotOpen]=useState(""),[batchEdoOpen,setBatchEdoOpen]=useState(false),[chzBusy,setChzBusy]=useState(false);
  const {open,toggle}=useTaskDisclosure(active.important||chzBusy||!!pilotOpen||batchEdoOpen,typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("erp_sign_queue")==="1");
  const lastRequest=useRef(0),direct=useRef(false),lock=useRef(false);
@@ -27,6 +29,7 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
    <span className="signature-priority-count"><b>На подпись</b>{active.count>0?<span className="signature-workbench-count">Готово: {active.count} {active.count===1?"документ":active.count>=2&&active.count<=4?"документа":"документов"}</span>:!active.unknown?<small>Нет готовых документов</small>:null}{active.unknown&&<small>Готовность части источников не проверена</small>}{(priority.summary.unconfirmedReadyCount??0)>0&&<small>Ранее были готовы: {priority.summary.unconfirmedReadyCount}. Проверить статус.</small>}</span>
    <span aria-hidden="true">{open?"−":"+"}</span>
   </button>
+  {Object.values(outcomes).map(result=><div key={result.variant} role={result.error?'alert':'status'} className="signature-incoming-card" style={{overflowWrap:'anywhere'}}><small>{result.text}</small><button type="button" className="signature-secondary-action" onClick={()=>setOutcomes(old=>Object.fromEntries(Object.entries(old).filter(([key])=>key!==result.variant)))}>Закрыть результат</button></div>)}
   {open&&<>
    {active.count===0&&!active.unknown&&<small>Сейчас подписывать в ERP ничего не нужно.</small>}
    {active.unknown&&<small role="status">Показаны только подтверждённые документы. Проверьте готовность остальных источников.</small>}

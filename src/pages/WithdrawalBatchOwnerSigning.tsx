@@ -2,7 +2,7 @@ import {useState,useRef,useEffect} from 'react';
 import {supabase} from '../supabase';
 import {getCryptoProCertificates,getCryptoProVerificationApi,signDocumentBytesWithCryptoPro} from '../integrations/cryptoproTest';
 import {verifyExactPersonalSignature,verifyOwnerCertificateChain,runCryptoStep} from '../integrations/edoRepresentativeCryptoReview.mjs';
-import {validateSigningStatus,canBegin,confirmedBlackPackage,confirmedGreyPackage,runOwnerSigning,refreshAccepted} from './withdrawalOwnerSigning.mjs';
+import {validateSigningStatus,canBegin,confirmedBlackPackage,confirmedGreyPackage,runOwnerSigning,refreshAccepted,signingOutcome} from './withdrawalOwnerSigning.mjs';
 const labels:Record<string,string>={prepared:'Черновик',submitting:'Отправка не подтверждена',submitted:'Принят к обработке',confirmed:'Вывод подтверждён',rejected:'Отклонён',uncertain:'Требует сверки'};
 async function invoke(action:string,b:Record<string,unknown>={}){
  const {data,error}=await supabase.functions.invoke('chz-bini-black58-cohort',{body:{action,...b}});
@@ -24,15 +24,20 @@ export default function WithdrawalBatchOwnerSigning({onStatus,greyDraft,utilDraf
   const info=certs.find(x=>x.thumbprint===cert);if(!info)return;
   if(!window.confirm((buyout?'Лично подтверждаете отправку трёх документов ДРУГОЕ: исправление 8 исторических кодов по УПД выкупа? ':util?'Лично подтверждаете УКЭП и отправку одного документа УТИЛИЗАЦИЯ серой шапки 56? ':'Лично подтверждаете УКЭП и отправку выбранного неизменяемого пакета? ')+' Оставшиеся документы: '+actual.length+' · '+actual.reduce((n:number,d:any)=>n+d.count,0)+' кодов'+(util||buyout?'. Без цены реализации.':' · '+(actual.reduce((n:number,d:any)=>n+d.totalMinor,0)/100).toLocaleString('ru-RU')+' ₽.')+' Отпечаток '+status.batch.manifestHash.slice(0,12)+'… Честный знак обработает вывод из оборота.'))return;
   window.dispatchEvent(new Event("erp:historical-signature-started"));
+  let accepted=0,latest:any=null,stopped=true;
+  const publish=()=>{const result=signingOutcome(variant,actual.length,accepted,latest,stopped);setNotice(result.text);window.dispatchEvent(new CustomEvent("erp:historical-signature-outcome",{detail:result}))};
   try{await work(async()=>{
+   try{
    const {api:plugin}=await runCryptoStep('подключение КриптоПро',getCryptoProVerificationApi,25000);
    await verifyOwnerCertificateChain({plugin,info,expectedInnHash:status.ownerInnHash,onStage:setStage});
    const r=await runOwnerSigning({status,certificate:cert,confirmed:true,invoke,sign:signDocumentBytesWithCryptoPro,
     verify:(base64:string,signature:string,hash:string,certificate:string,innHash:string)=>verifyExactPersonalSignature({plugin,contentBase64:base64,signatureBase64:signature,expectedXmlHash:hash,expectedThumbprint:certificate,expectedInnHash:innHash,onStage:setStage}),
-    onState:patch,onStage:setStage,validationScope:scope});
-   const latest=await read();
-   if(latest?.prepared&&latest.batch.documents.some((d:any)=>d.state==='submitted')){await refreshAccepted({status:latest,invoke,onState:patch,onStage:setStage,validationScope:scope});await read()}
-   setNotice(r.complete?'Пакет передан в ГИС. Проверьте итоговые состояния документов.':'Обработка остановлена. Сначала проверьте результаты; неизвестный документ повторно не отправляется.');
+    onState:(id:string,data:any)=>{if(data.state==='submitted')accepted++;patch(id,data)},onStage:setStage,validationScope:scope});
+   accepted=r.submitted??accepted;stopped=!r.complete;
+   latest=await read();
+   if(latest?.prepared&&latest.batch.documents.some((d:any)=>d.state==='submitted')){await refreshAccepted({status:latest,invoke,onState:patch,onStage:setStage,validationScope:scope});latest=await read()}
+   publish();
+   }catch(e){stopped=true;try{latest=await read()}catch{}publish();return;}
   })}finally{window.dispatchEvent(new Event("erp:historical-signature-finished"));window.dispatchEvent(new Event("erp:historical-signature-updated"))}
  }
  async function refresh(){await work(async()=>{const latest=await read();if(latest?.prepared){await refreshAccepted({status:latest,invoke,onState:patch,onStage:setStage,validationScope:scope});await read()}});window.dispatchEvent(new Event("erp:historical-signature-updated"))}

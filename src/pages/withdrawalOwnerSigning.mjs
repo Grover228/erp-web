@@ -66,3 +66,18 @@ export async function refreshAccepted({status,invoke,onState=()=>{},onStage=()=>
  }
  return todo.length;
 }
+
+export function signingOutcome(variant,started,accepted,latest,stopped){
+ const label=({black:'Чёрные шапки',grey:'Серые шапки',util56:'Утилизация серой шапки',buyout:'Выкуп серых шапок'})[variant];
+ const docs=latest?.prepared===true&&Array.isArray(latest.batch?.documents)?latest.batch.documents:null;
+ const total=docs?.length??null;
+ const confirmed=docs?.filter(d=>d.state==='confirmed'&&d.upstreamStatus==='CHECKED_OK').length??null;
+ const waiting=docs?.filter(d=>d.state==='submitted').length??null;
+ const prepared=docs?.filter(d=>d.state==='prepared').length??null;
+ const blocked=docs?.filter(d=>['submitting','rejected','uncertain'].includes(d.state)).length??null;
+ const result=docs?' Подтверждено ГИС: '+confirmed+' из '+total+'; в обработке: '+waiting+'; черновики: '+prepared+'; требуют сверки: '+blocked+'.':' Итоговый статус ГИС не подтверждён.';
+ const prefix=label+': за эту попытку подтверждён приём ГИС: '+accepted+' из '+started+' документов.';
+ const allConfirmed=docs&&confirmed===total;
+ const detail=allConfirmed?' Вывод полностью подтверждён.':stopped?' Обработка остановлена. '+(accepted===0&&docs&&prepared===total?'Все документы остались черновиками. ':'')+'Сначала проверьте статус. Повторной отправки автоматически не будет.':confirmed!==total?' Ожидается окончательная проверка ГИС.':'';
+ return {variant,text:prefix+result+detail,error:!!stopped&&!allConfirmed};
+}
