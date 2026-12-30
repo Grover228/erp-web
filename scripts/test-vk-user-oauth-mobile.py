@@ -12,7 +12,7 @@ enc=lambda x:base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip('=
 jwt=enc({'alg':'HS256','typ':'JWT'})+'.'+enc({'sub':uid,'email':user['email'],'exp':int(time.time()+7200),'role':'authenticated','aud':'authenticated'})+'.mock'
 session={'access_token':jwt,'refresh_token':'offline-mock','expires_at':int(time.time()+7200),'expires_in':7200,'token_type':'bearer','user':user}
 emp={'id':'abcdefab-1234-1234-1234-123456789012','auth_user_id':uid,'full_name':'Fixture ERP','app_role':'admin','is_active':True,'role':'admin','payment_type':'piece','created_at':'2026-01-01T00:00:00Z','can_use_scanner':True,'can_view_dashboard':True,'can_manage_production':True,'can_manage_directories':True}
-enabled=False;connected=False;role='admin';calls=[]
+enabled=False;connected=False;reject=True;role='admin';calls=[]
 state='A'*43;challenge='B'*43;code='SYNTHETIC_CODE_123';device='mock-device'
 def mock(route):
  global connected
@@ -49,6 +49,7 @@ def mock(route):
    v={'ok':True,'publicationEnabled':False,'authorizationUrl':'https://id.vk.ru/authorize?'+urlencode({'client_id':app,'redirect_uri':ORIGIN+'/api/vk-oauth-callback','scope':'wall photos groups','response_type':'code','state':state,'code_challenge':challenge,'code_challenge_method':'s256'})}
   elif action=='finish':
    assert b=={'action':'finish','state':state,'code':code,'device_id':device}
+   if reject:return route.fulfill(status=422,headers=headers,content_type='application/json',body=json.dumps({'ok':False,'code':'provider_rejected','stage':'api_permissions','providerCode':5,'raw':'MUST_NOT_SHOW'}))
    connected=True;v={'ok':True,'connected':True,'publicationEnabled':False}
   elif action=='cancel':v={'ok':True,'cancelled':True,'publicationEnabled':False}
   else:raise AssertionError(action)
@@ -64,7 +65,7 @@ def open_browser(p,width):
  page=context.new_page();return browser,context,page
 with sync_playwright() as p:
  for width in (320,390):
-  enabled=False;connected=False;role='admin';calls.clear()
+  enabled=False;connected=False;reject=True;role='admin';calls.clear()
   browser,context,page=open_browser(p,width);page.goto(ORIGIN+'/erp/?erp_screen=connections')
   panel=page.get_by_role('region',name='Подключения');panel.wait_for(timeout=25000)
   panel.get_by_role('button',name='ВКонтакте',exact=False).click()
@@ -79,15 +80,25 @@ with sync_playwright() as p:
   popup=pop.value
   popup.get_by_text("Offline VK consent simulator").wait_for(timeout=15000)
   popup.goto(ORIGIN+'/api/vk-oauth-callback?'+urlencode({'code':code,'state':state,'device_id':device}),wait_until="commit")
+  oauth.get_by_text('VK не подтвердил вход. Этап: разрешения VK API. Код VK: 5.',exact=True).wait_for(timeout=15000)
+  assert 'MUST_NOT_SHOW' not in page.locator('body').inner_text()
+  oauth.get_by_role('button',name='Проверить статус личного аккаунта').click()
+  oauth.get_by_text('VK не подтвердил вход. Этап: разрешения VK API. Код VK: 5.',exact=True).wait_for(timeout=15000)
+  page.reload();panel=page.get_by_role('region',name='Подключения');panel.wait_for(timeout=25000);panel.get_by_role('button',name='ВКонтакте',exact=False).click();oauth=panel.get_by_label('Личный аккаунт VK для публикаций')
+  oauth.get_by_text('VK не подтвердил вход. Этап: разрешения VK API. Код VK: 5.',exact=True).wait_for(timeout=15000)
+  reject=False;button=oauth.get_by_role('button',name='Подключить личный аккаунт ВКонтакте')
+  with page.expect_popup() as pop:button.click()
+  popup=pop.value;popup.get_by_text('Offline VK consent simulator').wait_for(timeout=15000)
+  popup.goto(ORIGIN+'/api/vk-oauth-callback?'+urlencode({'code':code,'state':state,'device_id':device}),wait_until='commit')
   try:oauth.get_by_text('Личный аккаунт проверен и сохранён.',exact=False).wait_for(timeout=15000)
   except Exception:
    print('MOCK ACTIONS',calls,'UI',oauth.inner_text(), 'POPUP CLOSED',popup.is_closed(),flush=True)
    if not popup.is_closed():print('POPUP URL',popup.url,'POPUP TEXT',popup.locator('body').inner_text(),flush=True)
    raise
   oauth.get_by_text('Авторизация проверена',exact=True).wait_for(timeout=25000)
-  assert calls.count('begin')==1 and calls.count('finish')==1 and calls.count('mock-authorize')==1
+  assert calls.count('begin')==2 and calls.count('finish')==2 and calls.count('mock-authorize')==2
   assert not any(x in page.locator('body').inner_text() for x in [code,device])
   assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1')
   assert connected
   context.close();browser.close()
-  print(f'PASS {width}px disabled gate, exact mock VK popup/callback, one finish, no credentials rendered, no overflow')
+  print(f'PASS {width}px disabled gate, exact mock VK popup/callback, one failure persisted and one success, no credentials rendered, no overflow')

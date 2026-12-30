@@ -3,11 +3,18 @@ import {supabase} from '../supabase';
 const route='ozon-api-connections?route=vk-user-oauth';
 const appId=55009197,groupId=235899081,callback='https://streetstream.ru/api/vk-oauth-callback';
 const text:Record<string,string>={not_enabled:'VK ещё не подтвердил нужные права приложения. Вход временно отключён.',scope_missing:'VK не выдал все права wall, photos и groups. Публикации недоступны.',not_group_admin:'ВКонтакте не подтвердил права администратора сообщества СТРИТСТРИМ.',state_invalid:'Запрос входа истёк или уже использован. Начните заново.',provider_rejected:'VK не подтвердил вход.',provider_unavailable:'VK недоступен. Попробуйте позже.',group_changed:'Подключение сообщества изменилось. Проверьте настройки.',connection_changed:'Настройки изменились. Начните заново.',storage_unavailable:'Серверное подключение недоступно.',auth_required:'Войдите в ERP.',admin_required:'Только администратор ERP может подключить аккаунт.'};
+const diagnosticKey='erp-vk-user-oauth-last-error';
+const stages:Record<string,string>={exchange_http:'обмен кода на токен',exchange_json:'ответ VK ID',exchange_state:'проверка состояния входа',exchange_access:'формат ключа доступа',exchange_refresh:'формат ключа обновления',exchange_user:'идентификатор пользователя',exchange_expiry:'срок действия ключа',exchange_type:'тип ключа',exchange_scope:'права VK ID',api_permissions:'разрешения VK API',api_identity:'проверка пользователя VK',api_admin:'проверка администратора сообщества',api_settings:'чтение настроек сообщества',save:'сохранение подключения'};
+const codes=new Set(['invalid_request','invalid_grant','invalid_client','unauthorized_client','access_denied','unsupported_grant_type','invalid_scope','server_error','temporarily_unavailable']);
+function safeCode(v:unknown){return typeof v==='number'&&Number.isSafeInteger(v)&&v>=1&&v<=99999?String(v):typeof v==='string'&&codes.has(v)?v:''}
+function readFailure(){try{const v=sessionStorage.getItem(diagnosticKey);if(!v)return '';const b=JSON.parse(v);return text[b.code]?text[b.code]+(stages[b.stage]?' Этап: '+stages[b.stage]+'.':'')+(safeCode(b.providerCode)?' Код VK: '+safeCode(b.providerCode)+'.':''):''}catch{return ''}}
+function clearFailure(){try{sessionStorage.removeItem(diagnosticKey)}catch{}}
+function errorFrom(b:any){const code=typeof b?.code==='string'&&text[b.code]?b.code:'unknown',stage=typeof b?.stage==='string'&&stages[b.stage]?b.stage:undefined,providerCode=safeCode(b?.providerCode)?b.providerCode:undefined;return Object.assign(new Error(code),{stage,providerCode})}
 type Status={enabled:boolean;connection:null|{userId:number;active:boolean;expiresAt:string;scopes:string[]}};
-async function call(body:Record<string,unknown>){const {data,error}=await supabase.functions.invoke(route,{body});if(error){const r=await (error as any).context?.json?.().catch(()=>null);throw Error(typeof r?.code==='string'?r.code:'unknown')}if(data?.ok!==true)throw Error(typeof data?.code==='string'?data.code:'unknown');return data}
-const safeMessage=(e:unknown)=>text[e instanceof Error?e.message:'']||'Подключение не подтверждено. Обновите статус.';
+async function call(body:Record<string,unknown>){const {data,error}=await supabase.functions.invoke(route,{body});if(error){const r=await (error as any).context?.json?.().catch(()=>null);throw errorFrom(r)}if(data?.ok!==true)throw errorFrom(data);return data}
+const safeMessage=(e:unknown)=>{const x=e as any,code=e instanceof Error?e.message:'unknown',stage=typeof x?.stage==='string'&&stages[x.stage]?x.stage:undefined,providerCode=safeCode(x?.providerCode)?x.providerCode:undefined;if(text[code]){try{sessionStorage.setItem(diagnosticKey,JSON.stringify({code,stage,providerCode}))}catch{}return text[code]+(stage?' Этап: '+stages[stage]+'.':'')+(providerCode!==undefined?' Код VK: '+safeCode(providerCode)+'.':'')}return 'Подключение не подтверждено. Обновите статус.'};
 export default function VkUserOAuthConnection(){
- const [status,setStatus]=useState<Status|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState(false);
+ const [status,setStatus]=useState<Status|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(readFailure),[error,setError]=useState(()=>!!readFailure());
  const active=useRef<{popup:Window;state:string;channel:BroadcastChannel|null}|null>(null),receiver=useRef<(data:any)=>void>(()=>{}),lock=useRef(false),timer=useRef<number|null>(null);
  function stop(){if(timer.current!==null)window.clearInterval(timer.current);timer.current=null;active.current?.channel?.close();active.current=null;lock.current=false;setBusy(false)}
  async function read(){
@@ -27,7 +34,7 @@ export default function VkUserOAuthConnection(){
     if(typeof d.code!=='string'||typeof d.device_id!=='string')throw Error('state_invalid');
     const r=await call({action:'finish',state:saved.state,code:d.code,device_id:d.device_id});
     if(r.connected!==true||r.publicationEnabled!==false)throw Error('unknown');
-    setNotice('Личный аккаунт проверен и сохранён. Публикации ещё не включены.');await read();
+    clearFailure();setNotice('Личный аккаунт проверен и сохранён. Публикации ещё не включены.');await read();
    }catch(e){setError(true);setNotice(safeMessage(e))}finally{stop()}})();
   }
   receiver.current=process;
@@ -38,7 +45,7 @@ export default function VkUserOAuthConnection(){
   if(lock.current||status?.enabled!==true)return;
   // Open popup synchronously to preserve explicit user gesture. No input or login until server returns gate.
   const popup=window.open('about:blank','vk-user-oauth','width=820,height=760');if(!popup){setError(true);setNotice('Разрешите всплывающее окно для входа VK.');return}
-  lock.current=true;setBusy(true);setError(false);setNotice('Откроется официальный VK ID.');
+  clearFailure();lock.current=true;setBusy(true);setError(false);setNotice('Откроется официальный VK ID.');
   try{const r=await call({action:'begin'});const u=new URL(r.authorizationUrl);
    const state=u.searchParams.get('state')||'';
    if(u.origin!=='https://id.vk.ru'||u.pathname!=='/authorize'||u.searchParams.get('client_id')!==String(appId)||u.searchParams.get('redirect_uri')!==callback||u.searchParams.get('response_type')!=='code'||u.searchParams.get('scope')!=='wall photos groups'||! /^[A-Za-z0-9_-]{43}$/.test(state)||! /^[A-Za-z0-9_-]{43}$/.test(u.searchParams.get('code_challenge')||'')||u.searchParams.get('code_challenge_method')!=='s256'||r.publicationEnabled!==false)throw Error('state_invalid');

@@ -9,9 +9,13 @@ const base64url=b=>btoa(String.fromCharCode(...b)).replace(/=/g,'').replace(/\+/
 const random=()=>base64url(crypto.getRandomValues(new Uint8Array(32)));
 const digest=async v=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
 export const hash=async v=>[...await digest(v)].map(x=>x.toString(16).padStart(2,'0')).join('');
-const err=code=>Object.assign(new Error(code),{code});
+const err=(code,stage,providerCode)=>Object.assign(new Error(code),{code,stage,providerCode});
+const stages=new Set(['exchange_http','exchange_json','exchange_state','exchange_access','exchange_refresh','exchange_user','exchange_expiry','exchange_type','exchange_scope','api_permissions','api_identity','api_admin','api_settings','save']);
+const oauthCodes=new Set(['invalid_request','invalid_grant','invalid_client','unauthorized_client','access_denied','unsupported_grant_type','invalid_scope','server_error','temporarily_unavailable']);
+const safeProviderCode=v=>Number.isSafeInteger(v)&&v>=1&&v<=99999?v:typeof v==='string'&&oauthCodes.has(v)?v:null;
+const detail=(stage,providerCode)=>({...(stages.has(stage)?{stage}:{}),...(safeProviderCode(providerCode)!==null?{providerCode:safeProviderCode(providerCode)}:{})});
 const codeAllow=new Set(['invalid_request','state_invalid','not_enabled','group_changed','provider_unavailable','provider_rejected','scope_missing','not_group_admin','storage_unavailable','authorization_expired','connection_changed','user_cancelled']);
-const fail=(status,code)=>({status,body:{ok:false,code}});
+const fail=(status,code,stage,providerCode)=>({status,body:{ok:false,code,...detail(stage,providerCode)}});
 const success=data=>({status:200,body:{ok:true,...data}});
 export const validCallback=(b)=>b&&typeof b.state==='string'&&stateRe.test(b.state)&&typeof b.code==='string'&&valueRe.test(b.code)&&typeof b.device_id==='string'&&deviceRe.test(b.device_id);
 export function parseScopes(s){return typeof s==='string'?[...new Set(s.split(/[ ,]+/).filter(Boolean))]:[]}
@@ -29,32 +33,37 @@ async function limited(req,max){
  const rd=req.body?.getReader();if(!rd)throw err('invalid_request');let total=0,parts=[];try{for(;;){const x=await rd.read();if(x.done)break;total+=x.value.byteLength;if(total>max){await rd.cancel();throw err('invalid_request')}parts.push(x.value)}}finally{rd.releaseLock()}
  const b=new Uint8Array(total);let pos=0;for(const p of parts){b.set(p,pos);pos+=p.length}try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b))}catch{throw err('invalid_request')}
 }
-async function fetchJson(fetcher,url,body){
- let r;try{r=await fetcher(url,{method:'POST',body,headers:{'Content-Type':'application/x-www-form-urlencoded'},redirect:'error',signal:AbortSignal.timeout(15000)})}catch{throw err('provider_unavailable')}
- if(!r.ok)throw err('provider_rejected');
- let j;try{j=await limited(r,262144)}catch{throw err('provider_rejected')}
- if(!j||j.error)throw err('provider_rejected');return j;
+async function fetchJson(fetcher,url,body,stage){
+ let r;try{r=await fetcher(url,{method:'POST',body,headers:{'Content-Type':'application/x-www-form-urlencoded'},redirect:'error',signal:AbortSignal.timeout(15000)})}catch{throw err('provider_unavailable',stage)}
+ let j;try{j=await limited(r,262144)}catch{throw err('provider_rejected',stage==='exchange_http'?'exchange_json':stage)}
+ if(!r.ok||!j||j.error)throw err('provider_rejected',stage,j?.error?.error_code??j?.error_code??j?.error);return j;
 }
 export async function tokenExchange(fetcher,b,verifier,now){
  if(!validCallback(b)||!stateRe.test(verifier))throw err('state_invalid');
  // Official VK SDK auth.ts exchangeCode: code in POST body; other documented parameters in query.
  const u=new URL(EXCHANGE);u.search=new URLSearchParams({grant_type:'authorization_code',redirect_uri:REDIRECT,client_id:String(APP_ID),code_verifier:verifier,state:b.state,device_id:b.device_id});
- const j=await fetchJson(fetcher,u.toString(),new URLSearchParams({code:b.code}));
- if(j.state!==b.state||typeof j.access_token!=='string'||(j.access_token.length<20||!valueRe.test(j.access_token))||typeof j.refresh_token!=='string'||(j.refresh_token.length<20||!valueRe.test(j.refresh_token))||!Number.isSafeInteger(j.user_id)||j.user_id<1||!Number.isSafeInteger(j.expires_in)||j.expires_in<60||j.expires_in>31536000||String(j.token_type||'').toLowerCase()!=='bearer')throw err('provider_rejected');
- if(!scopesOk(j.scope))throw err('scope_missing');
+ const j=await fetchJson(fetcher,u.toString(),new URLSearchParams({code:b.code}),'exchange_http');
+ if(j.state!==b.state)throw err('provider_rejected','exchange_state');
+ if(typeof j.access_token!=='string'||j.access_token.length<20||!valueRe.test(j.access_token))throw err('provider_rejected','exchange_access');
+ if(typeof j.refresh_token!=='string'||j.refresh_token.length<20||!valueRe.test(j.refresh_token))throw err('provider_rejected','exchange_refresh');
+ if(!Number.isSafeInteger(j.user_id)||j.user_id<1)throw err('provider_rejected','exchange_user');
+ if(!Number.isSafeInteger(j.expires_in)||j.expires_in<60||j.expires_in>31536000)throw err('provider_rejected','exchange_expiry');
+ if(String(j.token_type||'').toLowerCase()!=='bearer')throw err('provider_rejected','exchange_type');
+ if(!scopesOk(j.scope))throw err('scope_missing','exchange_scope');
  return {accessToken:j.access_token,refreshToken:j.refresh_token,deviceId:b.device_id,userId:j.user_id,scope:REQUIRED.join(' '),expiresAt:new Date(now+j.expires_in*1000).toISOString()};
 }
 async function api(fetcher,method,token,params={}){
  // Only read-only preflight methods; no arbitrary method from caller.
  if(!['account.getAppPermissions','users.get','groups.getById','groups.getSettings'].includes(method))throw err('invalid_request');
- const j=await fetchJson(fetcher,'https://api.vk.com/method/'+method,new URLSearchParams({access_token:token,v:'5.199',...params}));return j.response;
+ const stage={'account.getAppPermissions':'api_permissions','users.get':'api_identity','groups.getById':'api_admin','groups.getSettings':'api_settings'}[method];
+ const j=await fetchJson(fetcher,'https://api.vk.ru/method/'+method,new URLSearchParams({access_token:token,v:'5.199',...params}),stage);return j.response;
 }
 export async function verifyUser(fetcher,t){
- const mask=await api(fetcher,'account.getAppPermissions',t.accessToken);if(!maskOk(mask))throw err('scope_missing');
- const users=await api(fetcher,'users.get',t.accessToken);if(!Array.isArray(users)||users.length!==1||users[0]?.id!==t.userId)throw err('provider_rejected');
+ const mask=await api(fetcher,'account.getAppPermissions',t.accessToken);if(!maskOk(mask))throw err('scope_missing','api_permissions');
+ const users=await api(fetcher,'users.get',t.accessToken);if(!Array.isArray(users)||users.length!==1||users[0]?.id!==t.userId)throw err('provider_rejected','api_identity');
  const g=await api(fetcher,'groups.getById',t.accessToken,{group_id:String(GROUP_ID),fields:'is_admin,admin_level'});const list=Array.isArray(g)?g:g?.groups;
- if(!Array.isArray(list)||list.length!==1||list[0]?.id!==GROUP_ID||!(list[0].is_admin===1||list[0].is_admin===true)||list[0].admin_level!==3)throw err('not_group_admin');
- const settings=await api(fetcher,'groups.getSettings',t.accessToken,{group_id:String(GROUP_ID)});if(!settings||typeof settings!=='object'||Array.isArray(settings))throw err('not_group_admin');
+ if(!Array.isArray(list)||list.length!==1||list[0]?.id!==GROUP_ID||!(list[0].is_admin===1||list[0].is_admin===true)||list[0].admin_level!==3)throw err('not_group_admin','api_admin');
+ const settings=await api(fetcher,'groups.getSettings',t.accessToken,{group_id:String(GROUP_ID)});if(!settings||typeof settings!=='object'||Array.isArray(settings))throw err('not_group_admin','api_settings');
  // No personal details or settings/raw data returned, only verified mask.
  return mask;
 }
@@ -82,9 +91,9 @@ export async function handleUserOAuth(req,deps){
   const attempt=await deps.claim({owner:actor.owner,sessionHash,groupVersion:current.id,stateHash});if(!attempt||!stateRe.test(attempt.verifier))throw err('state_invalid');
   const token=await tokenExchange(deps.fetcher,b,attempt.verifier,deps.now());
   const mask=await verifyUser(deps.fetcher,token);
-  const m=connectionMeta(await deps.save({owner:actor.owner,sessionHash,groupVersion:current.id,stateHash,token,mask}),deps.now());if(!m||!m.active||m.userId!==token.userId)throw err('storage_unavailable');
+  const m=connectionMeta(await deps.save({owner:actor.owner,sessionHash,groupVersion:current.id,stateHash,token,mask}),deps.now());if(!m||!m.active||m.userId!==token.userId)throw err('storage_unavailable','save');
   return success({connected:true,connection:m,publicationEnabled:false});
  }
  return fail(400,'invalid_request');
- }catch(e){const code=codeAllow.has(e?.code)?e.code:'storage_unavailable';return fail(code==='invalid_request'||code==='state_invalid'?400:code==='provider_unavailable'||code==='storage_unavailable'||code==='not_enabled'?503:code==='connection_changed'?409:422,code)}
+ }catch(e){const code=codeAllow.has(e?.code)?e.code:'storage_unavailable';return fail(code==='invalid_request'||code==='state_invalid'?400:code==='provider_unavailable'||code==='storage_unavailable'||code==='not_enabled'?503:code==='connection_changed'?409:422,code,e?.stage,e?.providerCode)}
 }

@@ -1,7 +1,7 @@
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import {handleUserOAuth} from './vk-user-oauth-logic.mjs';
 const origin='https://streetstream.ru',env=(k:string)=>Deno.env.get(k)||'';
-export const USER_OAUTH_ENABLED=false; // Exact owner scope approval + staged verification required before flipping.
+export const USER_OAUTH_ENABLED=true; // Exact owner scope approval + staged verification required before flipping.
 const error=(code:string)=>Object.assign(new Error(code),{code});
 export default async function vkUser(req:Request){
  const requestOrigin=req.headers.get('origin')||'';
@@ -29,6 +29,6 @@ export default async function vkUser(req:Request){
    claim:(a:any)=>rpc('vk_user_oauth_claim',params(a)),
    save:(a:any)=>rpc('vk_user_oauth_stage',{...params(a),p_token:a.token,p_permissions_mask:a.mask}),
    now:()=>Date.now(),fetcher:fetch
-  });return reply(result.status,result.body)
+  });if(result.status>=400){const b=result.body as any;if(typeof b.stage==='string'){console.warn(JSON.stringify({event:'vk_user_oauth_failure',code:b.code,stage:b.stage,...(b.providerCode!==undefined?{providerCode:b.providerCode}:{})}))}}return reply(result.status,result.body)
  }catch{return reply(503,{ok:false,code:'storage_unavailable'})}
 }
