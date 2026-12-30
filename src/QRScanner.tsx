@@ -1,5 +1,5 @@
 import {readCurrent} from "./pages/activeOperationRead";
-import {unlockScanFeedback,playScanFeedback} from "./integrations/scanFeedback";
+import {unlockScanFeedback,playScanFeedback,needsScanVibrationRecovery,reactivateScanVibration} from "./integrations/scanFeedback";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Html5Qrcode, Html5QrcodeScannerState } from "html5-qrcode";
 import { supabase } from "./supabase";
@@ -179,7 +179,8 @@ export default function QRScanner({
   const [errorMessage, setErrorMessage] = useState("");
   const [soundUnavailable,setSoundUnavailable] = useState(false);
   const [needsCameraActivation,setNeedsCameraActivation] = useState(()=>typeof navigator!=="undefined" && typeof navigator.vibrate==="function" && navigator.userActivation?.hasBeenActive===false);
-  function feedback(kind:"success"|"error"){if(!playScanFeedback(kind))setSoundUnavailable(true);}
+  const [hapticsRejected,setHapticsRejected] = useState(false);
+  function feedback(kind:"success"|"error"){if(!playScanFeedback(kind,result=>setHapticsRejected(needsScanVibrationRecovery(result))))setSoundUnavailable(true);}
   function scanError(message:string){setErrorMessage(message);feedback("error");}
   const [successMessage, setSuccessMessage] = useState("");
 
@@ -610,6 +611,7 @@ export default function QRScanner({
       : "Сканируй корзину для заготовок"
     : "Сканируй QR-код пачки";
 
+  const hapticsRecoveryButton = hapticsRejected && <button type="button" style={{marginTop:6,padding:8,borderRadius:8,border:"1px solid #cbd5e1",background:"#fff"}} onClick={()=>setHapticsRejected(needsScanVibrationRecovery(reactivateScanVibration()))}>Включить вибрацию</button>;
   return (
     <section
       aria-label="Сканер QR"
@@ -655,6 +657,7 @@ export default function QRScanner({
 
         {needsCameraActivation && <button type="button" style={{marginTop:8,padding:10,borderRadius:8,border:"1px solid #cbd5e1",background:"#fff",fontWeight:700}} onClick={()=>{setNeedsCameraActivation(false);void unlockScanFeedback();void startScanner();}}>Включить камеру</button>}
         {soundUnavailable && <button type="button" style={{marginTop:6,padding:8,borderRadius:8,border:"1px solid #cbd5e1",background:"#fff"}} onClick={()=>void unlockScanFeedback().then(ok=>{setSoundUnavailable(!ok);if(ok)feedback("success");})}>Включить звук сканера</button>}
+        {(!scannedBatchData || basketStep === "scan") && hapticsRecoveryButton}
         {!isScanning && !needsCameraActivation && (
           <div role="status" style={{ marginTop: 8, color: "#475569", fontSize: 14 }}>
             {isStarting ? "Запускаю камеру…" : "Камера остановлена."}
@@ -839,6 +842,7 @@ export default function QRScanner({
               </button>
             </div>
 
+            {hapticsRecoveryButton}
             {errorMessage && (
               <div role="alert" style={{padding:14,background:"#fef2f2",border:"2px solid #ef4444",borderRadius:12,color:"#991b1b",fontWeight:800,wordBreak:"break-word",flexShrink:0,position:"sticky",top:0,zIndex:2}}>
                 Ошибка запуска: {errorMessage}

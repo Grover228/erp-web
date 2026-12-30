@@ -66,16 +66,27 @@ export type ScanVibrationResult={
   reason:"accepted"|"unsupported"|"inactive"|"hidden"|"denied"|"exception";
 };
 
-export function requestScanVibrationDetailed(kind:ScanFeedback):ScanVibrationResult{
+export function requestScanVibrationDetailed(kind:ScanFeedback,pattern:number|number[]=SCAN_FEEDBACK_PATTERNS[kind].vibration):ScanVibrationResult{
   const supported=typeof navigator!=="undefined" && typeof navigator.vibrate==="function";
   const active=typeof navigator==="undefined"?null:navigator.userActivation?.hasBeenActive??null;
   const visible=typeof document==="undefined"?null:document.visibilityState==="visible";
   const state={kind,supported,active,visible};
   if(!supported)return {...state,requested:false,reason:"unsupported"};
   try{
-    const requested=navigator.vibrate(SCAN_FEEDBACK_PATTERNS[kind].vibration)===true;
+    const requested=navigator.vibrate(pattern)===true;
     return {...state,requested,reason:requested?"accepted":visible===false?"hidden":active===false?"inactive":"denied"};
   }catch{return {...state,requested:false,reason:"exception"};}
+}
+
+// Only show a recovery affordance after an actual rejection on a supported browser.
+export function needsScanVibrationRecovery(result:ScanVibrationResult):boolean{
+  return result.supported && !result.requested;
+}
+
+// Must be called synchronously in the explicit button gesture. A short pulse is
+// distinct from accepted/rejected scan patterns and does not repeat a scan.
+export function reactivateScanVibration():ScanVibrationResult{
+  return requestScanVibrationDetailed("success",80);
 }
 
 export function requestScanVibration(kind:ScanFeedback):boolean{
