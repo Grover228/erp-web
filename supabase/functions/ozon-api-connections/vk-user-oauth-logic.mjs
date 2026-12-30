@@ -26,7 +26,8 @@ const exactKeys=(b,keys)=>b&&typeof b==='object'&&!Array.isArray(b)&&Object.keys
 function connectionMeta(m,now){
  if(m==null)return null;
  if(!uuid.test(m.id)||m.group_id!==GROUP_ID||m.app_id!==APP_ID||!Number.isSafeInteger(m.vk_user_id)||m.vk_user_id<1||!scopesOk(m.scopes)||typeof m.expires_at!=='string'||!Number.isFinite(Date.parse(m.expires_at))||typeof m.verified_at!=='string'||!Number.isFinite(Date.parse(m.verified_at)))throw err('storage_unavailable');
- return {id:m.id,groupId:m.group_id,appId:m.app_id,userId:m.vk_user_id,scopes:REQUIRED,expiresAt:m.expires_at,verifiedAt:m.verified_at,active:Date.parse(m.expires_at)>now};
+ if(!['unverified','supported','unsupported'].includes(m.settings_read))throw err('storage_unavailable');
+ return {id:m.id,groupId:m.group_id,appId:m.app_id,userId:m.vk_user_id,scopes:REQUIRED,expiresAt:m.expires_at,verifiedAt:m.verified_at,active:Date.parse(m.expires_at)>now,settingsRead:m.settings_read};
 }
 async function limited(req,max){
  const n=Number(req.headers.get('content-length')??0);if(!Number.isFinite(n)||n<0||n>max)throw err('invalid_request');
@@ -63,9 +64,11 @@ export async function verifyUser(fetcher,t){
  const users=await api(fetcher,'users.get',t.accessToken);if(!Array.isArray(users)||users.length!==1||users[0]?.id!==t.userId)throw err('provider_rejected','api_identity');
  const g=await api(fetcher,'groups.getById',t.accessToken,{group_id:String(GROUP_ID),fields:'is_admin,admin_level'});const list=Array.isArray(g)?g:g?.groups;
  if(!Array.isArray(list)||list.length!==1||list[0]?.id!==GROUP_ID||!(list[0].is_admin===1||list[0].is_admin===true)||list[0].admin_level!==3)throw err('not_group_admin','api_admin');
- const settings=await api(fetcher,'groups.getSettings',t.accessToken,{group_id:String(GROUP_ID)});if(!settings||typeof settings!=='object'||Array.isArray(settings))throw err('not_group_admin','api_settings');
- // No personal details or settings/raw data returned, only verified mask.
- return mask;
+ let settingsRead='supported';
+ try{const settings=await api(fetcher,'groups.getSettings',t.accessToken,{group_id:String(GROUP_ID)});if(!settings||typeof settings!=='object'||Array.isArray(settings))throw err('not_group_admin','api_settings')}
+ catch(e){if(e?.code==='provider_rejected'&&e?.stage==='api_settings'&&e?.providerCode===3)settingsRead='unsupported';else throw e}
+ // Earlier exact identity, scoped mask and administrator checks remain mandatory; unavailable settings are not a denial.
+ return {mask,settingsRead};
 }
 export async function handleUserOAuth(req,deps){
  try {
@@ -90,8 +93,8 @@ export async function handleUserOAuth(req,deps){
   // Atomically consume before any upstream request. No retry after an uncertain exchange.
   const attempt=await deps.claim({owner:actor.owner,sessionHash,groupVersion:current.id,stateHash});if(!attempt||!stateRe.test(attempt.verifier))throw err('state_invalid');
   const token=await tokenExchange(deps.fetcher,b,attempt.verifier,deps.now());
-  const mask=await verifyUser(deps.fetcher,token);
-  const m=connectionMeta(await deps.save({owner:actor.owner,sessionHash,groupVersion:current.id,stateHash,token,mask}),deps.now());if(!m||!m.active||m.userId!==token.userId)throw err('storage_unavailable','save');
+  const {mask,settingsRead}=await verifyUser(deps.fetcher,token);
+  const m=connectionMeta(await deps.save({owner:actor.owner,sessionHash,groupVersion:current.id,stateHash,token:{...token,settingsRead},mask}),deps.now());if(!m||!m.active||m.userId!==token.userId||m.settingsRead!==settingsRead)throw err('storage_unavailable','save');
   return success({connected:true,connection:m,publicationEnabled:false});
  }
  return fail(400,'invalid_request');

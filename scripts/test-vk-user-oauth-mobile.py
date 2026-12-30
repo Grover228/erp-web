@@ -42,7 +42,7 @@ def mock(route):
  elif u.path.endswith('/ozon-api-connections') and parse_qs(u.query).get('route')==['vk-connection']:v={'ok':True,'readOnly':True,'configured':True,'connection':groupMeta}
  elif u.path.endswith('/ozon-api-connections') and parse_qs(u.query).get('route')==['vk-user-oauth']:
   assert role=='admin';calls.append(action)
-  m={'userId':123,'active':True,'expiresAt':'2026-12-31T19:00:00Z','scopes':['wall','photos','groups']} if connected else None
+  m={'userId':123,'active':True,'expiresAt':'2026-12-31T19:00:00Z','scopes':['wall','photos','groups'],'settingsRead':'unsupported'} if connected else None
   if action=='status':assert b=={'action':'status'};v={'ok':True,'enabled':enabled,'appId':app,'groupId':group,'connection':m,'publicationEnabled':False}
   elif action=='begin':
    assert enabled and b=={'action':'begin'}
@@ -100,5 +100,6 @@ with sync_playwright() as p:
   assert not any(x in page.locator('body').inner_text() for x in [code,device])
   assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1')
   assert connected
+  oauth.get_by_text('Чтение настроек сообщества недоступно в VK API.',exact=False).wait_for(timeout=15000)
   context.close();browser.close()
   print(f'PASS {width}px disabled gate, exact mock VK popup/callback, one failure persisted and one success, no credentials rendered, no overflow')

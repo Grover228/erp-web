@@ -10,7 +10,7 @@ function safeCode(v:unknown){return typeof v==='number'&&Number.isSafeInteger(v)
 function readFailure(){try{const v=sessionStorage.getItem(diagnosticKey);if(!v)return '';const b=JSON.parse(v);return text[b.code]?text[b.code]+(stages[b.stage]?' Этап: '+stages[b.stage]+'.':'')+(safeCode(b.providerCode)?' Код VK: '+safeCode(b.providerCode)+'.':''):''}catch{return ''}}
 function clearFailure(){try{sessionStorage.removeItem(diagnosticKey)}catch{}}
 function errorFrom(b:any){const code=typeof b?.code==='string'&&text[b.code]?b.code:'unknown',stage=typeof b?.stage==='string'&&stages[b.stage]?b.stage:undefined,providerCode=safeCode(b?.providerCode)?b.providerCode:undefined;return Object.assign(new Error(code),{stage,providerCode})}
-type Status={enabled:boolean;connection:null|{userId:number;active:boolean;expiresAt:string;scopes:string[]}};
+type Status={enabled:boolean;connection:null|{userId:number;active:boolean;expiresAt:string;scopes:string[];settingsRead:'unverified'|'supported'|'unsupported'}};
 async function call(body:Record<string,unknown>){const {data,error}=await supabase.functions.invoke(route,{body});if(error){const r=await (error as any).context?.json?.().catch(()=>null);throw errorFrom(r)}if(data?.ok!==true)throw errorFrom(data);return data}
 const safeMessage=(e:unknown)=>{const x=e as any,code=e instanceof Error?e.message:'unknown',stage=typeof x?.stage==='string'&&stages[x.stage]?x.stage:undefined,providerCode=safeCode(x?.providerCode)?x.providerCode:undefined;if(text[code]){try{sessionStorage.setItem(diagnosticKey,JSON.stringify({code,stage,providerCode}))}catch{}return text[code]+(stage?' Этап: '+stages[stage]+'.':'')+(providerCode!==undefined?' Код VK: '+safeCode(providerCode)+'.':'')}return 'Подключение не подтверждено. Обновите статус.'};
 export default function VkUserOAuthConnection(){
@@ -19,8 +19,8 @@ export default function VkUserOAuthConnection(){
  function stop(){if(timer.current!==null)window.clearInterval(timer.current);timer.current=null;active.current?.channel?.close();active.current=null;lock.current=false;setBusy(false)}
  async function read(){
   try{const r=await call({action:'status'});if(r.appId!==appId||r.groupId!==groupId||r.publicationEnabled!==false||typeof r.enabled!=='boolean')throw Error('unknown');
-   const c=r.connection;if(c!==null&&(!c||!Number.isSafeInteger(c.userId)||typeof c.active!=='boolean'||typeof c.expiresAt!=='string'||!Array.isArray(c.scopes)||!['wall','photos','groups'].every(x=>c.scopes.includes(x))))throw Error('unknown');
-   setStatus({enabled:r.enabled,connection:c===null?null:{userId:c.userId,active:c.active,expiresAt:c.expiresAt,scopes:['wall','photos','groups']}})
+   const c=r.connection;if(c!==null&&(!c||!Number.isSafeInteger(c.userId)||typeof c.active!=='boolean'||typeof c.expiresAt!=='string'||!Array.isArray(c.scopes)||!['wall','photos','groups'].every(x=>c.scopes.includes(x))||!['unverified','supported','unsupported'].includes(c.settingsRead)))throw Error('unknown');
+   setStatus({enabled:r.enabled,connection:c===null?null:{userId:c.userId,active:c.active,expiresAt:c.expiresAt,scopes:['wall','photos','groups'],settingsRead:c.settingsRead}})
   }catch(e){setStatus(null);setError(true);setNotice(safeMessage(e))}
  }
  useEffect(()=>{void read();return()=>{if(timer.current!==null)window.clearInterval(timer.current);active.current?.popup.close();active.current?.channel?.close();active.current=null;lock.current=false}},[]);
@@ -62,6 +62,7 @@ export default function VkUserOAuthConnection(){
   <h3>Личный аккаунт ВКонтакте</h3>
   <p>Отдельный вход через приложение StreetStream (VK ID {appId}). Ключ сообщества останется без изменений. Публикации не включены.</p>
   <small>{status===null?'Статус не подтверждён':status.connection?.active?'Авторизация проверена':status.enabled?'Личный аккаунт не подключён':'Ожидаем подтверждения прав приложения VK (wall, photos, groups).'}</small>
+  {status?.connection?.active&&<small>{status.connection.settingsRead==='unsupported'?'Чтение настроек сообщества недоступно в VK API.':status.connection.settingsRead==='supported'?'Чтение настроек сообщества подтверждено.':'Чтение настроек не проверено.'} Публикации ещё не проверены.</small>}
   <button className="connection-button primary" type="button" disabled={busy||status?.enabled!==true} onClick={()=>void begin()}>Подключить личный аккаунт ВКонтакте</button>
   <button className="connection-button" type="button" disabled={busy} onClick={()=>void read()}>Проверить статус личного аккаунта</button>
   {busy&&active.current&&<button className="connection-button" type="button" onClick={()=>void cancel()}>Отменить вход</button>}
