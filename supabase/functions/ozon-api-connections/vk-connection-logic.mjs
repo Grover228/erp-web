@@ -41,6 +41,24 @@ export async function verifyCommunity(fetcher,token,community){
  if(String(g.id)!==community&&g.screen_name.toLowerCase()!==community)throw err('community_mismatch');
  return {communityId:g.id,screenName:g.screen_name,name:g.name,permissionsMask:perms.mask};
 }
+const inspectFields='counters,market,wall,main_section,secondary_section,has_group_channel,messages,can_create_topic,can_upload_doc,has_market_app,can_message,links';
+const bool=v=>v===true||v===1?true:v===false||v===0?false:null;
+const nonnegative=v=>Number.isSafeInteger(v)&&v>=0?v:null;
+function projectSnapshot(g){
+ const counters={};for(const key of ['addresses','albums','audios','audio_playlists','docs','market','photos','topics','videos','video_playlists','market_services','podcasts','articles','clips'])counters[key]=nonnegative(g.counters?.[key]);
+ const links=Array.isArray(g.links)?g.links:null;
+ const ozonLinks=links?links.filter(l=>{try{const u=new URL(l.url);return u.protocol==='https:'&&(u.hostname==='ozon.ru'||u.hostname.endsWith('.ozon.ru'))}catch{return false}}).length:null;
+ return {counters,marketEnabled:bool(g.market?.enabled??g.market?.market?.enabled),marketApp:bool(g.has_market_app),wallMode:nonnegative(g.wall),mainSection:nonnegative(g.main_section),secondarySection:nonnegative(g.secondary_section),hasGroupChannel:bool(g.has_group_channel),messagesEnabled:bool(g.messages?.enabled??g.messages?.is_enabled??g.messages),canCreateTopic:bool(g.can_create_topic),canUploadDoc:bool(g.can_upload_doc),canMessage:bool(g.can_message),linkCount:links?.length??null,ozonLinkCount:ozonLinks,fullAdminSettingsAvailable:false};
+}
+export async function inspectCommunity(fetcher,token,groupId){
+ if(typeof token!=='string'||!tokenPattern.test(token)||!Number.isSafeInteger(groupId)||groupId<=0)throw err('storage_unavailable');
+ // Owner-pinned current group from Vault. No arbitrary method, group id or token from caller.
+ let r;try{r=await fetcher('https://api.vk.com/method/groups.getById',{method:'POST',body:new URLSearchParams({access_token:token,v:'5.199',fields:inspectFields}),headers:{'Content-Type':'application/x-www-form-urlencoded'},redirect:'error',signal:AbortSignal.timeout(10000)})}catch{throw err('vk_unavailable')}
+ const j=await responseLimited(r);if(!j||j.error)throw err('vk_rejected');
+ const rows=Array.isArray(j.response)?j.response:j.response?.groups;
+ if(!Array.isArray(rows)||rows.length!==1||rows[0]?.id!==groupId||rows[0]?.deactivated)throw err('community_mismatch');
+ return projectSnapshot(rows[0]);
+}
 export async function handleVk(req,deps){
  try{
   const auth=await deps.authorize();if(auth!==200)return safe(auth===401?401:403,auth===401?'auth_required':'admin_required');
@@ -48,6 +66,11 @@ export async function handleVk(req,deps){
   if(!b||Array.isArray(b)||typeof b!=='object')return safe(400,'invalid_request');
   const keys=Object.keys(b).sort().join(',');
   if(b.action==='status'&&keys==='action'){const current=await deps.status();return ok({configured:!!current,connection:meta(current)})}
+  if(b.action==='inspect'&&keys==='action'){
+   const current=await deps.status();if(!validMeta(current))throw err('storage_unavailable');
+   const token=await deps.read(current.id);const snapshot=await inspectCommunity(deps.fetcher,token,current.group_id);
+   return ok({configured:true,connection:meta(current),snapshot});
+  }
   if(b.action==='check'&&keys==='action'){
    const current=await deps.status();if(!current)return ok({configured:false,connection:null});
    const token=await deps.read(current.id);if(typeof token!=='string'||!tokenPattern.test(token))throw err('storage_unavailable');

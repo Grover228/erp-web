@@ -9,10 +9,19 @@ function parse(r:any):Metadata|null{
  if(!r.configured||!m||typeof m.id!=='string'||!Number.isSafeInteger(m.communityId)||m.communityId<=0||typeof m.name!=='string'||typeof m.screenName!=='string'||typeof m.verifiedAt!=='string'||!Number.isSafeInteger(m.permissionsMask)||m.permissionsMask<0)throw Error('unknown');
  return {id:m.id,communityId:m.communityId,name:m.name,screenName:m.screenName,permissionsMask:m.permissionsMask,verifiedAt:m.verifiedAt};
 }
+const snapshotCounts=['addresses','albums','audios','audio_playlists','docs','market','photos','topics','videos','video_playlists','market_services','podcasts','articles','clips'] as const;
+const snapshotNumbers=['wallMode','mainSection','secondarySection','linkCount','ozonLinkCount'] as const;
+const snapshotFlags=['marketEnabled','marketApp','hasGroupChannel','messagesEnabled','canCreateTopic','canUploadDoc','canMessage'] as const;
+const nonnegative=(n:unknown)=>n===null||typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+function parseSnapshot(v:any){
+ if(!v||v.fullAdminSettingsAvailable!==false||!v.counters||Array.isArray(v.counters)||!snapshotCounts.every(k=>nonnegative(v.counters[k]))||!snapshotNumbers.every(k=>nonnegative(v[k]))||!snapshotFlags.every(k=>v[k]===null||typeof v[k]==='boolean'))throw Error('unknown');
+ return Object.fromEntries([['counters',Object.fromEntries(snapshotCounts.map(k=>[k,v.counters[k]]))],...snapshotNumbers.map(k=>[k,v[k]]),...snapshotFlags.map(k=>[k,v[k]])]);
+}
 export default function VkCommunityConnection(){
+ const [snapshot,setSnapshot]=useState<any>(null);
  const [metadata,setMetadata]=useState<Metadata|null|undefined>(undefined),[community,setCommunity]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState(false);
  const key=useRef<HTMLInputElement>(null),lock=useRef(false);
- async function action(name:'status'|'check'|'save'){
+ async function action(name:'status'|'check'|'save'|'inspect'){
   if(lock.current)return;
   if(name==='save'&&(metadata===undefined||!community.trim()||!key.current?.value.trim()))return;
   const token=name==='save'?key.current!.value.trim():'';
@@ -24,8 +33,9 @@ export default function VkCommunityConnection(){
    if(error){const d=await (error as any).context?.json?.().catch(()=>null);throw Error(typeof d?.code==='string'?d.code:'unknown')}
    if(data?.ok!==true)throw Error(typeof data?.code==='string'?data.code:'unknown');
    const m=parse(data);setMetadata(m);if(m)setCommunity(m.screenName);
-   setNotice(name==='save'?'Ключ проверен и сохранён.':name==='check'?(m?'VK подтвердил доступ к сообществу.':'Ключ ещё не настроен.'):'Статус обновлён.');
-  }catch(e){setError(true);setNotice(friendly[e instanceof Error?e.message:'']||'Подключение не подтверждено. Обновите статус.');if(name==='status')setMetadata(undefined)}
+   if(name==='inspect'){setSnapshot(parseSnapshot(data.snapshot))}
+   setNotice(name==='inspect'?'Доступные сведения сообщества получены.':name==='save'?'Ключ проверен и сохранён.':name==='check'?(m?'VK подтвердил доступ к сообществу.':'Ключ ещё не настроен.'):'Статус обновлён.');
+  }catch(e){setError(true);setNotice(friendly[e instanceof Error?e.message:'']||'Подключение не подтверждено. Обновите статус.');if(name==='status')setMetadata(undefined);if(name==='inspect')setSnapshot(null)}
   finally{if(key.current)key.current.value='';setBusy(false);lock.current=false}
  }
  useEffect(()=>{void action('status')},[]);
@@ -38,8 +48,15 @@ export default function VkCommunityConnection(){
   <div className="connection-actions">
    <button className="connection-button primary" type="button" disabled={busy||metadata===undefined||!community.trim()} onClick={()=>void action('save')}>Проверить и сохранить ключ</button>
    <button className="connection-button" type="button" disabled={busy||!metadata} onClick={()=>void action('check')}>Проверить подключение</button>
+   <button className="connection-button" type="button" disabled={busy||!metadata} onClick={()=>void action('inspect')}>Снимок разделов сообщества</button>
    <button className="connection-button" type="button" disabled={busy} onClick={()=>void action('status')}>Обновить статус</button>
   </div>
+  {snapshot&&<div className="connection-inner" aria-label="Снимок сообщества VK"><h3>Доступные сведения сообщества</h3><p>Только чтение. Пустое значение означает, что VK не предоставил сведения; нулевой счётчик не означает выключенный раздел. Полные настройки администрации не доступны ключу сообщества.</p>
+  <small>Товары: {snapshot.counters.market??'неизвестно'} · Обсуждения: {snapshot.counters.topics??'неизвестно'} · Файлы: {snapshot.counters.docs??'неизвестно'}</small>
+  <small>Альбомы: {snapshot.counters.albums??'неизвестно'} · Фото: {snapshot.counters.photos??'неизвестно'} · Видео: {snapshot.counters.videos??'неизвестно'} · Аудио: {snapshot.counters.audios??'неизвестно'} · Статьи: {snapshot.counters.articles??'неизвестно'} · Клипы: {snapshot.counters.clips??'неизвестно'}</small>
+  <small>Витрина: {snapshot.marketEnabled===null?'неизвестно':snapshot.marketEnabled?'включена':'выключена'} · Канал: {snapshot.hasGroupChannel===null?'неизвестно':snapshot.hasGroupChannel?'есть':'нет'} · Сообщения: {snapshot.messagesEnabled===null?'неизвестно':snapshot.messagesEnabled?'включены':'выключены'}</small>
+  <small>Ссылки на Ozon: {snapshot.ozonLinkCount??'неизвестно'} · Всего ссылок: {snapshot.linkCount??'неизвестно'}</small>
+  <small>Режим стены: {snapshot.wallMode??'неизвестно'} · Главный / вторичный раздел: {snapshot.mainSection??'неизвестно'} / {snapshot.secondarySection??'неизвестно'}</small></div>}
   {busy&&<small role="status">Проверяем…</small>}
   {notice&&<small role={error?'alert':'status'}>{notice}</small>}
  </div>

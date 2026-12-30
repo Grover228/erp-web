@@ -41,6 +41,7 @@ def mock(route):
  elif url.path.endswith("/ozon-api-connections") and parse_qs(url.query).get("route")==["vk-connection"]:
   assert role=="admin"
   if action=="status":assert set(body)=={"action"}
+  elif action=="inspect":assert set(body)=={"action"}
   elif action=="check":
    assert set(body)=={"action"}
    if fail:return route.fulfill(status=422,headers=headers,content_type="application/json",body=json.dumps({"ok":False,"code":"vk_rejected"}))
@@ -49,6 +50,7 @@ def mock(route):
    saved=metadata()
   else:raise AssertionError("No VK mutations")
   data={"ok":True,"readOnly":True,"configured":saved is not None,"connection":saved}
+  if action=="inspect":data["snapshot"]={"fullAdminSettingsAvailable":False,"counters":{k:(33 if k=="market" else 0 if k in ["docs","topics"] else None) for k in ["addresses","albums","audios","audio_playlists","docs","market","photos","topics","videos","video_playlists","market_services","podcasts","articles","clips"]},"wallMode":1,"mainSection":2,"secondarySection":None,"linkCount":1,"ozonLinkCount":1,"marketEnabled":True,"marketApp":None,"hasGroupChannel":False,"messagesEnabled":None,"canCreateTopic":None,"canUploadDoc":None,"canMessage":None}
   assert fake_key not in json.dumps(data)
  elif url.path.endswith("/ozon-api-connections"):
   assert action=="status",body
@@ -98,6 +100,10 @@ with sync_playwright() as p:
   assert fake_key not in page.locator("body").inner_text()
   panel.get_by_role("button",name="Проверить подключение").click()
   panel.get_by_text("VK подтвердил доступ к сообществу.").wait_for(timeout=25000)
+  panel.get_by_role("button",name="Снимок разделов сообщества").click()
+  panel.get_by_text("Товары: 33",exact=False).wait_for(timeout=25000)
+  panel.get_by_text("Обсуждения: 0",exact=False).first.wait_for(timeout=25000)
+  assert panel.get_by_label("Снимок сообщества VK").get_by_text("неизвестно",exact=False).count()>0
   fail=True
   panel.get_by_role("button",name="Проверить подключение").click()
   panel.get_by_role("alert").get_by_text("VK не принял ключ сообщества.").wait_for(timeout=25000)
