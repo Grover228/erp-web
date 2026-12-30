@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {supabase} from '../supabase';
 type Metadata={id:string;communityId:number;screenName:string;name:string;permissionsMask:number;verifiedAt:string};
-const friendly:Record<string,string>={vk_rejected:'VK не принял ключ сообщества.',vk_unavailable:'VK не ответил на проверку.',community_mismatch:'Ключ относится к другому сообществу или VK не подтвердил совпадение.',invalid_response:'VK не подтвердил данные сообщества.',storage_unavailable:'Серверное хранилище пока недоступно.',connection_changed:'Настройки изменились. Обновите статус.',invalid_request:'Проверьте адрес сообщества и ключ.',admin_required:'Только администратор может управлять ключом.',auth_required:'Войдите в ERP.'};
+const friendly:Record<string,string>={vk_rejected:'VK не принял ключ сообщества.',vk_unavailable:'VK не ответил на проверку.',community_mismatch:'Ключ относится к другому сообществу или VK не подтвердил совпадение.',invalid_response:'VK не подтвердил данные сообщества.',storage_unavailable:'Серверное хранилище пока недоступно.',connection_changed:'Настройки изменились. Обновите статус.',invalid_community:'Введите короткий адрес, ID или ссылку на vk.ru / vk.com.',invalid_token:'Формат ключа не распознан. Вставьте только сам ключ доступа.',invalid_request:'Проверьте адрес сообщества и ключ.',admin_required:'Только администратор может управлять ключом.',auth_required:'Войдите в ERP.'};
 function parse(r:any):Metadata|null{
  if(r?.ok!==true||r.readOnly!==true||typeof r.configured!=='boolean')throw Error('unknown');
  if(!r.configured&&r.connection===null)return null;
@@ -33,7 +33,7 @@ export default function VkCommunityConnection(){
   <div className="connection-status-row"><span>Ключ сообщества</span><span className="connection-chip" data-status={metadata===undefined?'unknown':metadata?'yes':'no'}>{metadata===undefined?'Статус не подтверждён':metadata?'Проверен и сохранён':'Не настроен'}</span></div>
   {metadata&&<><small style={{overflowWrap:'anywhere'}}>{metadata.name} · vk.com/{metadata.screenName} · ID {metadata.communityId}</small><small>Последняя проверка при сохранении: {new Date(metadata.verifiedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} МСК</small><small>Маска разрешений VK: {metadata.permissionsMask}</small></>}
   <p>Введите ключ доступа сообщества в ERP. Он не отображается после сохранения. Здесь только проверка и хранение; публикации и сообщения не отправляются.</p>
-  <label>Адрес или ID сообщества<input aria-label="Адрес или ID сообщества VK" value={community} maxLength={160} placeholder="vk.com/имя или ID" onChange={e=>setCommunity(e.target.value)} disabled={busy}/></label>
+  <label>Адрес или ID сообщества<input aria-label="Адрес или ID сообщества VK" value={community} maxLength={160} placeholder="vk.ru/имя, vk.com/имя или ID" onChange={e=>setCommunity(e.target.value)} disabled={busy}/></label>
   <label>Ключ доступа сообщества<input ref={key} aria-label="Ключ доступа сообщества VK" type="password" autoComplete="off" spellCheck={false} maxLength={512} disabled={busy||metadata===undefined}/></label>
   <div className="connection-actions">
    <button className="connection-button primary" type="button" disabled={busy||metadata===undefined||!community.trim()} onClick={()=>void action('save')}>Проверить и сохранить ключ</button>

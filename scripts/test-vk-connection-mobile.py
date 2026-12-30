@@ -45,7 +45,7 @@ def mock(route):
    assert set(body)=={"action"}
    if fail:return route.fulfill(status=422,headers=headers,content_type="application/json",body=json.dumps({"ok":False,"code":"vk_rejected"}))
   elif action=="save":
-   assert body=={"action":"save","community":"https://vk.com/streetstream","token":fake_key,"expectedId":None}
+   assert body=={"action":"save","community":"https://vk.ru/streetstream","token":fake_key,"expectedId":None}
    saved=metadata()
   else:raise AssertionError("No VK mutations")
   data={"ok":True,"readOnly":True,"configured":saved is not None,"connection":saved}
@@ -90,7 +90,7 @@ with sync_playwright() as p:
   panel.get_by_text("Не настроен",exact=True).wait_for(timeout=25000)
   assert panel.locator("input[type=password]").count()==1
   assert panel.locator("input[type=password]").input_value()==""
-  panel.get_by_label("Адрес или ID сообщества VK").fill("https://vk.com/streetstream")
+  panel.get_by_label("Адрес или ID сообщества VK").fill("https://vk.ru/streetstream")
   panel.get_by_label("Ключ доступа сообщества VK").fill(fake_key)
   panel.get_by_role("button",name="Проверить и сохранить ключ").click()
   panel.get_by_text("Ключ проверен и сохранён.").wait_for(timeout=25000)

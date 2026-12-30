@@ -8,7 +8,7 @@ const uuid=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function normalizeCommunity(input){
  if(typeof input!=='string'||input.length>160)return null;
  let s=input.trim();
- if(/^https:\/\//i.test(s)){let u;try{u=new URL(s)}catch{return null}if(!['vk.com','www.vk.com'].includes(u.hostname)||u.port||u.username||u.password||u.search||u.hash)return null;s=u.pathname.replace(/^\//,'').replace(/\/$/,'')}
+ if(/^https:\/\//i.test(s)){let u;try{u=new URL(s)}catch{return null}if(!['vk.com','www.vk.com','vk.ru','www.vk.ru'].includes(u.hostname)||u.port||u.username||u.password||u.search||u.hash)return null;s=u.pathname.replace(/^\//,'').replace(/\/$/,'')}
  s=s.replace(/^(club|public|event)(?=\d+$)/i,'');
  if(/^\d+$/.test(s))return /^[1-9]\d{0,14}$/.test(s)?s:null;
  return slug.test(s)?s.toLowerCase():null;
@@ -55,7 +55,9 @@ export async function handleVk(req,deps){
   }
   if(b.action==='save'&&keys==='action,community,expectedId,token'){
    const community=normalizeCommunity(b.community);
-   if(!community||typeof b.token!=='string'||!tokenPattern.test(b.token)||!(b.expectedId===null||typeof b.expectedId==='string'&&uuid.test(b.expectedId)))return safe(400,'invalid_request');
+   if(!community)return safe(400,'invalid_community');
+   if(typeof b.token!=='string'||!tokenPattern.test(b.token))return safe(400,'invalid_token');
+   if(!(b.expectedId===null||typeof b.expectedId==='string'&&uuid.test(b.expectedId)))return safe(400,'invalid_request');
    const current=await deps.status();if((current?.id??null)!==b.expectedId)return safe(409,'connection_changed');
    const check=await verifyCommunity(deps.fetcher,b.token,community);
    const saved=await deps.save(b.token,check,b.expectedId);
