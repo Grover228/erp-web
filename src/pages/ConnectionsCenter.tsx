@@ -3,6 +3,7 @@ import {useUpdList} from "./OzonFboUpdPanel";
 import {edoAuthorizationGate} from "./connectionsNavigation.mjs";
 import {supabase} from "../supabase";
 import OzonApiConnections from "./OzonApiConnections";
+import VkUserOAuthConnection from "./VkUserOAuthConnection";
 import VkCommunityConnection from "./VkCommunityConnection";
 import TochkaAcquiringConnection from "./TochkaAcquiringConnection";
 import ChestnyZnakConnectionPanel from "./ChestnyZnakConnectionPanel";
@@ -152,7 +153,7 @@ export default function ConnectionsCenter({authEnabled,onOpenIntegration,onRenew
     {active===section&&section==="yandex"&&<YandexConnection onOpen={()=>onOpenIntegration("yandex")}/>}
     {active===section&&section==="chz"&&<><ChestnyZnakConnectionPanel onRenewed={async()=>{await onRenewed()}}/><button type="button" className="connection-button" onClick={()=>onOpenIntegration("chz")}>Открыть Честный ЗНАК</button></>}
     {active===section&&section==="tochka"&&<TochkaAcquiringConnection/>}
-    {active===section&&section==="vk"&&<VkCommunityConnection/>}
+    {active===section&&section==="vk"&&<><VkCommunityConnection/><VkUserOAuthConnection/></>}
     {active===section&&section==="edo"&&<EdoConnection authEnabled={authEnabled} onRenewed={onRenewed} onOpen={()=>onOpenIntegration("edo")}/>}
    </div>
   </article>)}

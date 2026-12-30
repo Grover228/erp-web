@@ -1,13 +1,14 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import { handleConnection } from "./logic.mjs";
+import vkUser from "./vk-user-oauth-route.ts";
 import vk from "./vk-connection-route.ts";
 import {handleTochkaRequest} from "./tochka-handler.ts";
 import {isTochkaRequest} from "./tochka-dispatch.mjs";
 import { resolveSellerCredentials } from "../_shared/ozonSellerCredentials.ts";
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,x-client-info,content-type,x-erp-connection-provider","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","Content-Type":"application/json; charset=utf-8"};
 Deno.serve(async (req: Request)=>{
- const routes=new URL(req.url).searchParams.getAll("route");if(routes.length===1&&routes[0]==="vk-connection")return vk(req);
+ const routes=new URL(req.url).searchParams.getAll("route");if(routes.length===1&&routes[0]==="vk-user-oauth")return vkUser(req);if(routes.length===1&&routes[0]==="vk-connection")return vk(req);
  if(await isTochkaRequest(req))return handleTochkaRequest(req);
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  const url=Deno.env.get("SUPABASE_URL")!;
