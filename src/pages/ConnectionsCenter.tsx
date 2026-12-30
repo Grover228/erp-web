@@ -3,6 +3,7 @@ import {useUpdList} from "./OzonFboUpdPanel";
 import {edoAuthorizationGate} from "./connectionsNavigation.mjs";
 import {supabase} from "../supabase";
 import OzonApiConnections from "./OzonApiConnections";
+import VkCommunityConnection from "./VkCommunityConnection";
 import TochkaAcquiringConnection from "./TochkaAcquiringConnection";
 import ChestnyZnakConnectionPanel from "./ChestnyZnakConnectionPanel";
 import {getCryptoProCertificates,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
@@ -14,7 +15,8 @@ const definitions={
  yandex:{name:"Яндекс Маркет",description:"Чтение отдельно от обмена заказами и публикации остатков"},
  chz:{name:"Честный ЗНАК",description:"ГИС МТ · СУЗ · УКЭП / Рутокен"},
  edo:{name:"ЭДО Лайт",description:"Сессия электронного документооборота"},
- tochka:{name:"Точка Банк",description:"Интернет-эквайринг · сайт"}
+ tochka:{name:"Точка Банк",description:"Интернет-эквайринг · сайт"},
+ vk:{name:"ВКонтакте",description:"Сообщество Стритстрим · VK API"}
 } as const;
 async function call(action:string,body:Record<string,unknown>={}){
  const {data,error}=await supabase.functions.invoke("edo-lite-upd",{body:{action,...body}});
@@ -150,6 +152,7 @@ export default function ConnectionsCenter({authEnabled,onOpenIntegration,onRenew
     {active===section&&section==="yandex"&&<YandexConnection onOpen={()=>onOpenIntegration("yandex")}/>}
     {active===section&&section==="chz"&&<><ChestnyZnakConnectionPanel onRenewed={async()=>{await onRenewed()}}/><button type="button" className="connection-button" onClick={()=>onOpenIntegration("chz")}>Открыть Честный ЗНАК</button></>}
     {active===section&&section==="tochka"&&<TochkaAcquiringConnection/>}
+    {active===section&&section==="vk"&&<VkCommunityConnection/>}
     {active===section&&section==="edo"&&<EdoConnection authEnabled={authEnabled} onRenewed={onRenewed} onOpen={()=>onOpenIntegration("edo")}/>}
    </div>
   </article>)}

@@ -1,4 +1,4 @@
-export type ConnectionSection="ozon"|"yandex"|"chz"|"edo"|"tochka";
+export type ConnectionSection="ozon"|"yandex"|"chz"|"edo"|"tochka"|"vk";
 export const CONNECTION_SECTIONS:readonly ConnectionSection[];
 export function canOpenConnections(role:string|null|undefined,active:boolean|null|undefined):boolean;
 export function previousConnectionScreen<T extends string>(current:T,previous:T|null,child:T|null):T|"dashboard";
