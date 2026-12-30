@@ -14,7 +14,7 @@ type Status={enabled:boolean;connection:null|{userId:number;active:boolean;expir
 async function call(body:Record<string,unknown>){const {data,error}=await supabase.functions.invoke(route,{body});if(error){const r=await (error as any).context?.json?.().catch(()=>null);throw errorFrom(r)}if(data?.ok!==true)throw errorFrom(data);return data}
 const safeMessage=(e:unknown)=>{const x=e as any,code=e instanceof Error?e.message:'unknown',stage=typeof x?.stage==='string'&&stages[x.stage]?x.stage:undefined,providerCode=safeCode(x?.providerCode)?x.providerCode:undefined;if(text[code]){try{sessionStorage.setItem(diagnosticKey,JSON.stringify({code,stage,providerCode}))}catch{}return text[code]+(stage?' Этап: '+stages[stage]+'.':'')+(providerCode!==undefined?' Код VK: '+safeCode(providerCode)+'.':'')}return 'Подключение не подтверждено. Обновите статус.'};
 export default function VkUserOAuthConnection(){
- const [status,setStatus]=useState<Status|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(readFailure),[error,setError]=useState(()=>!!readFailure());
+ const [probe,setProbe]=useState<{wallRead:string;wallPhotoUploadServer:string}|null>(null),[status,setStatus]=useState<Status|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(readFailure),[error,setError]=useState(()=>!!readFailure());
  const active=useRef<{popup:Window;state:string;channel:BroadcastChannel|null}|null>(null),receiver=useRef<(data:any)=>void>(()=>{}),lock=useRef(false),timer=useRef<number|null>(null);
  function stop(){if(timer.current!==null)window.clearInterval(timer.current);timer.current=null;active.current?.channel?.close();active.current=null;lock.current=false;setBusy(false)}
  async function read(){
@@ -54,6 +54,7 @@ export default function VkUserOAuthConnection(){
    const deadline=Date.now()+600000;timer.current=window.setInterval(()=>{const a=active.current;if(!a)return;if(Date.now()>=deadline){if(!a.popup.closed)a.popup.close();void call({action:'cancel',state:a.state}).catch(()=>{});setNotice('Вход не завершён. Начните заново.');stop()}},1000)
   }catch(e){popup.close();setError(true);setNotice(safeMessage(e));stop()}
  }
+ async function probePublish(){if(lock.current||!status?.connection?.active)return;lock.current=true;setBusy(true);setError(false);setNotice('Проверяю возможности VK…');setProbe(null);try{const r=await call({action:'probe_publish'});const result=(v:any)=>['supported','unconfirmed','unavailable'].includes(v?.status)?(v.status==='supported'?'Доступно':v.status==='unconfirmed'?'Не подтверждено':'Недоступно'+(safeCode(v.providerCode)?' (код VK '+safeCode(v.providerCode)+')':'')):'Не подтверждено';if(r.publicationEnabled!==false||r.postingVerified!==false)throw Error('unknown');setProbe({wallRead:result(r.wallRead),wallPhotoUploadServer:result(r.wallPhotoUploadServer)});setNotice('Проверка выполнена. Фото и публикации не отправлялись.')}catch(e){setError(true);setNotice(safeMessage(e))}finally{stop()}}
  async function cancel(){
   const a=active.current;if(!a)return;active.current=null;a.channel?.close();if(!a.popup.closed)a.popup.close();
   try{await call({action:'cancel',state:a.state})}catch{}finally{setNotice('Вход отменён.');stop()}
@@ -65,6 +66,8 @@ export default function VkUserOAuthConnection(){
   {status?.connection?.active&&<small>{status.connection.settingsRead==='unsupported'?'Чтение настроек сообщества недоступно в VK API.':status.connection.settingsRead==='supported'?'Чтение настроек сообщества подтверждено.':'Чтение настроек не проверено.'} Публикации ещё не проверены.</small>}
   <button className="connection-button primary" type="button" disabled={busy||status?.enabled!==true} onClick={()=>void begin()}>Подключить личный аккаунт ВКонтакте</button>
   <button className="connection-button" type="button" disabled={busy} onClick={()=>void read()}>Проверить статус личного аккаунта</button>
+  {status?.connection?.active&&<button className="connection-button" type="button" disabled={busy} onClick={()=>void probePublish()}>Проверить стену и загрузку фото</button>}
+  {probe&&<div role="status"><small>Чтение стены: {probe.wallRead}</small><br/><small>Сервер загрузки фото: {probe.wallPhotoUploadServer}</small><br/><small>Публикация и закрепление не проверены.</small></div>}
   {busy&&active.current&&<button className="connection-button" type="button" onClick={()=>void cancel()}>Отменить вход</button>}
   {notice&&<small role={error?'alert':'status'}>{notice}</small>}
  </div>

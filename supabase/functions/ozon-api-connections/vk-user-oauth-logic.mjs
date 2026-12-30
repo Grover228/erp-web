@@ -10,7 +10,7 @@ const random=()=>base64url(crypto.getRandomValues(new Uint8Array(32)));
 const digest=async v=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
 export const hash=async v=>[...await digest(v)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const err=(code,stage,providerCode)=>Object.assign(new Error(code),{code,stage,providerCode});
-const stages=new Set(['exchange_http','exchange_json','exchange_state','exchange_access','exchange_refresh','exchange_user','exchange_expiry','exchange_type','exchange_scope','api_permissions','api_identity','api_admin','api_settings','save']);
+const stages=new Set(['exchange_http','exchange_json','exchange_state','exchange_access','exchange_refresh','exchange_user','exchange_expiry','exchange_type','exchange_scope','api_permissions','api_identity','api_admin','api_settings','save','wall_read','photo_upload_server']);
 const oauthCodes=new Set(['invalid_request','invalid_grant','invalid_client','unauthorized_client','access_denied','unsupported_grant_type','invalid_scope','server_error','temporarily_unavailable']);
 const safeProviderCode=v=>Number.isSafeInteger(v)&&v>=1&&v<=99999?v:typeof v==='string'&&oauthCodes.has(v)?v:null;
 const detail=(stage,providerCode)=>({...(stages.has(stage)?{stage}:{}),...(safeProviderCode(providerCode)!==null?{providerCode:safeProviderCode(providerCode)}:{})});
@@ -55,8 +55,8 @@ export async function tokenExchange(fetcher,b,verifier,now){
 }
 async function api(fetcher,method,token,params={}){
  // Only read-only preflight methods; no arbitrary method from caller.
- if(!['account.getAppPermissions','users.get','groups.getById','groups.getSettings'].includes(method))throw err('invalid_request');
- const stage={'account.getAppPermissions':'api_permissions','users.get':'api_identity','groups.getById':'api_admin','groups.getSettings':'api_settings'}[method];
+ if(!['account.getAppPermissions','users.get','groups.getById','groups.getSettings','wall.get','photos.getWallUploadServer'].includes(method))throw err('invalid_request');
+ const stage={'account.getAppPermissions':'api_permissions','users.get':'api_identity','groups.getById':'api_admin','groups.getSettings':'api_settings','wall.get':'wall_read','photos.getWallUploadServer':'photo_upload_server'}[method];
  const j=await fetchJson(fetcher,'https://api.vk.ru/method/'+method,new URLSearchParams({access_token:token,v:'5.199',...params}),stage);return j.response;
 }
 export async function verifyUser(fetcher,t){
@@ -70,6 +70,16 @@ export async function verifyUser(fetcher,t){
  // Earlier exact identity, scoped mask and administrator checks remain mandatory; unavailable settings are not a denial.
  return {mask,settingsRead};
 }
+export function validWallUploadUrl(value){
+ try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&['vk.ru','vk.com','userapi.com','vkuserphoto.ru'].some(d=>u.hostname===d||u.hostname.endsWith('.'+d))&&u.href.length<=16384}catch{return false}
+}
+export async function probePublishing(fetcher,credential){
+ if(!credential||typeof credential.accessToken!=='string'||credential.accessToken.length<20||!valueRe.test(credential.accessToken))throw err('authorization_expired');
+ const run=async(method,params,validate)=>{try{const v=await api(fetcher,method,credential.accessToken,params);if(!validate(v))return {status:'unconfirmed'};return {status:'supported'}}catch(e){return {status:'unavailable',...(safeProviderCode(e?.providerCode)!==null?{providerCode:safeProviderCode(e.providerCode)}:{})}}};
+ const wall=await run('wall.get',{owner_id:String(-GROUP_ID),count:'1',filter:'owner'},v=>v&&Number.isSafeInteger(v.count)&&v.count>=0&&Array.isArray(v.items)&&v.items.length<=1&&v.items.every(p=>p?.owner_id===-GROUP_ID));
+ const photo=await run('photos.getWallUploadServer',{group_id:String(GROUP_ID)},v=>v&&validWallUploadUrl(v.upload_url));
+ return {wallRead:wall,wallPhotoUploadServer:photo,publicationEnabled:false,postingVerified:false};
+}
 export async function handleUserOAuth(req,deps){
  try {
  const actor=await deps.authorize();if(!actor||actor.status!==200)return fail(actor?.status===401?401:403,actor?.status===401?'auth_required':'admin_required');
@@ -81,6 +91,7 @@ export async function handleUserOAuth(req,deps){
  if(deps.enabled!==true)return fail(503,'not_enabled');
  const current=await deps.group();if(!current||current.group_id!==GROUP_ID||!uuid.test(current.id))throw err('group_changed');
  const sessionHash=await hash(actor.session);
+ if(b?.action==='probe_publish'&&exactKeys(b,'action')){const m=connectionMeta(await deps.status(actor.owner),deps.now());if(!m?.active)throw err('authorization_expired');const credential=await deps.resolve({owner:actor.owner,groupVersion:current.id,keyId:m.id});if(credential?.userId!==m.userId)throw err('authorization_expired');return success(await probePublishing(deps.fetcher,credential))}
  if(b?.action==='begin'&&exactKeys(b,'action')){
   const state=random(),verifier=random(),stateHash=await hash(state),challenge=base64url(await digest(verifier));
   await deps.begin({owner:actor.owner,sessionHash,groupVersion:current.id,stateHash,verifier});

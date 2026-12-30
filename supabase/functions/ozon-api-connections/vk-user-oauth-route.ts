@@ -23,6 +23,7 @@ export default async function vkUser(req:Request){
    authorize:async()=>{const {data,error:e}=await user.auth.getUser();if(e||!data.user)return {status:401};const employee=await server.from('employees').select('app_role,is_active').eq('auth_user_id',data.user.id).maybeSingle();if(employee.error||employee.data?.app_role!=='admin'||employee.data.is_active!==true)return {status:403};
     let claims;try{const segment=bearer.split(' ')[1].split('.')[1];claims=JSON.parse(atob(segment.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(segment.length/4)*4,'=')))}catch{return {status:401}};if(claims.sub!==data.user.id||typeof claims.session_id!=='string')return {status:401};return {status:200,owner:data.user.id,session:claims.session_id}},
    status:(owner:string)=>rpc('vk_user_oauth_status',{p_owner:owner}),
+   resolve:(a:any)=>rpc('vk_user_oauth_access_for_probe',{p_owner:a.owner,p_group_version:a.groupVersion,p_key_id:a.keyId}),
    group:()=>rpc('vk_community_status',{}),
    begin:(a:any)=>rpc('vk_user_oauth_begin',{...params(a),p_verifier:a.verifier}),
    cancel:(a:any)=>rpc('vk_user_oauth_cancel',params(a)),

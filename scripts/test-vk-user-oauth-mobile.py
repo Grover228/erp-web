@@ -51,6 +51,7 @@ def mock(route):
    assert b=={'action':'finish','state':state,'code':code,'device_id':device}
    if reject:return route.fulfill(status=422,headers=headers,content_type='application/json',body=json.dumps({'ok':False,'code':'provider_rejected','stage':'api_permissions','providerCode':5,'raw':'MUST_NOT_SHOW'}))
    connected=True;v={'ok':True,'connected':True,'publicationEnabled':False}
+  elif action=='probe_publish':v={'ok':True,'wallRead':{'status':'supported'},'wallPhotoUploadServer':{'status':'supported'},'publicationEnabled':False,'postingVerified':False}
   elif action=='cancel':v={'ok':True,'cancelled':True,'publicationEnabled':False}
   else:raise AssertionError(action)
  elif u.path.endswith('/chz-intro-queue'):v={'queued':0,'awaitingSignature':0,'documents':[],'writeEnabled':False,'submitEnabled':False}
@@ -100,6 +101,7 @@ with sync_playwright() as p:
   assert not any(x in page.locator('body').inner_text() for x in [code,device])
   assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1')
   assert connected
+  oauth.get_by_role('button',name='Проверить стену и загрузку фото').click();oauth.get_by_text('Чтение стены: Доступно',exact=True).wait_for(timeout=15000);oauth.get_by_text('Сервер загрузки фото: Доступно',exact=True).wait_for(timeout=15000);assert calls.count('probe_publish')==1
   oauth.get_by_text('Чтение настроек сообщества недоступно в VK API.',exact=False).wait_for(timeout=15000)
   context.close();browser.close()
   print(f'PASS {width}px disabled gate, exact mock VK popup/callback, one failure persisted and one success, no credentials rendered, no overflow')
