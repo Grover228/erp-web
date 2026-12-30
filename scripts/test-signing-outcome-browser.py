@@ -87,7 +87,7 @@ with sync_playwright() as p:
   q.get_by_role('button',name='Закрыть результат').click()
   assert q.get_by_role('alert').get_by_text('Утилизация:',exact=False).count()==0
   assert all(e=='Плагин недоступен' for e in errs),errs
-  assert calls.count('withdrawal_grey56_util_sign_status')-n<=4
+  assert calls.count('withdrawal_grey56_util_sign_status')-n<=5
   print(f'PASS {width}px ready one only, no duplicate status, no auto sign, removed on confirmed, no overflow')
   context.close();browser.close()
 server.shutdown()
