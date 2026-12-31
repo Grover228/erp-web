@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {isVerifiedReadyToSign,isVerifiedFinalUpd} from "./fboDocumentsStage.mjs";
+import {eligibleNovTransfer,validateNovPart,combineNovParts} from "./novTransferProof.mjs";
 import {edoInvokeErrorMessage} from "./edoInvokeError.mjs";
 import {supabase} from "../supabase";
 import {createEdoSnapshot} from "../integrations/edoBackgroundCore.mjs";
@@ -81,6 +82,26 @@ export default function OzonFboUpdPanel({selectionId,completed,feed}:{selectionI
  const lock=useRef(false);
  const [transferProof,setTransferProof]=useState<TransferProof|null>(null),[transferError,setTransferError]=useState("");
  const transferGeneration=useRef(0);
+ const [novTransfer,setNovTransfer]=useState<any>(null),[novProgress,setNovProgress]=useState(""),[novTransferError,setNovTransferError]=useState("");
+ const novEligible=eligibleNovTransfer(row);
+ function downloadNovReport(){if(!novTransfer)return;const file=new Blob([JSON.stringify(novTransfer,null,2)],{type:"application/json"}),url=URL.createObjectURL(file);const a=document.createElement("a");a.href=url;a.download="UPD-311226-1-ownership-"+novTransfer.runId+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ async function verifyNovTransfer(){
+  if(!novEligible||lock.current)return;const generation=++transferGeneration.current;lock.current=true;setBusy(true);setNovTransfer(null);setNovTransferError("");setNovProgress("Проверяю первую группу 42 КИЗ…");
+  const runId=crypto.randomUUID(),parts:any[]=[];let problem:string|null=null;
+  try{
+   for(const part of [0,1]){
+    if(generation!==transferGeneration.current)return;
+    if(part===1)setNovProgress("Проверяю вторую группу 42 КИЗ…");
+    const {data,error}=await supabase.functions.invoke("chz-moscow-upd-transfer-proof",{body:{action:"verify_transfer_novosibirsk",runId,part}});
+    if(error||!validateNovPart(data,runId,part)){problem="Ответ ГИС МТ не подтверждён, проверьте авторизацию и повторите проверку позже.";break}
+    parts.push(data);
+   }
+   const proof=await combineNovParts(parts,runId,problem);
+   if(generation===transferGeneration.current){setNovTransfer(proof);if(problem)setNovTransferError(problem)}
+  }catch(e){if(generation===transferGeneration.current)setNovTransferError(e instanceof Error?e.message:"Не удалось подтвердить проверку")}
+  finally{lock.current=false;if(generation===transferGeneration.current){setBusy(false);setNovProgress("")}}
+ }
+
  const reviewEligible=selectionId==="baa2830c-6eee-4c25-a6f0-4fadcd4ade6e"&&row?.id==="14f5da43-9f4f-4875-b4f4-aba621424bfa"&&row.edo_id==="cf2b05e3-6509-48fa-a7d3-41a57820e7f8"&&row.status==="needs_review"&&row.upstream_status===0&&authorized===true;
  async function reviewEvidenceOnly(){if(!reviewEligible||!row||lock.current)return;lock.current=true;setBusy(true);setReviewEvidence(null);setNotice("");try{
   const r=await invoke("diagnose_xml",{id:row.id,edoId:row.edo_id,reviewEvidence:true}),e=r.reviewEvidence;
@@ -89,7 +110,7 @@ export default function OzonFboUpdPanel({selectionId,completed,feed}:{selectionI
  }catch(e){setNotice(e instanceof Error?e.message:"Диагностика не подтверждена")}finally{lock.current=false;setBusy(false)}}
  const transferEligible=result?.authEnabled===true&&row?.order_number==="2000079645617"&&row?.document_number==="251226-1"&&row?.quantity===42&&!!row.edo_id&&["sent","delivered_awaiting_recipient","delivered_no_signature","recipient_signed"].includes(row.status);
  async function verifyTransfer(){if(!transferEligible||lock.current)return;const generation=++transferGeneration.current;lock.current=true;setBusy(true);setTransferProof(null);setTransferError("");try{const {data,error}=await supabase.functions.invoke("chz-moscow-upd-transfer-proof",{body:{action:"verify_transfer"}});if(error||!validateTransferProof(data))throw Error("Не удалось подтвердить владельца кодов в ГИС МТ. Кодам не присваивался новый статус.");if(generation===transferGeneration.current)setTransferProof(data)}catch(e){if(generation===transferGeneration.current)setTransferError(e instanceof Error?e.message:"Проверка не подтверждена")}finally{lock.current=false;setBusy(false)}}
- useEffect(()=>{setDiagnostic(null);setReviewEvidence(null);setNotice("");setConfirmed(false);setTransferProof(null);setTransferError("");transferGeneration.current++;},[selectionId]);
+ useEffect(()=>{setDiagnostic(null);setReviewEvidence(null);setNotice("");setConfirmed(false);setTransferProof(null);setTransferError("");setNovTransfer(null);setNovTransferError("");setNovProgress("");transferGeneration.current++;},[selectionId]);
  useEffect(()=>{if(row?.id||result?.authEnabled||result?.draftEnabled)void invoke("auth_status").then(r=>setAuthorized(r.authorized===true)).catch(()=>setAuthorized(null))},[row?.id,result?.authEnabled,result?.draftEnabled]);
  async function refreshDraft(){await work(async()=>{if(!row?.edo_id)return;setDiagnostic(null);const r=await invoke("refresh",{id:row.id});setDiagnostic(r);setNotice(r.autoPrepared===true?"Сверка пройдена. УПД автоматически перемещён в «На подпись». Отправки не было.":r.diagnosticApproved===true?"Сверка пройдена. Черновик остаётся неподписанным.":r.remoteStatus===0?"Черновик найден. Проверьте результаты сверки.":"Статус ЭДО получен; проверьте результаты.")})}
 
@@ -142,6 +163,21 @@ export default function OzonFboUpdPanel({selectionId,completed,feed}:{selectionI
      {reviewEligible&&reviewEvidence&&<label style={{display:"grid",gap:6}}>Диагностика полей и контрольные суммы (без содержимого XML)
        <textarea aria-label="Диагностика XML" readOnly style={{width:"100%",minHeight:260,fontFamily:"monospace",fontSize:12,boxSizing:"border-box"}} value={JSON.stringify(reviewEvidence,null,2)}/>
      </label>}
+
+     {novEligible&&<><button style={btn} disabled={busy} onClick={()=>void verifyNovTransfer()}>Проверить передачу 84 КИЗ в ГИС МТ</button>
+      {novProgress&&<small role="status">{novProgress}</small>}
+      {novTransferError&&<small role="alert">{novTransferError}</small>}
+      {novTransfer&&<div role="status" style={{border:"1px solid #cbd5e1",borderRadius:10,padding:10,display:"grid",gap:6}}>
+       <b>{novTransfer.allRecipient?"ГИС МТ: все 84 кода у получателя Ozon":"ГИС МТ: переход всех 84 кодов не подтверждён"}</b>
+       <small>У Ozon: {novTransfer.counts.recipient} · у нас: {novTransfer.counts.own} · другой владелец: {novTransfer.counts.other} · не подтверждено: {novTransfer.counts.unknown}</small>
+       <small>Ответы {novTransfer.checked} из 84 · {novTransfer.checkedAt?new Date(novTransfer.checkedAt).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"}):"время не подтверждено"} МСК</small>
+       <small>{novTransfer.complete?"Все текущие владельцы установлены":"Частичная проверка; неизвестные коды не считаются переданными."}</small>
+       {novTransfer.parts.map((part:any)=><small key={part.part}>Группа {part.part+1}: Ozon {part.counts.recipient}, у нас {part.counts.own}, другой {part.counts.other}, неизвестно {part.counts.unknown}</small>)}
+       <small>Статусы: {Object.entries(novTransfer.byStatus).map(([k,v])=>k+": "+v).join(" · ")}</small>
+       <small>Текущий владелец по ГИС МТ, не история операции. Статус ЭДО сам по себе не доказывает передачу. Данные КИЗ не изменены.</small>
+       <button style={btn} type="button" onClick={downloadNovReport}>Скачать отчёт проверки (JSON)</button>
+       <details><summary>Доказательство для сверки</summary><textarea readOnly aria-label="Отчёт передачи 84 КИЗ" style={{width:"100%",minHeight:220,boxSizing:"border-box",fontFamily:"monospace",fontSize:12}} value={JSON.stringify(novTransfer,null,2)}/></details>
+      </div>}</>}
      {transferEligible&&<><button style={btn} disabled={busy} onClick={()=>void verifyTransfer()}>Проверить передачу 42 КИЗ в ГИС МТ</button>
       {transferError&&<small role="alert">{transferError}</small>}
       {transferProof&&<div role="status" style={{border:"1px solid var(--border,#cbd5e1)",borderRadius:9,padding:8,display:"grid",gap:5}}><b>{transferProof.allRecipient?"ГИС МТ: все 42 кода у получателя Ozon":"ГИС МТ: переход всех 42 кодов не подтверждён"}</b><small>У Ozon: {transferProof.counts.recipient} · у нас: {transferProof.counts.own} · другой владелец: {transferProof.counts.other} · не подтверждено: {transferProof.counts.unknown}</small><small>Ответы: {transferProof.checked} из 42 · {new Date(transferProof.checkedAt).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})} МСК</small><small>Статусы: {Object.entries(transferProof.byStatus).map(([key,count])=>key+": "+count).join(" · ")}</small><small>Проверен текущий владелец кодов, не история перехода. Данные не изменены.</small></div>}</>}
