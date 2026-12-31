@@ -348,6 +348,7 @@ type OzonPromoWave = {
 };
 
 type SavedFboDraft = {
+  id?: string;
   draft_id: number;
   macrolocal_cluster_id: number;
   sku: number;
@@ -981,7 +982,7 @@ export default function OzonPage({ openFbsRequest = 0,openReturnsRequest=0,fbsPi
     }
   }
 
-  const fboCardSelectFields = "draft_id,macrolocal_cluster_id,sku,offer_id,quantity,status,ozon_response,diagnostics,supply_type,drop_off_warehouse_id,drop_off_warehouse_name,drop_off_warehouse_type,seller_warehouse_id,order_id,supply_id,workflow_step,workflow_data,archived,kanban_stage,ozon_state,created_at,updated_at";
+  const fboCardSelectFields = "id,draft_id,macrolocal_cluster_id,sku,offer_id,quantity,status,ozon_response,diagnostics,supply_type,drop_off_warehouse_id,drop_off_warehouse_name,drop_off_warehouse_type,seller_warehouse_id,order_id,supply_id,workflow_step,workflow_data,archived,kanban_stage,ozon_state,created_at,updated_at";
 
   async function loadFboCards() {
     try {

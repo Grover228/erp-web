@@ -6,7 +6,7 @@ import {createEdoSnapshot} from "../integrations/edoBackgroundCore.mjs";
 import {getCryptoProCertificates,signDocumentBytesWithCryptoPro,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
 
 type Upd={id:string;selection_id:string;original_filename:string;filename:string;order_number:string;document_number:string;document_date:string;quantity:number;status:string;edo_id?:string;upstream_status?:number|null;last_error?:string;autoPrepareEligible?:boolean};
-type Reply={documents?:Upd[];document?:Upd;draftEnabled:boolean;importEnabled?:boolean;prepareSigningEnabled?:boolean;autoPrepareEnabled?:boolean;autoPrepared?:boolean;authEnabled?:boolean;sendEnabled:boolean;diagnosticApproved?:boolean;diagnosis?:{marking?:{originalCount:number;returnedCount:number;missing:number;added:number};formattingOnlyCount?:number};remoteStatus?:number|null;remoteStatusError?:string|null;xmlBase64?:string;sha256?:string;authorized?:boolean;uuid?:string;challenge?:string};
+type Reply={documents?:Upd[];document?:Upd;draftEnabled:boolean;importEnabled?:boolean;importSelectionIds?:string[];draftSelectionIds?:string[];prepareSigningEnabled?:boolean;autoPrepareEnabled?:boolean;autoPrepared?:boolean;authEnabled?:boolean;sendEnabled:boolean;diagnosticApproved?:boolean;diagnosis?:{marking?:{originalCount:number;returnedCount:number;missing:number;added:number};formattingOnlyCount?:number};remoteStatus?:number|null;remoteStatusError?:string|null;xmlBase64?:string;sha256?:string;authorized?:boolean;uuid?:string;challenge?:string};
 type TransferProof={readOnly:true;documentNumber:string;orderNumber:string;total:number;checked:number;counts:{recipient:number;own:number;other:number;unknown:number};byStatus:Record<string,number>;allRecipient:boolean;complete:boolean;error:string|null;checkedAt:string};
 function validateTransferProof(v:any):v is TransferProof{
  const counts=v?.counts,byStatus=v?.byStatus;
@@ -71,6 +71,8 @@ export function EdoUpdQueue(){
 export default function OzonFboUpdPanel({selectionId,completed,feed}:{selectionId:string;completed:boolean;feed:ReturnType<typeof useUpdList>}){
  const {result,error,reload}=feed;
  const row=result?.documents?.find(x=>x.selection_id===selectionId);
+ const importAllowed=result?.importEnabled===true&&Array.isArray(result.importSelectionIds)&&result.importSelectionIds.includes(selectionId);
+ const draftAllowed=result?.draftEnabled===true&&Array.isArray(result.draftSelectionIds)&&result.draftSelectionIds.includes(selectionId);
  const [authorized,setAuthorized]=useState<boolean|null>(null);
  const [diagnostic,setDiagnostic]=useState<Reply|null>(null);
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[confirmed,setConfirmed]=useState(false),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState("");
@@ -119,14 +121,14 @@ export default function OzonFboUpdPanel({selectionId,completed,feed}:{selectionI
        <b>{diagnostic?.diagnosticApproved===true?"Черновик проверен":"Черновик в ЭДО Лайт"}</b>
        <small>{diagnostic?.remoteStatus===0?"Статус ЭДО: черновик, не подписан":"Статус ЭДО проверяется по кнопке ниже"}</small>
        {diagnostic?.diagnosis?.marking&&<small>Маркировка: {diagnostic.diagnosis.marking.returnedCount} из {diagnostic.diagnosis.marking.originalCount} кодов · отсутствует {diagnostic.diagnosis.marking.missing} · добавлено {diagnostic.diagnosis.marking.added}</small>}
-       {diagnostic?.diagnosticApproved===true&&<><small>Документ и товары совпадают. Пробелы: {diagnostic.diagnosis?.formattingOnlyCount??0}; способ подтверждения полномочий исправлен на данные УКЭП.</small><small>Подпись и отправка не выполнены.</small></>}
+       {diagnostic?.diagnosticApproved===true&&<><small>Документ и товары совпадают. Пробелы: {diagnostic.diagnosis?.formattingOnlyCount??0}{row.order_number==="2000079645617"?"; способ подтверждения полномочий исправлен на данные УКЭП.":"."}</small><small>Подпись и отправка не выполнены.</small></>}
        {diagnostic?.remoteStatusError&&<small role="alert">{diagnostic.remoteStatusError}</small>}
        {diagnostic?.diagnosis&&diagnostic.diagnosticApproved!==true&&<small role="alert">Изменения требуют повторной проверки.</small>}
        {row.status==="needs_review"&&<small>{result?.autoPrepareEnabled&&row.autoPrepareEligible?"После подтверждённой сверки УПД автоматически попадёт в «На подпись».":"Для автоматического переноса требуется подтверждённая сверка черновика."}</small>}
        {row.status==="ready_to_sign"&&<small>УПД автоматически размещён в «На подпись». Документ не подписан и не отправлен.</small>}
        {!result?.sendEnabled&&<small>Подписание и отправка пока отключены.</small>}
       </div>}
-     {row.status==="imported"&&<button style={btn} disabled={busy||!result?.draftEnabled||authorized!==true} onClick={()=>void work(async()=>{if(window.confirm("Загрузить проверенный УПД в ЭДО Лайт в качестве черновика?"))await invoke("create_draft",{id:row.id,confirmed:true})})}>Загрузить черновик в ЭДО</button>}
+     {row.status==="imported"&&<button style={btn} disabled={busy||!draftAllowed||authorized!==true} onClick={()=>void work(async()=>{if(window.confirm("Загрузить проверенный УПД в ЭДО Лайт в качестве черновика?"))await invoke("create_draft",{id:row.id,confirmed:true})})}>Загрузить черновик в ЭДО</button>}
      {row.edo_id&&<button style={btn} disabled={busy} onClick={()=>void refreshDraft()}>Проверить черновик в ЭДО</button>}
      {transferEligible&&<><button style={btn} disabled={busy} onClick={()=>void verifyTransfer()}>Проверить передачу 42 КИЗ в ГИС МТ</button>
       {transferError&&<small role="alert">{transferError}</small>}
@@ -135,9 +137,9 @@ export default function OzonFboUpdPanel({selectionId,completed,feed}:{selectionI
       {certs.length>0&&<select aria-label="Сертификат" value={thumb} onChange={e=>{setThumb(e.target.value);setConfirmed(false)}}><option value="">Выберите сертификат</option>{certs.map(c=><option key={c.thumbprint} value={c.thumbprint}>{c.subjectName}</option>)}</select>}
       <label><input type="checkbox" disabled={busy||!thumb||!result?.sendEnabled} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> Подтверждаю подпись и отправку УПД в Ozon</label>
       <button style={btn} disabled={busy||!confirmed||!thumb||!result?.sendEnabled||authorized!==true} onClick={()=>void sign()}>Подписать и отправить</button></>}
-     </>:completed&&result&&!error?<label style={{display:"grid",gap:4}}>Загрузить XML УПД из кабинета Ozon<input type="file" accept=".xml,application/xml,text/xml" disabled={busy||result.importEnabled!==true} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void upload(f)}}/></label>:<small>Загрузка доступна после подтверждения приёмки поставки.</small>}
-   {row&&!row.edo_id&&result&&!result.draftEnabled&&<small>Создание новых черновиков отключено.</small>}
-   {!row&&completed&&result&&result.importEnabled!==true&&<small>Загрузка новых УПД пока отключена.</small>}
+     </>:completed&&result&&!error?<label style={{display:"grid",gap:4}}>Загрузить XML УПД из кабинета Ozon<input type="file" accept=".xml,application/xml,text/xml" disabled={busy||!importAllowed} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void upload(f)}}/></label>:<small>Загрузка доступна после подтверждения приёмки поставки.</small>}
+   {row&&!row.edo_id&&result&&!draftAllowed&&<small>Создание новых черновиков отключено.</small>}
+   {!row&&completed&&result&&!importAllowed&&<small>Загрузка новых УПД пока отключена.</small>}
    <button style={btn} disabled={busy} onClick={()=>void reload()}>Обновить</button>
   </div>;
 }

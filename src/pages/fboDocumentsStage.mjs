@@ -10,20 +10,27 @@ export function isVerifiedFinalUpd(row) {
 export function isVerifiedReadyToSign(row) {
   return Boolean(row?.status === "ready_to_sign" && row.edo_id && !row.last_error && row.upstream_status !== null && row.upstream_status !== undefined && Number(row.upstream_status) === 0);
 }
-export function needsFboDocuments(stage, selection, list) {
+export function needsFboDocuments(stage, selection, list, legacy) {
   const linked=selection?.summary?.externalPvz;
+  // The legacy Novosibirsk record has no externalPvz summary. Require the exact
+  // completed Ozon trace and selection association; no synthetic external link.
+  const exactLegacy=selection?.id==="baa2830c-6eee-4c25-a6f0-4fadcd4ade6e"&&
+    String(selection?.summary?.ozonDraftId)==="146263291"&&
+    Number(selection?.summary?.total)===84&&legacy?.id==="dc1f7484-d04a-4e36-b18f-64bb87b78ae9"&&
+    String(legacy?.draft_id)==="146263291"&&String(legacy?.order_id)==="149544232"&&
+    String(legacy?.supply_id)==="2000079657570"&&legacy?.ozon_state==="COMPLETED"&&!linked;
+  const verifiedExternal=linked?.apiState==="COMPLETED"&&linked?.verifiedItems===true&&linked.orderId&&linked.orderNumber;
   if(stage !== "COMPLETED" || !selection?.id ||
      !["warehouse","pvz_crossdock"].includes(selection.route) ||
      !["confirmed","already_introduced"].includes(selection.status) ||
-     linked?.apiState !== "COMPLETED" || linked?.verifiedItems !== true ||
-     !linked.orderId || !linked.orderNumber) return false;
+     (!exactLegacy&&!verifiedExternal)) return false;
   // Even a previously final state cannot be presumed final when list failed.
   if(!Array.isArray(list)) return true;
   const rows=list.filter(row=>row?.selection_id===selection.id);
   return rows.length !== 1 || !isVerifiedFinalUpd(rows[0]);
 }
-export function fboDisplayStage(stage, selection, list) {
-  return needsFboDocuments(stage,selection,list)?FBO_DOCUMENTS_STAGE:stage;
+export function fboDisplayStage(stage, selection, list, legacy) {
+  return needsFboDocuments(stage,selection,list,legacy)?FBO_DOCUMENTS_STAGE:stage;
 }
 
 // Resolve view-only presentation by exact selection; never infer a successful
@@ -71,7 +78,7 @@ export function getWizardStep(legacy) {
 export function getFboBoardStage(legacy,selection,list) {
  const observed=getOzonObservation(legacy,selection);
  if(observed.conflict)return "PROBLEM";
- if(Object.hasOwn(trackingStages,observed.state))return fboDisplayStage(trackingStages[observed.state],selection,list);
+ if(Object.hasOwn(trackingStages,observed.state))return fboDisplayStage(trackingStages[observed.state],selection,list,legacy);
  // Prior API handoff evidence must not reopen an old wizard even if a fresh
  // state is missing; conflict/unknown is a read-only review card.
  if(selection?.summary?.shipment?.handoffObservedAt||selection?.summary?.shipment?.handoffAt||legacy?.workflow_data?.handoffAt)return "PROBLEM";

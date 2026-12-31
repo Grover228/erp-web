@@ -1,7 +1,7 @@
 /** ERP Ozon FBO / ЭДО Лайт: validate and preserve the original XML bytes. */
 export const EDO_BASES = Object.freeze({
-  sandbox:"https://edo.sandbox.crptech.ru",
-  production:"https://edo-gismt.crpt.ru",
+  sandbox:"https://markirovka.sandbox.crptech.ru",
+  production:"https://markirovka.crpt.ru",
 });
 const MAX_XML=2*1024*1024;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -83,31 +83,66 @@ export function createEdoClient({mode,token,fetcher=fetch}){
   const r=await fetcher(base+path,{...opts,headers:{Authorization:"Bearer "+token,...opts.headers},redirect:"error",signal:AbortSignal.timeout(20000)});
   if(!r.ok)throw Object.assign(Error("ЭДО Лайт HTTP "+r.status),{status:r.status});return r;
  }
- const outgoing="/api/v1/outgoing-documents";
+ const outgoing="/api/v3/true-api/elk/outgoing-documents";
+ const upload="/api/v3/true-api/edo/outgoing-documents";
  return {
   async createDraft({filename,bytes}){
    required(FILE.test(filename)&&bytes instanceof Uint8Array&&bytes.length<=MAX_XML,"Некорректный XML");
    const data=new FormData();data.append("content",new Blob([bytes],{type:"application/xml"}),filename);
-   const r=await request(outgoing,{method:"POST",body:data});const body=await r.json();
+   const r=await request(upload,{method:"POST",body:data});const body=await r.json();
    required(UUID.test(body.id),"ЭДО не подтвердил ID черновика");return body.id;
   },
   async content(id){required(UUID.test(id),"Некорректный ID");return new Uint8Array(await (await request(outgoing+"/"+id+"/content")).arrayBuffer())},
   async sign(id,signature,{confirmed=false,sendEnabled=false}={}){
    required(confirmed&&sendEnabled,"Подпись и отправка требуют подтверждения владельца");
    required(UUID.test(id)&&typeof signature==="string"&&signature.length>0&&signature.length<200000&&/^[A-Za-z0-9+/]+={0,2}$/.test(signature),"Некорректная подпись");
-   await request(outgoing+"/"+id+"/signature",{method:"POST",headers:{"Content-Encoding":"base64","Content-Type":"text/plain"},body:signature});
+   await request(upload+"/"+id+"/signature",{method:"POST",headers:{"Content-Encoding":"base64","Content-Type":"text/plain"},body:signature});
+  },
+  // Explicit, bounded read-only pilot reconciliation. No uploads or remote writes.
+  async reconcileNumber({recipientInn,number,fileHash}){
+   required(/^\d{10}(?:\d{2})?$/.test(recipientInn)&&typeof number==="string"&&number.length>0&&/^[0-9a-f]{64}$/.test(fileHash),"Некорректные параметры сверки");
+   const matches=new Map();let pages=0,complete=false;
+   for(let offset=0;offset<2000;offset+=100){
+    const query=new URLSearchParams({limit:"100",offset:String(offset),partner_inn:recipientInn,sortBy:"created_at",asc:"false"});
+    const r=await request(outgoing+"?"+query,{method:"GET",headers:{Accept:"application/json"}}),body=await r.json();
+    required(Array.isArray(body.items)&&typeof body.has_next_page==="boolean","Некорректный ответ списка документов");pages++;
+    for(const group of body.items){
+     for(const entry of [group,...(Array.isArray(group.documents)?group.documents:[])]){
+      if(String(entry?.number)!==number)continue;
+      required(group?.recipient?.inn===recipientInn&&UUID.test(entry.id)&&Number.isInteger(entry.status),"Неполные сведения о совпавшем документе");
+      if(matches.has(entry.id))required(matches.get(entry.id)===entry.status,"Статус документа не однозначен");
+      matches.set(entry.id,entry.status);
+     }
+    }
+    if(!body.has_next_page){complete=true;break;}
+   }
+   required(complete,"Сверка не завершена: достигнут предел страниц. Повторять загрузку нельзя.");
+   required(matches.size<=10,"Найдено слишком много документов с этим номером. Нужна ручная сверка.");
+   const documents=[];
+   for(const [id,status] of matches){
+    const bytes=await this.content(id);
+    documents.push({id,status,exactXmlMatch:await sha256(bytes)===fileHash});
+   }
+   return {complete,pages,matches:documents};
   },
   async status(id,{recipientInn,createdFrom}){
    required(UUID.test(id)&&/^\d{10}(?:\d{2})?$/.test(recipientInn)&&Number.isInteger(createdFrom),"Некорректный фильтр статуса");
-   for(let offset=0;offset<2000;offset+=100){
-    const query=new URLSearchParams({limit:"100",offset:String(offset),partner_inn:recipientInn,created_from:String(createdFrom)});
-    const r=await request(outgoing+"?"+query,{method:"GET",headers:{"Content-Type":"application/json"}});const body=await r.json();
-    required(Array.isArray(body.items)&&typeof body.has_next_page==="boolean","Некорректный ответ списка документов");
-    const candidates=body.items.flatMap(x=>[x,...(Array.isArray(x.documents)?x.documents:[])]).filter(x=>x?.id===id&&Number.isInteger(x.status));
-    if(candidates.length){const codes=[...new Set(candidates.map(x=>x.status))];required(codes.length===1,"Статус документа не однозначен");return {code:codes[0],status:mapEdoStatus(codes[0])}}
-    if(!body.has_next_page)break;
+   // Same working header/filter combination as reconcileNumber. On HTTP400 only, one bounded minimal-query fallback.
+   async function scan(filtered){
+    for(let offset=0;offset<2000;offset+=100){
+     const filter=filtered?{partner_inn:recipientInn,sortBy:"created_at",asc:"false"}:{};
+     const query=new URLSearchParams({limit:"100",offset:String(offset),...filter});
+     const r=await request(outgoing+"?"+query,{method:"GET",headers:{Accept:"application/json"}}),body=await r.json();
+     required(Array.isArray(body.items)&&typeof body.has_next_page==="boolean","Некорректный ответ списка документов");
+     const candidates=[];
+     for(const group of body.items){for(const entry of [group,...(Array.isArray(group.documents)?group.documents:[])]){if(entry?.id!==id)continue;required(String(group?.recipient?.inn||'')===recipientInn&&Number.isInteger(entry.status),"Получатель или статус документа не подтверждён");candidates.push(entry.status);}}
+     if(candidates.length){const codes=[...new Set(candidates)];required(codes.length===1,"Статус документа не однозначен");return {code:codes[0],status:mapEdoStatus(codes[0])}}
+     if(!body.has_next_page)return null;
+    }
+    throw Error("Список документов просмотрен не полностью");
    }
-   return null;
+   try{return await scan(true)}catch(e){if(e?.status===400)return await scan(false);throw e;}
+
   }
  };
 }
