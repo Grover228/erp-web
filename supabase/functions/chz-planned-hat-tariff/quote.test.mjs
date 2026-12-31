@@ -15,3 +15,16 @@ test('private digest pin matches only exact authenticated owner; no raw pin in d
 test('valid 13 and canonical 14 GTIN accepted; malformed checksum and all-zero rejected',async()=>{for(const gtin of ['4006381333931','04006381333931']){const f=fixture({chz_product_mappings:[{...rows.chz_product_mappings[0],gtin}]});assert.equal((await(await f.h(req())).json()).eligible,true);}for(const gtin of ['4006381333932','00000000000000','403']){const f=fixture({chz_product_mappings:[{...rows.chz_product_mappings[0],gtin}]});assert.equal((await(await f.h(req())).json()).eligible,false);}});
 
 test('reject oversized content-length and chunked bodies before JSON parsing; bounded upstream response',async()=>{const f=fixture();const x=await f.h(new Request('https://fixture.invalid',{method:'POST',headers:{authorization:'Bearer synthetic','content-length':'2049'},body:'{}'}));assert.equal(x.status,400);assert.equal(f.calls.length,1);const g=fixture();const y=await g.h(new Request('https://fixture.invalid',{method:'POST',headers:{authorization:'Bearer synthetic'},body:'x'.repeat(2049)}));assert.equal(y.status,400);assert.equal(g.calls.length,1);await assert.rejects(readJsonBounded(new Response('x'.repeat(8193)),8192),/body_too_large/);assert.deepEqual(await readJsonBounded(new Response('{"a":1}'),32),{a:1});});
+test('ordinary read-only quote never issues proof; explicit owner issue persists one scoped bounded proof',async()=>{
+ const writes=[];const f=fixture({},{persistProof:async(q,current)=>{writes.push({q,current});return true}});
+ assert.equal((await(await f.h(req())).json()).readOnly,true);assert.equal(writes.length,0);
+ const requestId=U(77);const response=await f.h(req({mode:'issue_production_proof',requestId,productId,techCardId}));const b=await response.json();
+ assert.equal(response.status,200);assert.deepEqual(b,{readOnly:false,productId,techCardId,eligible:true,proofId:requestId});
+ assert.equal(writes.length,1);assert.equal(writes[0].q.owner_id,owner);assert.equal(writes[0].q.product_id,productId);assert.equal(writes[0].q.tech_card_id,techCardId);assert.equal(writes[0].q.request_id,requestId);assert.equal(writes[0].q.unit_kopecks,61);assert.equal(Date.parse(writes[0].q.proof_expires_at)-writes[0].current,15*60*1000);assert.ok(!JSON.stringify(writes[0]).includes('4006381333931'));
+});
+test('unauthorized owner, invalid card and failed persistence do not expose usable proof',async()=>{
+ const request={mode:'issue_production_proof',requestId:U(77),productId,techCardId};let writes=0;const persistProof=async()=>{writes++;return false};
+ const unauthorized=fixture({},{authUser:async()=>({id:U(9)}),persistProof});assert.equal((await unauthorized.h(req(request))).status,403);assert.equal(writes,0);
+ const wrong=fixture({tech_cards:[{...rows.tech_cards[0],is_active:false}]},{persistProof});const a=await(await wrong.h(req(request))).json();assert.equal(a.eligible,false);assert.equal(a.proofId,undefined);assert.equal(writes,0);
+ const failure=fixture({},{persistProof});const b=await(await failure.h(req(request))).json();assert.equal(b.eligible,false);assert.equal(b.proofId,undefined);assert.equal(writes,1);
+});

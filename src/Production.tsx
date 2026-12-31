@@ -49,7 +49,8 @@ import {
   getStatusLabel,
   getStockKey,
 } from "./pages/production/productionUtils";
-import { createProductionOrder } from "./pages/production/createProductionOrder";
+import { createProductionOrder, ProductionStockShortageError } from "./pages/production/createProductionOrder";
+import type { StockPreviewRow } from "./pages/production/createProductionOrder";
 import {
   Field,
   InfoBox,
@@ -175,6 +176,7 @@ export default function Production({
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [quantity, setQuantity] = useState("");
+  const [createStockRows,setCreateStockRows] = useState<StockPreviewRow[]|null>(null);
   const [comment, setComment] = useState("");
   const [fabricSource, setFabricSource] = useState<FabricSource>("sleeve");
   const [chzOrderEnabled, setChzOrderEnabled] = useState(true);
@@ -641,6 +643,7 @@ export default function Production({
     };
   }, [isCreateOpen, selectedProductId]);
 
+  useEffect(()=>setCreateStockRows(null),[selectedProductId,quantity,fabricSource,isCreateOpen]);
   async function handleCreateProductionOrder(e: React.FormEvent) {
     e.preventDefault();
 
@@ -716,6 +719,7 @@ export default function Production({
       setTab("jobs");
       setSelectedJobId(orderId);
     } catch (error) {
+      if(error instanceof ProductionStockShortageError)setCreateStockRows(error.requirements);
       setError(
         error instanceof Error
           ? error.message
@@ -2693,6 +2697,8 @@ export default function Production({
           fabricSource={fabricSource}
           onFabricSourceChange={setFabricSource}
           creating={creating}
+          serverRows={createStockRows}
+          onClearServerRows={()=>setCreateStockRows(null)}
           chzOrderEnabled={chzOrderEnabled}
           chzMappingLoading={chzMappingLoading}
           chzMapping={chzMapping}

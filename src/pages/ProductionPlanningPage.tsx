@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../supabase";
 import type { TechCardItem } from "./production/productionTypes";
-import { createProductionOrder } from "./production/createProductionOrder";
+import { createProductionOrder, ProductionStockShortageError } from "./production/createProductionOrder";
+import type { StockPreviewRow } from "./production/createProductionOrder";
+import ProductionAvailabilityPreview from "./production/ProductionAvailabilityPreview";
+import ProductionRecoveryNotice from "./production/ProductionRecoveryNotice";
 import type { FabricSource } from "./production/createProductionOrder";
 import FabricSourcePicker from "./production/FabricSourcePicker";
 
@@ -76,6 +79,7 @@ type ItemStats = {
 };
 
 const cardStyle: React.CSSProperties = {
+  minWidth:0,boxSizing:"border-box",
   background: "#ffffff",
   border: "1px solid #dbe4f0",
   borderRadius: 18,
@@ -231,6 +235,8 @@ export default function ProductionPlanningPage() {
   const [launchComment, setLaunchComment] = useState("");
   const [launchFabricSource, setLaunchFabricSource] = useState<FabricSource>("sleeve");
   const [launching, setLaunching] = useState(false);
+  const [launchStockRows,setLaunchStockRows] = useState<StockPreviewRow[]|null>(null);
+  useEffect(()=>setLaunchStockRows(null),[launchItem?.id,launchQuantity,launchFabricSource]);
 
   useEffect(() => {
     loadInitial();
@@ -879,6 +885,7 @@ export default function ProductionPlanningPage() {
 
       await loadSeasonData(selectedSeason.id);
     } catch (launchError) {
+      if(launchError instanceof ProductionStockShortageError)setLaunchStockRows(launchError.requirements);
       setError(
         launchError instanceof Error
           ? launchError.message
@@ -905,7 +912,7 @@ export default function ProductionPlanningPage() {
   }
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div style={{ display: "grid", gridTemplateColumns:"minmax(0,1fr)",minWidth:0,maxWidth:"100%",gap: 16 }}>
       {error && (
         <div
           style={{
@@ -944,7 +951,7 @@ export default function ProductionPlanningPage() {
           flexWrap: "wrap",
         }}
       >
-        <div style={{ minWidth: 240, flex: "1 1 360px" }}>
+        <div style={{ minWidth:0, flex: "1 1 360px" }}>
           <div style={{ fontSize: 13, fontWeight: 800, color: "#64748b" }}>
             Сезон
           </div>
@@ -1155,7 +1162,7 @@ export default function ProductionPlanningPage() {
                     style={{
                       display: "grid",
                       gridTemplateColumns:
-                        "minmax(130px, 0.6fr) minmax(150px, 1fr) minmax(150px, 1fr) auto",
+                        "repeat(auto-fit,minmax(min(100%,150px),1fr))",
                       gap: 10,
                       marginTop: 18,
                       alignItems: "end",
@@ -1259,7 +1266,7 @@ export default function ProductionPlanningPage() {
               style={{
                 display: "grid",
                 gridTemplateColumns:
-                  "minmax(220px, 1.5fr) minmax(120px, 0.6fr) minmax(150px, 0.8fr) minmax(150px, 0.8fr) auto",
+                  "repeat(auto-fit,minmax(min(100%,150px),1fr))",
                 gap: 10,
                 alignItems: "end",
               }}
@@ -1357,7 +1364,7 @@ export default function ProductionPlanningPage() {
                   Остаток распределён по будним дням до окончания сезона. Факт и прогноз обновляются по производственным операциям ERP; план на недели не записывается в базу.
                 </div>
                 {productionSchedule.weeks.length ? (
-                  <div style={{ overflowX: "auto" }}>
+                  <div style={{ overflowX: "auto",minWidth:0,maxWidth:"100%" }}>
                     <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 390 }}>
                       <thead><tr>{["Неделя", "Рабочих дней", "План, шт."].map((label) => <th key={label} style={{ ...tableCellStyle, textAlign: "left" }}>{label}</th>)}</tr></thead>
                       <tbody>{productionSchedule.weeks.map((week) => (
@@ -1373,7 +1380,7 @@ export default function ProductionPlanningPage() {
               </div>
             )}
 
-            <div style={{ overflowX: "auto" }}>
+            <div style={{ overflowX: "auto",minWidth:0,maxWidth:"100%" }}>
               <table
                 style={{
                   width: "100%",
@@ -1496,7 +1503,8 @@ export default function ProductionPlanningPage() {
             <div
               onClick={(event) => event.stopPropagation()}
               style={{
-                width: "min(560px, 100%)",
+                width: "min(560px, 100%)",boxSizing:"border-box",minWidth:0,
+                maxHeight: "calc(100dvh - 32px)", overflowY:"auto",
                 background: "#ffffff",
                 borderRadius: 18,
                 padding: 20,
@@ -1534,6 +1542,11 @@ export default function ProductionPlanningPage() {
                 />
               </div>
 
+              <ProductionRecoveryNotice
+                canRestore={p=>p.planId!==null&&planItems.some(x=>x.id===p.planId)&&techCards.some(c=>c.id===p.cardId&&c.is_active)}
+                legend={p=>techCards.find(c=>c.id===p.cardId)?.name||"Предыдущая техкарта"}
+                onRestore={p=>{const item=planItems.find(x=>x.id===p.planId);const card=techCards.find(c=>c.id===p.cardId&&c.is_active);if(item&&card&&item.product_id===card.product_id){setLaunchItem(item);setLaunchQuantity(String(p.quantity));setLaunchFabricSource(p.source);setLaunchComment(p.comment)}}}
+              />
               <Field label="Количество запуска, шт.">
                 <input
                   type="number"
@@ -1551,6 +1564,7 @@ export default function ProductionPlanningPage() {
                 source={launchFabricSource}
                 onSourceChange={setLaunchFabricSource}
               />
+              <ProductionAvailabilityPreview card={techCards.find(c=>c.product_id===launchItem.product_id&&c.is_active)?.id||null} source={launchFabricSource} quantity={launchQuantity} serverRows={launchStockRows} onClearServerRows={()=>setLaunchStockRows(null)}/>
 
               <Field label="Комментарий">
                 <input

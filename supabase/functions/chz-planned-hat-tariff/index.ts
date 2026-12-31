@@ -12,4 +12,9 @@ const select=async(table:string,filters:Record<string,string>,columns:string,lim
  const res=await fetch(url+"/rest/v1/"+table+"?"+query,{headers:{Authorization:"Bearer "+service,apikey:service}});
  if(!res.ok)throw Error("lookup");return readJsonBounded(res,8192);
 };
-Deno.serve(createQuoteHandler({ownerDigest,authUser,select}));
+const persistProof=async(proof:Record<string,unknown>)=>{
+ const r=await fetch(url+"/rest/v1/rpc/erp_issue_production_marking_proof",{method:"POST",headers:{Authorization:"Bearer "+service,apikey:service,"Content-Type":"application/json"},body:JSON.stringify({p_proof:proof})});
+ if(!r.ok)throw Error("proof_write");
+ return await readJsonBounded(r,1024)===true;
+};
+Deno.serve(createQuoteHandler({ownerDigest,authUser,select,persistProof}));

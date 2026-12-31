@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ProductItem, TechCardItem } from "../../Production";
 import FabricSourcePicker from "./FabricSourcePicker";
+import ProductionAvailabilityPreview from "./ProductionAvailabilityPreview";
+import ProductionRecoveryNotice from "./ProductionRecoveryNotice";
+import type {StockPreviewRow} from "./createProductionOrder";
 import type { FabricSource } from "./createProductionOrder";
 
 type ProductionCreateOrderModalProps = {
@@ -12,6 +15,8 @@ type ProductionCreateOrderModalProps = {
   fabricSource: FabricSource;
   onFabricSourceChange: (value: FabricSource) => void;
   creating: boolean;
+  serverRows?: StockPreviewRow[]|null;
+  onClearServerRows?:()=>void;
   chzOrderEnabled: boolean;
   chzMappingLoading: boolean;
   chzMapping: {
@@ -36,6 +41,8 @@ export default function ProductionCreateOrderModal({
   fabricSource,
   onFabricSourceChange,
   creating,
+  serverRows,
+  onClearServerRows,
   chzOrderEnabled,
   chzMappingLoading,
   chzMapping,
@@ -121,6 +128,11 @@ export default function ProductionCreateOrderModal({
         </div>
 
         <form onSubmit={onSubmit} style={{ display: "grid", gap: isMobile ? 11 : 14 }}>
+          <ProductionRecoveryNotice
+            canRestore={p=>p.planId===null&&techCards.some(c=>c.id===p.cardId&&c.is_active)}
+            legend={p=>techCards.find(c=>c.id===p.cardId)?.name||"Предыдущая техкарта"}
+            onRestore={p=>{const c=techCards.find(x=>x.id===p.cardId&&x.is_active);if(c){onProductChange(c.product_id);onQuantityChange(String(p.quantity));onFabricSourceChange(p.source);onCommentChange(p.comment)}}}
+          />
           <Field label="Изделие">
             <div style={{ position: "relative" }}>
               <span style={searchIconStyle}>⌕</span>
@@ -331,6 +343,7 @@ export default function ProductionCreateOrderModal({
             source={fabricSource}
             onSourceChange={onFabricSourceChange}
           />
+          <ProductionAvailabilityPreview card={selectedTechCard?.id||null} source={fabricSource} quantity={quantity} serverRows={serverRows} onClearServerRows={onClearServerRows}/>
 
           <div style={footerStyleFor(isMobile)}>
             <div style={{ color: "#64748b", fontSize: 12 }}>
