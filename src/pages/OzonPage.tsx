@@ -1719,8 +1719,9 @@ export default function OzonPage({ openFbsRequest = 0,openReturnsRequest=0,fbsPi
       const internalOrderIdInput = Number(orderId || 0);
       if (!internalOrderIdInput) throw new Error("Не указан внутренний order_id Ozon.");
 
-      const { data, error: invokeError } = await supabase.functions.invoke("ozon-fbo-order", {
+      const { data, error: invokeError } = await supabase.functions.invoke("ozon-fbo-supply", {
         body: {
+          action: "legacy_order_info",
           orderId: internalOrderIdInput,
           draftId: fboDraftId,
         },
@@ -1887,8 +1888,9 @@ export default function OzonPage({ openFbsRequest = 0,openReturnsRequest=0,fbsPi
 
       setFboBoxes(boxTotals);
 
-      const { data, error: invokeError } = await supabase.functions.invoke("ozon-fbo-cargoes", {
+      const { data, error: invokeError } = await supabase.functions.invoke("ozon-fbo-supply", {
         body: {
+          action: "legacy_cargo_create",
           supplyId: fboSupplyId,
           boxes,
         },

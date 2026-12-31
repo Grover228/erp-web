@@ -47,8 +47,8 @@ assert.equal(e.needsScanVibrationRecovery(e.requestScanVibrationDetailed('succes
 assert.equal(e.needsScanVibrationRecovery(e.requestScanVibrationDetailed('error')),false);assert.equal(Array.from(vibrations.at(-1)).join(','),'300,120,300,120,400');
 const control=fs.readFileSync('src/components/ScanVibrationControl.tsx','utf8');
 assert.ok(q.includes('<ScanVibrationControl last={lastVibration}')&&f.includes('<ScanVibrationControl last={lastVibration}'));
-assert.ok(control.includes('if(!android&&!rejected)return null')&&control.includes('const r=reactivateScanVibration();')&&!control.includes('playScanFeedback')&&!control.includes('startScanner'));
-assert.ok(control.includes('Проверить вибрацию')&&control.includes('Нет вибрации')&&control.includes('Повторно сканировать пачку не нужно'));
+assert.ok(control.includes('if(!rejected)return null')&&control.includes('const r=reactivateScanVibration();')&&!control.includes('playScanFeedback')&&!control.includes('startScanner'));
+assert.ok(control.includes('Включить вибрацию')&&!control.includes('Проверить вибрацию')&&!control.includes('Нет вибрации')&&!control.includes('Почувствовали вибрацию')&&!control.includes('useState'));
 // Android 13+ pre-MEDIA native compatibility: the web API may return true
 // while the platform silently drops all <=1000ms touch feedback. Keep one
 // actual request per scan and get at least two >1000ms segments for errors.

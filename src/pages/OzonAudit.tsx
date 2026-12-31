@@ -22,7 +22,7 @@ export default function OzonAudit({ from, to }: { from: string; to: string }) {
   async function load() {
     setLoading(true); setError("");
     try {
-      const { data: response, error: invokeError } = await supabase.functions.invoke("ozon-audit", { body: { from, to } });
+      const { data: response, error: invokeError } = await supabase.functions.invoke("ozon-analytics", { body: { action: "legacy_audit", from, to } });
       if (invokeError) throw invokeError;
       if (response?.error) throw new Error(response.error);
       setData(response as Audit);
