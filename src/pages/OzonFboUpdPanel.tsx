@@ -6,7 +6,8 @@ import {createEdoSnapshot} from "../integrations/edoBackgroundCore.mjs";
 import {getCryptoProCertificates,signDocumentBytesWithCryptoPro,signChallengeWithCryptoPro,type CryptoProCertificateInfo} from "../integrations/cryptoproTest";
 
 type Upd={id:string;selection_id:string;original_filename:string;filename:string;order_number:string;document_number:string;document_date:string;quantity:number;status:string;edo_id?:string;upstream_status?:number|null;last_error?:string;autoPrepareEligible?:boolean};
-type Reply={documents?:Upd[];document?:Upd;draftEnabled:boolean;importEnabled?:boolean;importSelectionIds?:string[];draftSelectionIds?:string[];prepareSigningEnabled?:boolean;autoPrepareEnabled?:boolean;autoPrepared?:boolean;authEnabled?:boolean;sendEnabled:boolean;diagnosticApproved?:boolean;diagnosis?:{marking?:{originalCount:number;returnedCount:number;missing:number;added:number};formattingOnlyCount?:number};remoteStatus?:number|null;remoteStatusError?:string|null;xmlBase64?:string;sha256?:string;authorized?:boolean;uuid?:string;challenge?:string};
+type ReviewEvidence={rowId:string;edoId:string;sourceSha256:string;returnedSha256:string;remoteStatus:number|null;approved:boolean;diagnosis:unknown};
+type Reply={readOnly?:boolean;reviewEvidence?:ReviewEvidence;documents?:Upd[];document?:Upd;draftEnabled:boolean;importEnabled?:boolean;importSelectionIds?:string[];draftSelectionIds?:string[];prepareSigningEnabled?:boolean;autoPrepareEnabled?:boolean;autoPrepared?:boolean;authEnabled?:boolean;sendEnabled:boolean;diagnosticApproved?:boolean;diagnosis?:{marking?:{originalCount:number;returnedCount:number;missing:number;added:number};formattingOnlyCount?:number};remoteStatus?:number|null;remoteStatusError?:string|null;xmlBase64?:string;sha256?:string;authorized?:boolean;uuid?:string;challenge?:string};
 type TransferProof={readOnly:true;documentNumber:string;orderNumber:string;total:number;checked:number;counts:{recipient:number;own:number;other:number;unknown:number};byStatus:Record<string,number>;allRecipient:boolean;complete:boolean;error:string|null;checkedAt:string};
 function validateTransferProof(v:any):v is TransferProof{
  const counts=v?.counts,byStatus=v?.byStatus;
@@ -75,13 +76,20 @@ export default function OzonFboUpdPanel({selectionId,completed,feed}:{selectionI
  const draftAllowed=result?.draftEnabled===true&&Array.isArray(result.draftSelectionIds)&&result.draftSelectionIds.includes(selectionId);
  const [authorized,setAuthorized]=useState<boolean|null>(null);
  const [diagnostic,setDiagnostic]=useState<Reply|null>(null);
+ const [reviewEvidence,setReviewEvidence]=useState<ReviewEvidence|null>(null);
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[confirmed,setConfirmed]=useState(false),[certs,setCerts]=useState<CryptoProCertificateInfo[]>([]),[thumb,setThumb]=useState("");
  const lock=useRef(false);
  const [transferProof,setTransferProof]=useState<TransferProof|null>(null),[transferError,setTransferError]=useState("");
  const transferGeneration=useRef(0);
+ const reviewEligible=selectionId==="baa2830c-6eee-4c25-a6f0-4fadcd4ade6e"&&row?.id==="14f5da43-9f4f-4875-b4f4-aba621424bfa"&&row.edo_id==="cf2b05e3-6509-48fa-a7d3-41a57820e7f8"&&row.status==="needs_review"&&row.upstream_status===0&&authorized===true;
+ async function reviewEvidenceOnly(){if(!reviewEligible||!row||lock.current)return;lock.current=true;setBusy(true);setReviewEvidence(null);setNotice("");try{
+  const r=await invoke("diagnose_xml",{id:row.id,edoId:row.edo_id,reviewEvidence:true}),e=r.reviewEvidence;
+  if(r.readOnly!==true||!e||e.rowId!==row.id||e.edoId!==row.edo_id||!(/^[a-f0-9]{64}$/).test(e.sourceSha256)||!(/^[a-f0-9]{64}$/).test(e.returnedSha256)||typeof e.approved!=="boolean"||!e.diagnosis)throw Error("Диагностика не подтверждена");
+  setReviewEvidence(e);
+ }catch(e){setNotice(e instanceof Error?e.message:"Диагностика не подтверждена")}finally{lock.current=false;setBusy(false)}}
  const transferEligible=result?.authEnabled===true&&row?.order_number==="2000079645617"&&row?.document_number==="251226-1"&&row?.quantity===42&&!!row.edo_id&&["sent","delivered_awaiting_recipient","delivered_no_signature","recipient_signed"].includes(row.status);
  async function verifyTransfer(){if(!transferEligible||lock.current)return;const generation=++transferGeneration.current;lock.current=true;setBusy(true);setTransferProof(null);setTransferError("");try{const {data,error}=await supabase.functions.invoke("chz-moscow-upd-transfer-proof",{body:{action:"verify_transfer"}});if(error||!validateTransferProof(data))throw Error("Не удалось подтвердить владельца кодов в ГИС МТ. Кодам не присваивался новый статус.");if(generation===transferGeneration.current)setTransferProof(data)}catch(e){if(generation===transferGeneration.current)setTransferError(e instanceof Error?e.message:"Проверка не подтверждена")}finally{lock.current=false;setBusy(false)}}
- useEffect(()=>{setDiagnostic(null);setNotice("");setConfirmed(false);setTransferProof(null);setTransferError("");transferGeneration.current++;},[selectionId]);
+ useEffect(()=>{setDiagnostic(null);setReviewEvidence(null);setNotice("");setConfirmed(false);setTransferProof(null);setTransferError("");transferGeneration.current++;},[selectionId]);
  useEffect(()=>{if(row?.id||result?.authEnabled||result?.draftEnabled)void invoke("auth_status").then(r=>setAuthorized(r.authorized===true)).catch(()=>setAuthorized(null))},[row?.id,result?.authEnabled,result?.draftEnabled]);
  async function refreshDraft(){await work(async()=>{if(!row?.edo_id)return;setDiagnostic(null);const r=await invoke("refresh",{id:row.id});setDiagnostic(r);setNotice(r.autoPrepared===true?"Сверка пройдена. УПД автоматически перемещён в «На подпись». Отправки не было.":r.diagnosticApproved===true?"Сверка пройдена. Черновик остаётся неподписанным.":r.remoteStatus===0?"Черновик найден. Проверьте результаты сверки.":"Статус ЭДО получен; проверьте результаты.")})}
 
@@ -130,6 +138,10 @@ export default function OzonFboUpdPanel({selectionId,completed,feed}:{selectionI
       </div>}
      {row.status==="imported"&&<button style={btn} disabled={busy||!draftAllowed||authorized!==true} onClick={()=>void work(async()=>{if(window.confirm("Загрузить проверенный УПД в ЭДО Лайт в качестве черновика?"))await invoke("create_draft",{id:row.id,confirmed:true})})}>Загрузить черновик в ЭДО</button>}
      {row.edo_id&&<button style={btn} disabled={busy} onClick={()=>void refreshDraft()}>Проверить черновик в ЭДО</button>}
+     {reviewEligible&&<button style={btn} disabled={busy} onClick={()=>void reviewEvidenceOnly()}>Показать диагностику XML (только чтение)</button>}
+     {reviewEligible&&reviewEvidence&&<label style={{display:"grid",gap:6}}>Диагностика полей и контрольные суммы (без содержимого XML)
+       <textarea aria-label="Диагностика XML" readOnly style={{width:"100%",minHeight:260,fontFamily:"monospace",fontSize:12,boxSizing:"border-box"}} value={JSON.stringify(reviewEvidence,null,2)}/>
+     </label>}
      {transferEligible&&<><button style={btn} disabled={busy} onClick={()=>void verifyTransfer()}>Проверить передачу 42 КИЗ в ГИС МТ</button>
       {transferError&&<small role="alert">{transferError}</small>}
       {transferProof&&<div role="status" style={{border:"1px solid var(--border,#cbd5e1)",borderRadius:9,padding:8,display:"grid",gap:5}}><b>{transferProof.allRecipient?"ГИС МТ: все 42 кода у получателя Ozon":"ГИС МТ: переход всех 42 кодов не подтверждён"}</b><small>У Ozon: {transferProof.counts.recipient} · у нас: {transferProof.counts.own} · другой владелец: {transferProof.counts.other} · не подтверждено: {transferProof.counts.unknown}</small><small>Ответы: {transferProof.checked} из 42 · {new Date(transferProof.checkedAt).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})} МСК</small><small>Статусы: {Object.entries(transferProof.byStatus).map(([key,count])=>key+": "+count).join(" · ")}</small><small>Проверен текущий владелец кодов, не история перехода. Данные не изменены.</small></div>}</>}

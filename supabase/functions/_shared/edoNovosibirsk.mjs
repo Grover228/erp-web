@@ -127,6 +127,15 @@ export async function handleNov({db,user,body,action,parseXml,client,publicRow,f
  }
  const row=await read();
  required(row&&row.id===body.id,"Действие разрешено только для согласованного документа Новосибирска");
+ // Exact observed unsigned draft: diagnostic evidence only, never a write.
+ if(action==="diagnose_xml"&&body.reviewEvidence===true){
+  const proofRow="14f5da43-9f4f-4875-b4f4-aba621424bfa",proofEdo="cf2b05e3-6509-48fa-a7d3-41a57820e7f8";
+  required(row.id===proofRow&&row.edo_id===proofEdo&&body.edoId===proofEdo&&row.status==="needs_review"&&row.upstream_status===0&&!row.returned_hash&&!row.returned_xml_base64&&noSign(row),"Диагностика разрешена только для наблюдаемого неподписанного черновика");
+  const original=await verifyRow(row),edo=await client(),x=await inspect(edo,row,original);
+  const after=await read();
+  required(after?.id===proofRow&&after.edo_id===proofEdo&&after.status==="needs_review"&&after.upstream_status===0&&!after.returned_hash&&!after.returned_xml_base64&&noSign(after),"Черновик изменился, диагностика не подтверждена");
+  return {readOnly:true,reviewEvidence:{rowId:proofRow,edoId:proofEdo,sourceSha256:NOV.fileHash,returnedSha256:x.hash,remoteStatus:x.remoteStatus,approved:x.approved,diagnosis:x.diagnosis}};
+ }
  if(action==="create_draft"){
   required(body.confirmed===true&&row.status==="imported"&&!row.edo_id&&!row.returned_hash&&!row.returned_xml_base64&&noSign(row),"Нужен проверенный импорт и подтверждение загрузки владельцем");
   const bytes=await verifyRow(row),edo=await client();
