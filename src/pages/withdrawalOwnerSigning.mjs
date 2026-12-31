@@ -6,13 +6,13 @@ const sha=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',b
 const requireThat=(v,m)=>{if(!v)throw Error(m)};
 const canonical=b=>JSON.stringify([b.id,b.proofHash,b.documents.map(d=>[d.id,d.payloadHash,d.count,d.totalMinor,d.date,d.reference])]);
 export async function validateSigningStatus(value,{expectedManifest=manifest,expectedAllocation=allocation,variant='black',expectedTotalMinor=60791328}={}){
- requireThat(variant==='black'||variant==='grey'||variant==='util56'||variant==='buyout','Неизвестный пакет');
- const buyout=variant==='buyout',util=variant==='util56',expectedDocs=buyout?3:util?1:variant==='grey'?43:108,expectedCodes=buyout?8:util?1:variant==='grey'?238:2143;
+ requireThat(variant==='black'||variant==='grey'||variant==='util56'||variant==='buyout'||variant==='revision','Неизвестный пакет');
+ const revision=variant==='revision',buyout=variant==='buyout'||revision,util=variant==='util56',expectedDocs=buyout?3:util?1:variant==='grey'?43:108,expectedCodes=buyout?8:util?1:variant==='grey'?238:2143;
  requireThat(variant==='black'||hex.test(expectedManifest)&&hex.test(expectedAllocation)&&Number.isSafeInteger(expectedTotalMinor)&&(util||buyout?expectedTotalMinor===0:expectedTotalMinor>0),'Серый пакет не подтверждён');
  if(value?.prepared===false&&typeof value.signEnabled==='boolean'&&typeof value.sendEnabled==='boolean')return {prepared:false,signEnabled:false,sendEnabled:false};
  const b=value?.batch;
  requireThat(value?.prepared===true&&typeof value.signEnabled==='boolean'&&typeof value.sendEnabled==='boolean'&&value.signEnabled===value.sendEnabled&&hex.test(value.ownerInnHash)&&uuid.test(b?.id)&&b.manifestHash===expectedManifest&&b.allocationDigest===expectedAllocation&&hex.test(b.proofHash)&&b.documents?.length===expectedDocs,'Пакет не подтверждён');
- if(buyout)requireThat(b.id==='e03be3dc-dc7e-4cee-bc73-0e30f9b73ed4'&&b.documents.every((d,i)=>d.id===['78682d09-050c-40f9-b3b5-b87e5176def7','58906aba-bdf1-41e4-bec8-89a9d6fbf540','102448d8-11e1-4f79-aaf2-5dd8009bb974'][i]&&d.date===['2026-09-30','2026-10-15','2026-10-31'][i]&&d.reference===['275542820260930','275542820261015','275542820261031'][i]&&d.count===[4,3,1][i]&&d.totalMinor===0),'Выкуп не подтверждён');
+ if(buyout)requireThat(b.id===(revision?'8aab8dae-8609-4c47-ac96-1f9cf36bac44':'e03be3dc-dc7e-4cee-bc73-0e30f9b73ed4')&&(!revision||b.allocationDigest==='e9e71f13aa481ec1cfd29c740593251eb640be76fde415b643a0c213aabb1e9a')&&b.documents.every((d,i)=>d.id===(revision?["1a00bdf5-e3c8-4a72-9672-77d18ab0c0bf","30ac6714-e386-4aa5-bfeb-8d74da93b56b","a64afd65-95dd-4fdc-9f42-926459429b49"]:['78682d09-050c-40f9-b3b5-b87e5176def7','58906aba-bdf1-41e4-bec8-89a9d6fbf540','102448d8-11e1-4f79-aaf2-5dd8009bb974'])[i]&&(!revision||d.payloadHash===["b597b86a60b1a7dcbc473c9035385d2e162dcf0c9ebf30db15c60d78fb3b96a8","f840833da13617ea9e0ffb163d2a5f8adb94444109d4cd02fbbf6e78321692fd","6df7cdd3d5d4909aa77557e6d661bef1282dfa655ee1c78e689f4bfc0e2342ab"][i])&&d.date===['2026-09-30','2026-10-15','2026-10-31'][i]&&d.reference===['275542820260930','275542820261015','275542820261031'][i]&&d.count===[4,3,1][i]&&d.totalMinor===0),'Выкуп не подтверждён');
  const ids=new Set(),refs=new Set();let q=0,m=0;
  for(const d of b.documents){
   const ref=d.date+'|'+d.reference;
@@ -31,7 +31,7 @@ export function confirmedGreyPackage(status){
  return Array.isArray(d)&&d.length===43&&d.every(x=>x.state==='confirmed'&&x.upstreamStatus==='CHECKED_OK'&&uuid.test(x.externalId))&&new Set(d.map(x=>x.externalId)).size===43;
 }
 export function canBegin(status){return status?.prepared===true&&status.signEnabled===true&&status.sendEnabled===true&&status.batch.documents.some(d=>d.state==='prepared')&&status.batch.documents.every(d=>['prepared','confirmed'].includes(d.state))}
-const signingPrefix=scope=>scope?.variant==='buyout'?'withdrawal_grey_buyout_sign_':scope?.variant==='util56'?'withdrawal_grey56_util_sign_':scope?.variant==='grey'?'withdrawal_grey_sign_':'withdrawal_sign_';
+const signingPrefix=scope=>scope?.variant==='revision'?'withdrawal_grey_buyout_revision_sign_':scope?.variant==='buyout'?'withdrawal_grey_buyout_sign_':scope?.variant==='util56'?'withdrawal_grey56_util_sign_':scope?.variant==='grey'?'withdrawal_grey_sign_':'withdrawal_sign_';
 export async function runOwnerSigning({status,certificate,confirmed,invoke,sign,verify,onState=()=>{},onStage=()=>{},validationScope={}}){
  if(!confirmed)return {cancelled:true};
  const prefix=signingPrefix(validationScope);
@@ -68,7 +68,7 @@ export async function refreshAccepted({status,invoke,onState=()=>{},onStage=()=>
 }
 
 export function signingOutcome(variant,started,accepted,latest,stopped){
- const label=({black:'Чёрные шапки',grey:'Серые шапки',util56:'Утилизация серой шапки',buyout:'Выкуп серых шапок'})[variant];
+ const label=({black:'Чёрные шапки',grey:'Серые шапки',util56:'Утилизация серой шапки',buyout:'Выкуп серых шапок',revision:'Исправление выкупа серых шапок'})[variant];
  const docs=latest?.prepared===true&&Array.isArray(latest.batch?.documents)?latest.batch.documents:null;
  const total=docs?.length??null;
  const confirmed=docs?.filter(d=>d.state==='confirmed'&&d.upstreamStatus==='CHECKED_OK').length??null;

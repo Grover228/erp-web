@@ -12,7 +12,7 @@ const read=async(action:string)=>{
 export function useHistoricalSignature(enabled:boolean,ownerId:string|null){
  const [status,setStatus]=useState<any>(null),[greyStatus,setGreyStatus]=useState<any>(null),[greyDraft,setGreyDraft]=useState<GreyDraft|null>(null),[error,setError]=useState(''),[greyError,setGreyError]=useState(''),[loading,setLoading]=useState(false);
  const [utilStatus,setUtilStatus]=useState<any>(null),[utilDraft,setUtilDraft]=useState<{manifestHash:string;allocationDigest:string;totalMinor:0}|null>(null),[utilError,setUtilError]=useState('');
- const [buyoutStatus,setBuyoutStatus]=useState<any>(null),[buyoutDraft,setBuyoutDraft]=useState<{manifestHash:string;allocationDigest:string;totalMinor:0}|null>(null),[buyoutError,setBuyoutError]=useState('');
+ const [buyoutStatus,setBuyoutStatus]=useState<any>(null),[buyoutDraft,setBuyoutDraft]=useState<{manifestHash:string;allocationDigest:string;totalMinor:0;variant:'buyout'|'revision'}|null>(null),[buyoutError,setBuyoutError]=useState('');
  const serial=useRef(0),pending=useRef<Promise<unknown>|null>(null),lastAt=useRef(0),signing=useRef(false);
  const reload=useCallback(()=>{
   if(!enabled||!ownerId||signing.current)return Promise.resolve(null);
@@ -33,8 +33,8 @@ export function useHistoricalSignature(enabled:boolean,ownerId:string|null){
     const d={manifestHash:v?.batch?.manifestHash,allocationDigest:v?.batch?.allocationDigest,totalMinor:0 as const};
     return {draft:d,status:await validateSigningStatus(v,{variant:'util56',expectedManifest:d.manifestHash,expectedAllocation:d.allocationDigest,expectedTotalMinor:0})};
    };
-   const buy=async()=>{const v=await read('withdrawal_grey_buyout_sign_status');if(v?.prepared===false&&v.signEnabled===false&&v.sendEnabled===false)return {draft:null,status:v};const d={manifestHash:v?.batch?.manifestHash,allocationDigest:v?.batch?.allocationDigest,totalMinor:0 as const};return {draft:d,status:await validateSigningStatus(v,{variant:'buyout',expectedManifest:d.manifestHash,expectedAllocation:d.allocationDigest,expectedTotalMinor:0})}};
-   const [b,g,u,z]=await Promise.allSettled([black(),grey(),util(),buy()]);
+   const buy=async()=>{const original=await read('withdrawal_grey_buyout_sign_status'),revision=original?.revisionStatus?.prepared===true,v=revision?original.revisionStatus:original,variant: 'buyout'|'revision'=revision?'revision':'buyout';if(v?.prepared===false&&v.signEnabled===false&&v.sendEnabled===false)return {draft:null,status:v};const d={manifestHash:v?.batch?.manifestHash,allocationDigest:v?.batch?.allocationDigest,totalMinor:0 as const,variant};return {draft:d,status:await validateSigningStatus(v,{variant,expectedManifest:d.manifestHash,expectedAllocation:d.allocationDigest,expectedTotalMinor:0})}};
+   const settle=async(fn:()=>Promise<any>)=>{try{return {status:'fulfilled' as const,value:await fn()}}catch(reason){return {status:'rejected' as const,reason}}};const b=await settle(black),g=await settle(grey),u=await settle(util),z=await settle(buy);
    if(n!==serial.current)return null;
    if(b.status==='fulfilled'){setStatus(b.value);setError('')}else setError('Чёрный пакет не подтверждён');
    if(g.status==='fulfilled'){setGreyDraft(g.value.draft);setGreyStatus(g.value.status);setGreyError('')}else setGreyError('Серый пакет не подтверждён');
