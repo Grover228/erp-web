@@ -13,6 +13,18 @@ export const SCAN_FEEDBACK_PATTERNS: Record<ScanFeedback,{tones:Tone[];vibration
     {hz:245,offset:0.45,duration:0.27,peak:0.68},
   ],vibration:[300,120,300,120,400]},
 };
+// Compatibility with Android 13+ on Chromium builds before the native MEDIA
+// vibration fix: effects <=1000ms may be classified as TOUCH and suppressed by
+// disabled touch feedback. UA reduction freezes the Android version, so apply
+// the bounded >1000ms profile only on Android, not desktop or iOS.
+// Android native silent/DND settings still cannot be overridden by a web app.
+export function usesAndroidScanVibration():boolean{
+  return typeof navigator!=="undefined" && /Android/i.test(navigator.userAgent||"");
+}
+const ANDROID_SCAN_VIBRATION:Record<ScanFeedback,number|number[]>={success:1200,error:[1200,120,1200,120,400]};
+export function scanVibrationPattern(kind:ScanFeedback):number|number[]{
+  return usesAndroidScanVibration()?ANDROID_SCAN_VIBRATION[kind]:SCAN_FEEDBACK_PATTERNS[kind].vibration;
+}
 let context: AudioContext|null=null;
 const selectedClips: Partial<Record<ScanFeedback,string>>={
   success:"/scan-feedback/success-v2.mp3",
@@ -63,14 +75,17 @@ export type ScanVibrationResult={
   supported:boolean;
   active:boolean|null;
   visible:boolean|null;
+  transient:boolean|null;
+  android:boolean;
   reason:"accepted"|"unsupported"|"inactive"|"hidden"|"denied"|"exception";
 };
 
-export function requestScanVibrationDetailed(kind:ScanFeedback,pattern:number|number[]=SCAN_FEEDBACK_PATTERNS[kind].vibration):ScanVibrationResult{
+export function requestScanVibrationDetailed(kind:ScanFeedback,pattern:number|number[]=scanVibrationPattern(kind)):ScanVibrationResult{
   const supported=typeof navigator!=="undefined" && typeof navigator.vibrate==="function";
   const active=typeof navigator==="undefined"?null:navigator.userActivation?.hasBeenActive??null;
   const visible=typeof document==="undefined"?null:document.visibilityState==="visible";
-  const state={kind,supported,active,visible};
+  const transient=typeof navigator==="undefined"?null:navigator.userActivation?.isActive??null;
+  const state={kind,supported,active,visible,transient,android:usesAndroidScanVibration()};
   if(!supported)return {...state,requested:false,reason:"unsupported"};
   try{
     const requested=navigator.vibrate(pattern)===true;
@@ -83,10 +98,11 @@ export function needsScanVibrationRecovery(result:ScanVibrationResult):boolean{
   return result.supported && !result.requested;
 }
 
-// Must be called synchronously in the explicit button gesture. A short pulse is
-// distinct from accepted/rejected scan patterns and does not repeat a scan.
+// Must be called synchronously in the explicit button gesture. Android uses the
+// compatibility pulse itself; other platforms retain the original recovery tap.
+// A diagnostic pulse never invokes the camera, data lookup or sound.
 export function reactivateScanVibration():ScanVibrationResult{
-  return requestScanVibrationDetailed("success",80);
+  return requestScanVibrationDetailed("success",usesAndroidScanVibration()?1200:80);
 }
 
 export function requestScanVibration(kind:ScanFeedback):boolean{
@@ -102,7 +118,7 @@ export function describeScanVibration(result:ScanVibrationResult):string{
     denied:"Браузер отклонил запрос",
     exception:"Ошибка вызова вибрации"
   }[result.reason];
-  const label=result.kind==="success"?"успех, 1 сек":"ошибка, 3 импульса";
+  const label=result.kind==="success"?(result.android?"успех, 1.2 сек":"успех"):"ошибка, 3 импульса";
   return `${label}: ${reason}. Активация: ${result.active===null?"неизвестно":result.active?"да":"нет"}; экран: ${result.visible===null?"неизвестно":result.visible?"виден":"скрыт"}.`;
 }
 

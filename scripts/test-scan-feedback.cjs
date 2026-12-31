@@ -45,8 +45,24 @@ navigatorMock.userActivation.hasBeenActive=true;
 assert.equal(e.needsScanVibrationRecovery(e.reactivateScanVibration()),false);assert.equal(vibrations.at(-1),80);
 assert.equal(e.needsScanVibrationRecovery(e.requestScanVibrationDetailed('success')),false);assert.equal(vibrations.at(-1),1000);
 assert.equal(e.needsScanVibrationRecovery(e.requestScanVibrationDetailed('error')),false);assert.equal(Array.from(vibrations.at(-1)).join(','),'300,120,300,120,400');
-assert.ok(q.includes('hapticsRejected && <button')&&q.includes('reactivateScanVibration()'));
-assert.ok(f.includes('hapticsRejected&&<button')&&f.includes('reactivateScanVibration()'));
+const control=fs.readFileSync('src/components/ScanVibrationControl.tsx','utf8');
+assert.ok(q.includes('<ScanVibrationControl last={lastVibration}')&&f.includes('<ScanVibrationControl last={lastVibration}'));
+assert.ok(control.includes('if(!android&&!rejected)return null')&&control.includes('const r=reactivateScanVibration();')&&!control.includes('playScanFeedback')&&!control.includes('startScanner'));
+assert.ok(control.includes('Проверить вибрацию')&&control.includes('Нет вибрации')&&control.includes('Повторно сканировать пачку не нужно'));
+// Android 13+ pre-MEDIA native compatibility: the web API may return true
+// while the platform silently drops all <=1000ms touch feedback. Keep one
+// actual request per scan and get at least two >1000ms segments for errors.
+navigatorMock.userAgent='Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/143 Mobile Safari/537.36';
+let physicalMock=[];let requests=0;
+navigatorMock.vibrate=pattern=>{requests++;physicalMock.push(...(Array.isArray(pattern)?Array.from(pattern).filter((_,i)=>i%2===0):[pattern]).filter(v=>v>1000));return true;};
+assert.equal(e.usesAndroidScanVibration(),true);
+assert.equal(e.playScanFeedback('success'),true);assert.equal(requests,1);assert.deepEqual(physicalMock,[1200]);
+assert.equal(e.playScanFeedback('error'),true);assert.equal(requests,2);assert.deepEqual(physicalMock,[1200,1200,1200]);
+const beforeClips=clips.length;assert.equal(e.reactivateScanVibration().requested,true);assert.equal(requests,3);assert.equal(clips.length,beforeClips);assert.equal(physicalMock.at(-1),1200);
+navigatorMock.userAgent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)';
+assert.equal(e.usesAndroidScanVibration(),false);assert.equal(e.scanVibrationPattern('success'),1000);assert.deepEqual(Array.from(e.scanVibrationPattern('error')),[300,120,300,120,400]);
+navigatorMock.userAgent='Mozilla/5.0 (X11; Linux x86_64) Chrome/143';
+assert.equal(e.usesAndroidScanVibration(),false);assert.equal(e.scanVibrationPattern('success'),1000);
 delete navigatorMock.vibrate;assert.equal(e.requestScanVibrationDetailed('success').reason,'unsupported');assert.equal(e.needsScanVibrationRecovery(e.reactivateScanVibration()),false);
 console.log('Feedback checks passed: sound, vibration, gesture unlock, QR flow, callback lock, browser rejection diagnostics, and audio independence.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
