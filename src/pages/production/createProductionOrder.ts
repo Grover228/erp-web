@@ -105,6 +105,13 @@ export async function createProductionOrder({
 
   const techConsumables =
     (techConsumablesResult.data as TechCardConsumable[]) || [];
+  // Once physical threads are tracked in net grams, a legacy spool norm must
+  // be measured/approved before any new production order is created.
+  if (techConsumables.some(item=>item.consumable_id==="b5212790-b36c-4a0c-b07f-8a502b4e4e95")) {
+    const {data,error}=await supabase.from("consumables").select("id").eq("id","aa5a0264-1dd0-4e41-a93b-084766ce910d").eq("is_active",true).maybeSingle();
+    if(error) throw error;
+    if(data) throw new Error("Для чёрных ниток этой техкарты ещё не утверждена норма в граммах. Старую норму в бобинах не списываем.");
+  }
   const techOperations =
     (techOperationsResult.data as TechCardOperation[]) || [];
 

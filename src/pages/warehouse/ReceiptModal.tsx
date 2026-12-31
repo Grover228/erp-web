@@ -34,6 +34,9 @@ export type SupplierReceiptItem = {
   allocated_delivery_cost?: number | null;
   landed_unit_cost?: number | null;
   landed_amount?: number | null;
+  thread_gross_sample_g?: number | null;
+  thread_net_quantity_g?: number | null;
+  thread_avg_price_after?: number | null;
   materials?: {
     name: string | null;
     article: string | null;
@@ -112,6 +115,28 @@ export default function ReceiptModal({
     receipt.delivery_distribution === "quantity" ? "quantity" : "amount",
   );
 
+  const [threadMode, setThreadMode] = useState<"checking"|"active"|"inactive"|"error">("checking");
+  const [threadSamples,setThreadSamples] = useState<Record<string,string>>({});
+  const blackThreadId="b5212790-b36c-4a0c-b07f-8a502b4e4e95";
+  const gramThreadId="aa5a0264-1dd0-4e41-a93b-084766ce910d";
+  const threadRows=items.filter(item=>item.consumable_id===blackThreadId);
+  const hasThreadRows=threadRows.length>0;
+  useEffect(()=>{
+    let cancelled=false;
+    setThreadMode("checking");
+    setThreadSamples({});
+    void (async()=>{
+      try {
+        const {data,error}=await supabase.from("consumables").select("id").eq("id",gramThreadId).eq("is_active",true).maybeSingle();
+        if(!cancelled) setThreadMode(error?"error":data?"active":"inactive");
+      } catch { if(!cancelled) setThreadMode("error"); }
+    })();
+    return ()=>{cancelled=true;};
+  },[receipt.id]);
+  const threadSamplesValid=threadRows.every(item=>{
+    const n=Number(threadSamples[item.id]?.trim().replace(",","."));
+    return Number.isInteger(Number(item.quantity)) && Number(item.quantity)>0 && Number.isFinite(n)&&n>14&&n<=10000;
+  });
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -391,6 +416,10 @@ export default function ReceiptModal({
 
   async function postReceipt() {
     if (posting || currentReceipt.status !== "draft") return;
+    if(hasThreadRows&&(threadMode==="checking"||threadMode==="error"||(threadMode==="active"&&!threadSamplesValid))){
+      setError("Проверьте режим ниток и укажите вес образца каждой партии.");
+      return;
+    }
 
     const confirmed = window.confirm(
       "Провести приёмку? Склад и закупочные цены изменятся только при успешном проведении всех позиций.",
@@ -403,8 +432,11 @@ export default function ReceiptModal({
 
       // This RPC locks the receipt and performs validation, cost allocation,
       // stock movements and posting in one DB transaction.
+      const threadPayload=hasThreadRows&&threadMode==="active"
+        ? {p_thread_samples:Object.fromEntries(threadRows.map(item=>[item.id,Number(threadSamples[item.id].trim().replace(",","."))]))}
+        : {};
       const { error: postError } = await supabase.rpc("post_supplier_receipt_safe", {
-        p_receipt_id: currentReceipt.id,
+        p_receipt_id: currentReceipt.id,...threadPayload
       });
       if (postError) throw postError;
 
@@ -414,6 +446,7 @@ export default function ReceiptModal({
         landed_total_amount:
           Number(prev.total_amount || 0) + Number(prev.delivery_cost || 0),
       }));
+      await loadItems();
       onSaved();
     } catch (error) {
       setError(error instanceof Error ? error.message : "Ошибка проведения приёмки");
@@ -525,7 +558,7 @@ export default function ReceiptModal({
                   <button
                     type="button"
                     onClick={postReceipt}
-                    disabled={posting}
+                    disabled={posting || (hasThreadRows&&(threadMode==="checking"||threadMode==="error"||(threadMode==="active"&&!threadSamplesValid)))}
                     style={{
                       ...postReceiptButtonStyle,
                       opacity: posting ? 0.65 : 1,
@@ -569,6 +602,26 @@ export default function ReceiptModal({
           </div>
         </div>
 
+        {hasThreadRows && !isEditing && currentReceipt.status==="draft" && threadMode==="active" && (
+          <section style={{padding:12,display:"grid",gridTemplateColumns:"minmax(0,1fr)",minWidth:0,gap:8,border:"1px solid #64748b",borderRadius:10,margin:"8px 0"}}>
+            <strong>Чёрные нитки: вес одного образца каждой партии</strong>
+            <small>Количество в документе остаётся в бобинах. Склад получает нетто: бобины × (брутто − 14 г втулка). Разные партии — отдельные строки.</small>
+            {threadRows.map(row=>{
+              const gross=Number(threadSamples[row.id]?.trim().replace(",","."));
+              return <label key={row.id} style={{display:"grid",gap:4}}>
+                <span>{getItemName(row)} · {row.quantity} боб. · {row.price} ₽/боб.</span>
+                <input style={{width:"100%",minWidth:0,boxSizing:"border-box"}} inputMode="decimal" value={threadSamples[row.id]||""} onChange={e=>setThreadSamples(prev=>({...prev,[row.id]:e.target.value}))} placeholder="Вес бобины брутто, г (например 108)" />
+                {gross>14&&gross<=10000&&Number.isInteger(Number(row.quantity))&&<small>Нетто партии: {Math.round(Number(row.quantity)*(gross-14)*1000)/1000} г</small>}
+              </label>;
+            })}
+          </section>
+        )}
+        {currentReceipt.status==="posted" && threadRows.some(row=>row.thread_net_quantity_g!=null) && (
+          <section style={{padding:10,border:"1px solid #64748b",borderRadius:10}}>
+            <strong>Проведённые партии ниток</strong>
+            {threadRows.filter(row=>row.thread_net_quantity_g!=null).map(row=><div key={row.id}>{row.quantity} боб. × ({row.thread_gross_sample_g} − 14 г) = {row.thread_net_quantity_g} г; средняя цена после прихода {row.thread_avg_price_after} ₽/г</div>)}
+          </section>
+        )}
         {error && <div style={errorStyle}>{error}</div>}
 
         {isEditing ? (
@@ -955,7 +1008,11 @@ const modalOverlayStyle: React.CSSProperties = {
 };
 
 const modalStyle: React.CSSProperties = {
-  width: "min(1120px, 96vw)",
+  width: "min(1120px, 100%)",
+  minWidth: 0,
+  boxSizing: "border-box",
+  gridTemplateColumns: "minmax(0, 1fr)",
+  overflowX: "hidden",
   maxHeight: "86vh",
   overflowY: "auto",
   background: "#ffffff",
@@ -969,6 +1026,8 @@ const modalStyle: React.CSSProperties = {
 
 const modalHeaderStyle: React.CSSProperties = {
   display: "flex",
+  flexWrap: "wrap",
+  minWidth: 0,
   justifyContent: "space-between",
   gap: 12,
   alignItems: "flex-start",
@@ -988,6 +1047,8 @@ const modalSubtitleStyle: React.CSSProperties = {
 
 const modalActionsStyle: React.CSSProperties = {
   display: "flex",
+  minWidth: 0,
+  maxWidth: "100%",
   gap: 8,
   alignItems: "center",
   justifyContent: "flex-end",

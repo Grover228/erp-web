@@ -1667,7 +1667,7 @@ export default function SupplierOrderModal({
         ...material,
         picker_type: "material" as ProductPickerSpecificFilter,
       })),
-      ...consumables.map((consumable) => ({
+      ...consumables.filter((consumable)=>consumable.article!=="нитки-черные-г").map((consumable) => ({
         ...consumable,
         picker_type: "consumable" as ProductPickerSpecificFilter,
       })),
