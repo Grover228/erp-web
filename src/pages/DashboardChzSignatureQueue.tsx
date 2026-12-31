@@ -13,7 +13,7 @@ const msk=(stamp:number|null|undefined)=>stamp?new Intl.DateTimeFormat("ru-RU",{
 export default function DashboardChzSignatureQueue({priority,openRequest,onOpenIncomingEdo}:{priority:SignaturePriorityFeed;openRequest:number;onOpenIncomingEdo?:()=>void}){
  const active=priority.active;
  const [outcomes,setOutcomes]=useState<Record<string,{variant:string;text:string;error:boolean}>>({});
- useEffect(()=>{const receive=(event:Event)=>{const value=(event as CustomEvent).detail;if(value&&['black','grey','util56','buyout','revision','black53'].includes(value.variant)&&typeof value.text==='string'&&typeof value.error==='boolean')setOutcomes(old=>({...old,[value.variant]:value}))};window.addEventListener('erp:historical-signature-outcome',receive);return()=>window.removeEventListener('erp:historical-signature-outcome',receive)},[]);
+ useEffect(()=>{const receive=(event:Event)=>{const value=(event as CustomEvent).detail;if(value&&['black','grey','util56','buyout','revision','black53','black136'].includes(value.variant)&&typeof value.text==='string'&&typeof value.error==='boolean')setOutcomes(old=>({...old,[value.variant]:value}))};window.addEventListener('erp:historical-signature-outcome',receive);return()=>window.removeEventListener('erp:historical-signature-outcome',receive)},[]);
  const [checking,setChecking]=useState(false),[pilotOpen,setPilotOpen]=useState(""),[batchEdoOpen,setBatchEdoOpen]=useState(false),[chzBusy,setChzBusy]=useState(false);
  const {open,toggle}=useTaskDisclosure(active.important||chzBusy||!!pilotOpen||batchEdoOpen,typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("erp_sign_queue")==="1");
  const lastRequest=useRef(0),direct=useRef(false),lock=useRef(false);
@@ -43,6 +43,7 @@ export default function DashboardChzSignatureQueue({priority,openRequest,onOpenI
    {active.historicReady.length>0&&<WithdrawalBatchOwnerSigning activeOnly/>}
    {active.historicGreyReady.length>0&&priority.historical.greyDraft&&<WithdrawalBatchOwnerSigning activeOnly greyDraft={priority.historical.greyDraft}/>}
    {active.historicUtilReady.length===1&&priority.historical.utilDraft&&<WithdrawalBatchOwnerSigning activeOnly utilDraft={priority.historical.utilDraft} initialStatus={priority.historical.utilStatus}/>}
+   {active.historicBlack136Ready.length>0&&priority.historical.black136Draft&&<WithdrawalBatchOwnerSigning activeOnly black136Draft={priority.historical.black136Draft} initialStatus={priority.historical.black136Status}/>}
    {active.historicBlack53Ready.length>0&&priority.historical.black53Draft&&<WithdrawalBatchOwnerSigning activeOnly black53Draft={priority.historical.black53Draft} initialStatus={priority.historical.black53Status}/>}
    {active.historicBuyoutReady.length>0&&priority.historical.buyoutDraft&&<WithdrawalBatchOwnerSigning activeOnly {...(priority.historical.buyoutDraft.variant==='revision'?{revisionDraft:priority.historical.buyoutDraft}:{buyoutDraft:priority.historical.buyoutDraft})} initialStatus={priority.historical.buyoutStatus}/>}
   </>}
