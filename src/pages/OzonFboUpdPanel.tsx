@@ -129,7 +129,7 @@ export default function OzonFboUpdPanel({selectionId,completed,feed}:{selectionI
        <b>{diagnostic?.diagnosticApproved===true?"Черновик проверен":"Черновик в ЭДО Лайт"}</b>
        <small>{diagnostic?.remoteStatus===0?"Статус ЭДО: черновик, не подписан":"Статус ЭДО проверяется по кнопке ниже"}</small>
        {diagnostic?.diagnosis?.marking&&<small>Маркировка: {diagnostic.diagnosis.marking.returnedCount} из {diagnostic.diagnosis.marking.originalCount} кодов · отсутствует {diagnostic.diagnosis.marking.missing} · добавлено {diagnostic.diagnosis.marking.added}</small>}
-       {diagnostic?.diagnosticApproved===true&&<><small>Документ и товары совпадают. Пробелы: {diagnostic.diagnosis?.formattingOnlyCount??0}{row.order_number==="2000079645617"?"; способ подтверждения полномочий исправлен на данные УКЭП.":"."}</small><small>Подпись и отправка не выполнены.</small></>}
+       {diagnostic?.diagnosticApproved===true&&<><small>Документ и товары совпадают. Пробелы: {diagnostic.diagnosis?.formattingOnlyCount??0}{["2000079645617","2000079657570"].includes(row.order_number)?"; способ подтверждения полномочий исправлен на данные УКЭП.":"."}</small><small>Подпись и отправка не выполнены.</small></>}
        {diagnostic?.remoteStatusError&&<small role="alert">{diagnostic.remoteStatusError}</small>}
        {diagnostic?.diagnosis&&diagnostic.diagnosticApproved!==true&&<small role="alert">Изменения требуют повторной проверки.</small>}
        {row.status==="needs_review"&&<small>{result?.autoPrepareEnabled&&row.autoPrepareEligible?"После подтверждённой сверки УПД автоматически попадёт в «На подпись».":"Для автоматического переноса требуется подтверждённая сверка черновика."}</small>}

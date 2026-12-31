@@ -48,12 +48,38 @@ export function novRowMatches(r){
  return !!r&&idPattern.test(r.id)&&r.selection_id===NOV.selection&&r.order_number===NOV.orderNumber&&r.document_number===NOV.number&&r.document_date===NOV.date&&r.quantity===NOV.qty&&r.file_hash===NOV.fileHash&&r.codes_hash===NOV.codesHash&&r.seller_inn===NOV.seller&&r.recipient_inn===NOV.recipient&&r.filename===NOV.filename;
 }
 const fields=['fileId','version','func','number','date','seller','buyer','orders','qty','rows','rowCodes'];
-export function acceptedNovDiagnosis(d,status,hash){
- // Don't silently extend Moscow's narrow authorization to another title:
- // especially not signer-authority corrections. Any changed bytes are reviewed
- // first, even if the semantic diagnostic happens to show only formatting.
+export const NOV_REVIEWED=Object.freeze({
+ rowId:"14f5da43-9f4f-4875-b4f4-aba621424bfa",
+ edoId:"cf2b05e3-6509-48fa-a7d3-41a57820e7f8",
+ returnedHash:"b829345b2e187adf8d9887bf8de0d7d0a3d141c1c043207a16bd56c5d0d18516",
+});
+const reviewedSpaces=Object.freeze({
+ '/Файл/Документ/СвСчФакт/ДокПодтвОтгрНом':{section:'invoice',length:12,lf:2,space:10},
+ '/Файл/Документ/СвСчФакт/ДопСвФХЖ1':{section:'additional',length:38,lf:6,space:32},
+ '/Файл/Документ/СвПродПер/СвПер/ОснПер':{section:'transfer',length:12,lf:2,space:10},
+});
+const exactCounts=(actual,expected)=>actual&&Object.keys(actual).length===Object.keys(expected).length&&Object.entries(expected).every(([k,v])=>actual[k]===v);
+export function acceptedNovDiagnosis(d,status,hash,row){
  const m=d?.marking;
- return status===0&&hash===NOV.fileHash&&d?.transport==='raw_xml'&&d.byteEqual===true&&d.semanticEqual===true&&d.originalEncoding==='windows-1251'&&d.returnedEncoding==='windows-1251'&&fields.every(k=>d.fields?.[k]===true)&&m?.originalCount===NOV.qty&&m?.returnedCount===NOV.qty&&m.originalUnique===NOV.qty&&m.returnedUnique===NOV.qty&&m.missing===0&&m.added===0&&m.setEqual===true&&m.lineAssociationEqual===true&&d.differences?.total===0;
+ const common=status===0&&d?.transport==='raw_xml'&&d.originalEncoding==='windows-1251'&&d.returnedEncoding==='windows-1251'&&fields.every(k=>d.fields?.[k]===true)&&Object.keys(d.fields||{}).length===fields.length&&m?.originalCount===NOV.qty&&m?.returnedCount===NOV.qty&&m.originalUnique===NOV.qty&&m.returnedUnique===NOV.qty&&m.missing===0&&m.added===0&&m.setEqual===true&&m.lineAssociationEqual===true;
+ if(!common)return false;
+ // Exact original acceptance remains unchanged, including pre-existing tests.
+ if(hash===NOV.fileHash)return d.byteEqual===true&&d.semanticEqual===true&&d.differences?.total===0;
+ // No generalization of Moscow normalization: require the observed real row,
+ // actual provider ID, exact pinned returned byte hash and all four exact diffs.
+ if(!novRowMatches(row)||row.id!==NOV_REVIEWED.rowId||row.edo_id!==NOV_REVIEWED.edoId||hash!==NOV_REVIEWED.returnedHash||d.byteEqual!==false||d.semanticEqual!==false||d.formatOnly!==false||d.formattingOnlyCount!==3||d.unclassifiedOrMaterialCount!==1)return false;
+ const dif=d.differences;
+ if(dif?.total!==4||dif.details?.length!==4||!exactCounts(dif.sections,{invoice:1,additional:1,transfer:1,signer:1})||!exactCounts(dif.kinds,{added:3,attribute:1}))return false;
+ const seen=new Set();
+ for(const item of dif.details.filter(x=>x.kind==='added')){
+  const w=reviewedSpaces[item.path],n=item.node;
+  if(!w||seen.has(item.path)||item.section!==w.section||item.formatWhitespaceOnly!==true||n?.kind!=='text'||n.valueKind!=='text'||n.length!==w.length||n.whitespaceOnly!==true||n.xmlWhitespaceOnly!==true||!exactCounts(n.whitespaceCodepoints,{'U+000A':w.lf,'U+0020':w.space}))return false;
+  seen.add(item.path);
+ }
+ if(seen.size!==3)return false;
+ const signer=dif.details.find(x=>x.kind==='attribute');
+ const value=(v,w)=>v?.present===true&&v.kind==='number'&&v.value===w;
+ return signer?.section==='signer'&&signer.path==='/Файл/Документ/Подписант'&&signer.attribute==='СпосПодтПолном'&&value(signer.before,'2')&&value(signer.after,'1')&&d.signerAuthority?.length===1&&d.signerAuthority[0].before==='2'&&d.signerAuthority[0].after==='1'&&d.signerAuthority[0].changedFromPackagedMchdToSignatureBasis===true;
 }
 export function isNovAction(action,body,moscowId){
  if(action==="import")return true; // handler asserts owner, exact selection/hash
@@ -92,7 +118,7 @@ export async function handleNov({db,user,body,action,parseXml,client,publicRow,f
   const status=await edo.status(row.edo_id,{recipientInn:NOV.recipient,createdFrom:0});
   const hash=await sha256(raw),diagnosis=await diagnoseXml(original,raw,parseXml);
   const remoteStatus=status?.code??null;
-  return {raw,hash,diagnosis,remoteStatus,approved:acceptedNovDiagnosis(diagnosis,remoteStatus,hash)};
+  return {raw,hash,diagnosis,remoteStatus,approved:acceptedNovDiagnosis(diagnosis,remoteStatus,hash,row)};
  }
  const result=async (row,extra={})=>({document:await publicRow(row.id),...flags,...extra});
  async function consider(edo,row,original,write){
@@ -129,7 +155,7 @@ export async function handleNov({db,user,body,action,parseXml,client,publicRow,f
  required(row&&row.id===body.id,"Действие разрешено только для согласованного документа Новосибирска");
  // Exact observed unsigned draft: diagnostic evidence only, never a write.
  if(action==="diagnose_xml"&&body.reviewEvidence===true){
-  const proofRow="14f5da43-9f4f-4875-b4f4-aba621424bfa",proofEdo="cf2b05e3-6509-48fa-a7d3-41a57820e7f8";
+  const proofRow=NOV_REVIEWED.rowId,proofEdo=NOV_REVIEWED.edoId;
   required(row.id===proofRow&&row.edo_id===proofEdo&&body.edoId===proofEdo&&row.status==="needs_review"&&row.upstream_status===0&&!row.returned_hash&&!row.returned_xml_base64&&noSign(row),"Диагностика разрешена только для наблюдаемого неподписанного черновика");
   const original=await verifyRow(row),edo=await client(),x=await inspect(edo,row,original);
   const after=await read();
