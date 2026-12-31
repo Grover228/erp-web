@@ -8,6 +8,13 @@ const sha=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',b
 const requireThat=(v,m)=>{if(!v)throw Error(m)};
 const canonical=b=>JSON.stringify([b.id,b.proofHash,b.documents.map(d=>[d.id,d.payloadHash,d.count,d.totalMinor,d.date,d.reference])]);
 export async function validateSigningStatus(value,{expectedManifest=manifest,expectedAllocation=allocation,variant='black',expectedTotalMinor=60791328}={}){
+ if(variant==='registry'){
+  const q=arguments[1]?.registryScope,b=value?.batch;
+  requireThat(q&&value?.prepared===true&&value.policy===q.policy&&(value.individualCodeLink===true&&value.groupingCase===null||value.individualCodeLink===false&&typeof value.groupingCase==='string'&&value.groupingCase.length>0)&&value.signEnabled===value.sendEnabled&&typeof value.signEnabled==='boolean'&&hex.test(value.ownerInnHash)&&hex.test(value.publicDigest)&&b?.id===q.batch&&b.manifestHash===q.manifestHash&&hex.test(b.proofHash)&&hex.test(b.allocationDigest)&&Array.isArray(b.documents)&&b.documents.length===q.docs,'Пакет реестра не подтверждён');
+  const seen=new Set();let n=0,total=0;
+  for(const d of b.documents){requireThat(uuid.test(d.id)&&!seen.has(d.id)&&hex.test(d.payloadHash)&&/^\d{4}-\d{2}-\d{2}$/.test(d.date)&&typeof d.reference==='string'&&d.reference.length>0&&d.reference.length<=100&&Number.isSafeInteger(d.count)&&d.count>0&&Number.isSafeInteger(d.totalMinor)&&d.totalMinor>=0&&states.has(d.state)&&(!d.externalId||uuid.test(d.externalId))&&(!['submitted','confirmed','rejected'].includes(d.state)||uuid.test(d.externalId))&&Object.keys(d).every(k=>['id','date','reference','count','totalMinor','payloadHash','state','externalId','upstreamStatus'].includes(k)),'Строка реестра изменена');seen.add(d.id);n+=d.count;total+=d.totalMinor}
+  requireThat(n===q.qty&&total===q.totalMinor&&await sha(new TextEncoder().encode(canonical(b)))===value.publicDigest,'Итоги реестра изменились');return value;
+ }
  requireThat(variant==='black'||variant==='grey'||variant==='util56'||variant==='buyout'||variant==='revision'||variant==='black53'||variant==='black136','Неизвестный пакет');
  const black136=variant==='black136',black53=variant==='black53',revision=variant==='revision',buyout=variant==='buyout'||revision,util=variant==='util56',expectedDocs=black136?32:black53?5:buyout?3:util?1:variant==='grey'?43:108,expectedCodes=black136?136:black53?53:buyout?8:util?1:variant==='grey'?238:2143;
  requireThat(variant==='black'||hex.test(expectedManifest)&&hex.test(expectedAllocation)&&Number.isSafeInteger(expectedTotalMinor)&&(black53||util||buyout?expectedTotalMinor===0:expectedTotalMinor>0),'Серый пакет не подтверждён');
@@ -35,14 +42,14 @@ export function confirmedGreyPackage(status){
  return Array.isArray(d)&&d.length===43&&d.every(x=>x.state==='confirmed'&&x.upstreamStatus==='CHECKED_OK'&&uuid.test(x.externalId))&&new Set(d.map(x=>x.externalId)).size===43;
 }
 export function canBegin(status){return status?.prepared===true&&status.signEnabled===true&&status.sendEnabled===true&&status.batch.documents.some(d=>d.state==='prepared')&&status.batch.documents.every(d=>['prepared','confirmed'].includes(d.state))}
-const signingPrefix=scope=>scope?.variant==='black136'?'withdrawal_black136_sign_':scope?.variant==='black53'?'withdrawal_black53_sign_':scope?.variant==='revision'?'withdrawal_grey_buyout_revision_sign_':scope?.variant==='buyout'?'withdrawal_grey_buyout_sign_':scope?.variant==='util56'?'withdrawal_grey56_util_sign_':scope?.variant==='grey'?'withdrawal_grey_sign_':'withdrawal_sign_';
+const signingPrefix=scope=>scope?.variant==='registry'?'withdrawal_registry_sign_':scope?.variant==='black136'?'withdrawal_black136_sign_':scope?.variant==='black53'?'withdrawal_black53_sign_':scope?.variant==='revision'?'withdrawal_grey_buyout_revision_sign_':scope?.variant==='buyout'?'withdrawal_grey_buyout_sign_':scope?.variant==='util56'?'withdrawal_grey56_util_sign_':scope?.variant==='grey'?'withdrawal_grey_sign_':'withdrawal_sign_';
 export async function runOwnerSigning({status,certificate,confirmed,invoke,sign,verify,onState=()=>{},onStage=()=>{},validationScope={}}){
  if(!confirmed)return {cancelled:true};
  const prefix=signingPrefix(validationScope);
  await validateSigningStatus(status,validationScope);requireThat(canBegin(status)&&thumb.test(certificate),'Пакет или сертификат пока не готовы');
  const b=status.batch,scope={id:b.id,manifestHash:b.manifestHash};
  const begin=await invoke(prefix+'begin',{...scope,certificate,explicitOwnerApproval:true});
- requireThat(uuid.test(begin?.session)&&begin.manifestHash===b.manifestHash&&begin.allocationDigest===b.allocationDigest&&await sha(new TextEncoder().encode(canonical(begin)))===b.manifestHash&&begin.documents.every(d=>['prepared','confirmed'].includes(d.state)),'Состав изменился. Обновите пакет.');
+ requireThat(uuid.test(begin?.session)&&begin.manifestHash===b.manifestHash&&begin.allocationDigest===b.allocationDigest&&await sha(new TextEncoder().encode(canonical(begin)))===(validationScope.variant==='registry'?status.publicDigest:b.manifestHash)&&begin.documents.every(d=>['prepared','confirmed'].includes(d.state)),'Состав изменился. Обновите пакет.');
  const session=begin.session;let submitted=0;
  try{
   const todo=begin.documents.filter(d=>d.state==='prepared');
@@ -72,7 +79,7 @@ export async function refreshAccepted({status,invoke,onState=()=>{},onStage=()=>
 }
 
 export function signingOutcome(variant,started,accepted,latest,stopped){
- const label=({black:'Чёрные шапки',grey:'Серые шапки',util56:'Утилизация серой шапки',buyout:'Выкуп серых шапок',revision:'Исправление выкупа серых шапок',black53:'Выкуп чёрных шапок',black136:'Продажи чёрных шапок'})[variant];
+ const label=({black:'Чёрные шапки',grey:'Серые шапки',util56:'Утилизация серой шапки',buyout:'Выкуп серых шапок',revision:'Исправление выкупа серых шапок',black53:'Выкуп чёрных шапок',black136:'Продажи чёрных шапок',registry:'Реестр исторического вывода'})[variant];
  const docs=latest?.prepared===true&&Array.isArray(latest.batch?.documents)?latest.batch.documents:null;
  const total=docs?.length??null;
  const confirmed=docs?.filter(d=>d.state==='confirmed'&&d.upstreamStatus==='CHECKED_OK').length??null;
