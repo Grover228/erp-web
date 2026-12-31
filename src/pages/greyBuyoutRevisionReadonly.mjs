@@ -1,0 +1,8 @@
+const HEX=/^[a-f0-9]{64}$/;export const GREY_BUYOUT_REVISION_ACTION='withdrawal_grey_buyout_revision_readonly';
+const fail=()=>{throw Error('Проверка восьми КИЗ не подтверждена')};
+export function validateGreyBuyoutRevision(x,now=Date.now()){
+ const age=now-Date.parse(x?.checkedAt),expect=['275542820260930','275542820261015','275542820261031'],dates=['2026-09-30','2026-10-15','2026-10-31'],counts=[4,3,1];
+ if(!x||x.readOnly!==true||x.complete!==true||x.legalReady!==false||x.writeEnabled!==false||x.signEnabled!==false||x.sendEnabled!==false||x.originalRejected!==3||x.exactIntroduced!==8||x.quantity!==8||x.individualLinkUnknown!==true||x.warning!=='field_07_unresolved_format_hypothesis'||!HEX.test(x.revisionDigest)||!HEX.test(x.originalManifest)||!(age>=0&&age<180000)||typeof x.reason!=='string'||x.reasonCharacters!==x.reason.length||x.reasonCharacters>150||new TextEncoder().encode(x.reason).length!==x.reasonUtf8Bytes||x.reasonUtf8Bytes>255||x.documents?.length!==3)fail();
+ const docs=x.documents.map((d,i)=>{if(d.reference!==expect[i]||d.date!==dates[i]||d.count!==counts[i]||!HEX.test(d.originalHash)||!HEX.test(d.payloadHash)||d.originalHash===d.payloadHash)fail();return {reference:d.reference,date:d.date,count:d.count,payloadHash:d.payloadHash}});
+ return {checkedAt:x.checkedAt,reason:x.reason,reasonCharacters:x.reasonCharacters,reasonUtf8Bytes:x.reasonUtf8Bytes,revisionDigest:x.revisionDigest,docs};
+}
