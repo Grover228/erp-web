@@ -40,6 +40,7 @@ try {
  await add("107");await q("update ozon_returns_mirror set status_changed_at=null where return_id=107");
  const migration=fs.readFileSync(new URL("../docs/return-pickup-push/01-reviewed-schema.sql",import.meta.url),"utf8");
  await exec(migration);
+ await exec(fs.readFileSync(new URL("../supabase/migrations/20261231181000_ozon_pickup_ready_all_schemes.sql",import.meta.url),"utf8"));
  const info=(await q("select current_setting('server_version') as version")).rows[0];
  const baseline=(await q("select distinct subscription_id::text as id from erp_return_pickup_push_claims order by id")).rows.map(r=>r.id);
  assert.deepEqual(baseline,[device(1),device(2)]);
@@ -52,13 +53,27 @@ try {
  assert.equal(ready.total,3);
  assert.deepEqual(new Set(ready.rows.map(r=>r.return_id)),new Set(["9007199254740993","106","107"]));
  assert.equal(typeof ready.rows[0].return_id,"string");
+ const combined=(await q("select erp_ozon_pickup_ready() as data")).rows[0].data;
+ assert.equal(combined.total,4);
+ assert.deepEqual(new Set(combined.rows.map(r=>r.return_id)),new Set(["9007199254740993","102","106","107"]));
+ assert.equal(combined.rows.find(r=>r.return_id==="102").scheme,"FBO");
+ assert(combined.latest_seen);
+ // Presence of FBO does not change the legacy FBS scope.
  await reject("select * from erp_return_pickup_push_claims");
  await reject("select * from ozon_stock_return_receipts");
  await reject("select * from erp_claim_fbs_pickup_push($1,100)",[device(1)]);
- for(const n of [2,3,4,5,6]){await q("select set_config('request.jwt.claim.sub',$1,false)",[user(n)]);await reject("select erp_fbs_pickup_ready()");}
+ for(const n of [2,3,4,5,6]){await q("select set_config('request.jwt.claim.sub',$1,false)",[user(n)]);await reject("select erp_fbs_pickup_ready()");await reject("select erp_ozon_pickup_ready()");}
  await exec("reset role; set role anon");
  await reject("select erp_fbs_pickup_ready()");
+ await reject("select erp_ozon_pickup_ready()");
  await reject("select * from erp_return_pickup_push_claims");
+ await exec("reset role");
+ // A receipt in the same FBO scheme suppresses pickup; other-scheme receipt does not.
+ await add("108","FBO");await q("insert into ozon_stock_return_receipts values('synthetic','108','FBS')");
+ await q("insert into ozon_stock_return_receipts values('synthetic','102','FBO')");
+ await exec("set role authenticated");await q("select set_config('request.jwt.claim.sub',$1,false)",[user(1)]);
+ const afterReceipt=(await q("select erp_ozon_pickup_ready() as data")).rows[0].data;
+ assert(!afterReceipt.rows.some(r=>r.return_id==="102"));assert(afterReceipt.rows.some(r=>r.return_id==="108"));
  await exec("reset role");
  // Truly new current event; a single PGlite engine executes two competing calls,
  // testing actual PostgreSQL unique/ON CONFLICT semantics, not mocked JS claims.

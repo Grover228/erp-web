@@ -7,16 +7,26 @@ const now=Date.parse("2026-01-10T12:00:00Z");
 const ready={seller_client_id:"shop",return_id:"123",scheme:"FBS",quantity:2,article:"TEST",visual_status_code:"ArrivedAtReturnPlace",status_changed_at:"2026-01-09T12:00:00Z",observed_at:"2026-01-10T11:00:00Z"};
 const feed=(rows,total=rows.length,latest_seen=ready.observed_at)=>({rows,total,latest_seen});
 test("exact confirmed FBS pickup quantity, no invented deadline",()=>{
- const s=summarizeFbsPickupReturns(feed([ready]),now);assert.equal(s.count,1);assert.equal(s.units,2);assert.equal(s.rows[0].estimatedHoldUntil,"2026-01-19T12:00:00.000Z");
- assert.equal(summarizeFbsPickupReturns(feed([{...ready,status_changed_at:null}]),now).rows[0].estimatedHoldUntil,null);
+ const s=summarizeFbsPickupReturns(feed([ready]),now);assert.equal(s.count,1);assert.equal(s.units,2);assert.equal("estimatedHoldUntil" in s.rows[0],false);
+ assert.equal(summarizeFbsPickupReturns(feed([{...ready,status_changed_at:null}]),now).count,1);
 });
-test("warehouse, FBO, received and stale rows do not count as ready; unknown not zero",()=>{
- for(const row of [{...ready,scheme:"FBO"},{...ready,visual_status_code:"ReturnedToOzon"},{...ready,visual_status_code:"ReceivedBySeller"},{...ready,observed_at:"2026-01-10T06:00:00Z"}]){
+test("warehouse, received, other schemes and stale rows do not count as ready; unknown not zero",()=>{
+ for(const row of [{...ready,scheme:"RFBS"},{...ready,visual_status_code:"ReturnedToOzon"},{...ready,visual_status_code:"ReceivedBySeller"},{...ready,observed_at:"2026-01-10T06:00:00Z"}]){
  const s=summarizeFbsPickupReturns(feed([row]),now);assert.equal(s.knownCount,0);assert.equal(s.count,null);assert(s.unknown);
  }
  assert.equal(pickupCountText(summarizeFbsPickupReturns(null,now)),"—");
  assert.equal(summarizeFbsPickupReturns(feed([],0,null),now).count,null);
  assert.equal(summarizeFbsPickupReturns(feed([],0),now).count,0);
+});
+test("FBO and FBS pickup ready rows appear together with exact scheme and no fabricated storage deadline",()=>{
+ const fbo={...ready,return_id:"1001983976",scheme:"FBO",quantity:1};
+ const both=summarizeFbsPickupReturns(feed([ready,fbo]),now);
+ assert.equal(both.count,2);assert.equal(both.units,3);
+ assert.deepEqual(both.rows.map(r=>r.scheme),["FBS","FBO"]);
+ assert.equal(summarizeFbsPickupReturns(feed([fbo],1,null),now).count,null);
+ const ui=fs.readFileSync("src/pages/DashboardFbsPickupReturns.tsx","utf8");
+ assert.match(ui,/Возвраты Ozon/);assert.match(ui,/row.scheme==="FBS"/);
+ assert.match(ui,/срок бесплатного хранения и получение в Ozon/);
 });
 test("duplicate and truncated rows never claim full count",()=>{
  assert.equal(pickupCountText(summarizeFbsPickupReturns(feed([ready],10),now)),"≥1");

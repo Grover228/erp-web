@@ -361,7 +361,7 @@ function DashboardHome({
   const blocks = [
     ...(showSignatureQueue&&signaturePriority?[{id:"signature",label:"На подпись",content:<DashboardChzSignatureQueue priority={signaturePriority} openRequest={signatureOpenRequest} onOpenIncomingEdo={onOpenIncomingEdo}/>}]:[]),
     ...(onOpenFbs?[{id:"fbs",label:"Заказы FBS",content:<DashboardFbsTasks openOrders={onOpenFbs} openYandex={onOpenYandex} refreshed={null}/>}]:[]),
-    ...(onOpenReturns&&fbsPickupFeed?[{id:"fbs-returns",label:"Возвраты ФБС",content:<DashboardFbsPickupReturns feed={fbsPickupFeed} onOpen={onOpenReturns}/>}]:[]),
+    ...(onOpenReturns&&fbsPickupFeed?[{id:"fbs-returns",label:"Возвраты Ozon",content:<DashboardFbsPickupReturns feed={fbsPickupFeed} onOpen={onOpenReturns}/>}]:[]),
     ...(showWebsiteOrders?[{id:"website-orders",label:"Заказы с сайта",content:<WebsiteOrdersReadOnly compact/>}]:[]),
     ...(onOpenLabelPrint||showPrintConsumption&&dashboardUserId?[{id:"print-consumption",label:"Печать этикеток",content:<DashboardLabels onOpen={onOpenLabelPrint} ownerId={showPrintConsumption?dashboardUserId??null:null}/>}]:[]),
   ];

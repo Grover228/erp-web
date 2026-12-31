@@ -6,7 +6,7 @@ export function useFbsPickupReturns(enabled:boolean){
  const seq=useRef(0),[now,setNow]=useState(Date.now());
  const reload=useCallback(async()=>{
   if(!enabled)return;const id=++seq.current;setBusy(true);
-  try{const r=await supabase.rpc("erp_fbs_pickup_ready",{});if(r.error||!r.data)throw Error("Возвраты не подтверждены");
+  try{const r=await supabase.rpc("erp_ozon_pickup_ready",{});if(r.error||!r.data)throw Error("Возвраты не подтверждены");
    if(id===seq.current){setData(r.data);setNow(Date.now());setFailed(false);}
   }catch{if(id===seq.current){setData(null);setFailed(true)}}finally{if(id===seq.current)setBusy(false)}
  },[enabled]);
