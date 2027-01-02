@@ -1,0 +1,8 @@
+# Planeta crowdfunding — isolated storefront candidate
+Baseline: f2ea5795fe41e87557f9eea9b5ed5a47977bd943 (ERP383 / hotfix/20270102-vk-copy-readback-v41).
+Canonical project URL confirmed by Planeta and curator correspondence on 02.01.2027: https://planeta.ru/campaigns/streetstream-kids. Goal 250 000 ₽. The storefront presents a link only, with no payment or preorder accepted on the storefront, and no unverified collected amount or deadline.
+The current logo, kids.jpg and kids-set-concept.webp are unchanged. The responsive section is #next. Three external links use the same canonical URL, blank target and noopener noreferrer.
+Only storefront/index.html and storefront/assets/storefront-v9.css change deployed source. Tests and this note are repository tools/docs. No ERP, shop, DB, Edge functions, payment, or VK code modified. No deployment.
+Verification: npm run build (479 tests passed) before the final tablet-only CSS footer wrap fix; targeted static and browser tests verify precise URL and original images, navigation, horizontal layout, external-tab creation mocked to avoid actual service interaction. Planeta itself cannot be rendered from the cloud; the URL is confirmed by the official letters.
+Existing standalone storefront-smoke.mjs has stale baseline expectations (seven seller collection links instead of actual three, directory-index handling, /erp/ redirect assumption). It is unchanged and not claimed as passing.
+Rollback: reverse this isolated patch with git apply -R after verifying it applies cleanly; if subsequently committed, revert its isolated commit. Rebuild/redeploy the previously verified storefront revision only after release approval. No data migration or external write to roll back.
