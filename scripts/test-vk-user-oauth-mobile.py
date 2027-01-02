@@ -12,10 +12,10 @@ enc=lambda x:base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip('=
 jwt=enc({'alg':'HS256','typ':'JWT'})+'.'+enc({'sub':uid,'email':user['email'],'exp':int(time.time()+7200),'role':'authenticated','aud':'authenticated'})+'.mock'
 session={'access_token':jwt,'refresh_token':'offline-mock','expires_at':int(time.time()+7200),'expires_in':7200,'token_type':'bearer','user':user}
 emp={'id':'abcdefab-1234-1234-1234-123456789012','auth_user_id':uid,'full_name':'Fixture ERP','app_role':'admin','is_active':True,'role':'admin','payment_type':'piece','created_at':'2026-01-01T00:00:00Z','can_use_scanner':True,'can_view_dashboard':True,'can_manage_production':True,'can_manage_directories':True}
-enabled=False;connected=False;reject=True;role='admin';calls=[]
+enabled=False;connected=False;reject=True;role='admin';calls=[];expired=False;refresh_state='available';refresh_rejected=False
 state='A'*43;challenge='B'*43;code='SYNTHETIC_CODE_123';device='mock-device'
 def mock(route):
- global connected
+ global connected,expired,refresh_state
  req=route.request;u=urlparse(req.url)
  if u.netloc=='streetstream.ru':
   if u.path=='/api/vk-oauth-callback':
@@ -42,7 +42,7 @@ def mock(route):
  elif u.path.endswith('/ozon-api-connections') and parse_qs(u.query).get('route')==['vk-connection']:v={'ok':True,'readOnly':True,'configured':True,'connection':groupMeta}
  elif u.path.endswith('/ozon-api-connections') and parse_qs(u.query).get('route')==['vk-user-oauth']:
   assert role=='admin';calls.append(action)
-  m={'userId':123,'active':True,'expiresAt':'2026-12-31T19:00:00Z','scopes':['wall','photos','groups'],'settingsRead':'unsupported'} if connected else None
+  m={'userId':123,'active':not expired and refresh_state=='available','needsRefresh':expired,'refreshState':refresh_state,'expiresAt':'2026-12-31T19:00:00Z','scopes':['wall','photos','groups'],'settingsRead':'unsupported'} if connected else None
   if action=='status':assert b=={'action':'status'};v={'ok':True,'enabled':enabled,'appId':app,'groupId':group,'connection':m,'publicationEnabled':False}
   elif action=='begin':
    assert enabled and b=={'action':'begin'}
@@ -51,6 +51,12 @@ def mock(route):
    assert b=={'action':'finish','state':state,'code':code,'device_id':device}
    if reject:return route.fulfill(status=422,headers=headers,content_type='application/json',body=json.dumps({'ok':False,'code':'provider_rejected','stage':'api_permissions','providerCode':5,'raw':'MUST_NOT_SHOW'}))
    connected=True;v={'ok':True,'connected':True,'publicationEnabled':False}
+  elif action=='refresh':
+   assert b=={'action':'refresh'} and connected and expired and refresh_state=='available'
+   if refresh_rejected:
+    refresh_state='reauth_required'
+    return route.fulfill(status=422,headers=headers,content_type='application/json',body=json.dumps({'ok':False,'code':'reauth_required','stage':'refresh_exchange','providerCode':'invalid_grant','raw':'MUST_NOT_SHOW'}))
+   expired=False;v={'ok':True,'connection':{**m,'active':True,'needsRefresh':False},'refreshed':True,'publicationEnabled':False}
   elif action=='probe_publish':v={'ok':True,'wallRead':{'status':'supported'},'wallPhotoUploadServer':{'status':'supported'},'publicationEnabled':False,'postingVerified':False}
   elif action=='cancel':v={'ok':True,'cancelled':True,'publicationEnabled':False}
   else:raise AssertionError(action)
@@ -66,7 +72,7 @@ def open_browser(p,width):
  page=context.new_page();return browser,context,page
 with sync_playwright() as p:
  for width in (320,390):
-  enabled=False;connected=False;reject=True;role='admin';calls.clear()
+  enabled=False;connected=False;reject=True;role='admin';calls.clear();expired=False;refresh_state='available';refresh_rejected=False
   browser,context,page=open_browser(p,width);page.goto(ORIGIN+'/erp/?erp_screen=connections')
   panel=page.get_by_role('region',name='Подключения');panel.wait_for(timeout=25000)
   panel.get_by_role('button',name='ВКонтакте',exact=False).click()
@@ -103,5 +109,21 @@ with sync_playwright() as p:
   assert connected
   oauth.get_by_role('button',name='Проверить стену и загрузку фото').click();oauth.get_by_text('Чтение стены: Доступно',exact=True).wait_for(timeout=15000);oauth.get_by_text('Сервер загрузки фото: Доступно',exact=True).wait_for(timeout=15000);assert calls.count('probe_publish')==1
   oauth.get_by_text('Чтение настроек сообщества недоступно в VK API.',exact=False).wait_for(timeout=15000)
+  expired=True
+  oauth.get_by_role('button',name='Проверить статус личного аккаунта').click()
+  oauth.get_by_text('Срок ключа истёк; доступно обновление',exact=True).wait_for(timeout=15000)
+  assert calls.count('refresh')==0
+  oauth.get_by_role('button',name='Обновить авторизацию VK').click()
+  oauth.get_by_text('Авторизация обновлена. Публикации не включены.',exact=True).wait_for(timeout=15000)
+  oauth.get_by_text('Авторизация проверена',exact=True).wait_for(timeout=15000);assert calls.count('refresh')==1
+  expired=True;refresh_rejected=True
+  oauth.get_by_role('button',name='Проверить статус личного аккаунта').click()
+  oauth.get_by_role('button',name='Обновить авторизацию VK').click()
+  oauth.get_by_text('Нужен повторный вход в VK',exact=True).wait_for(timeout=15000)
+  assert oauth.get_by_role('button',name='Обновить авторизацию VK').count()==0
+  assert oauth.get_by_role('button',name='Проверить стену и загрузку фото').count()==0
+  assert oauth.get_by_role('button',name='Подключить личный аккаунт ВКонтакте').is_enabled()
+  assert calls.count('refresh')==2 and 'MUST_NOT_SHOW' not in page.locator('body').inner_text()
+  assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1')
   context.close();browser.close()
-  print(f'PASS {width}px disabled gate, exact mock VK popup/callback, one failure persisted and one success, no credentials rendered, no overflow')
+  print(f'PASS {width}px disabled gate, exact mock VK popup/callback, one failure persisted and one success, refresh success/failure, no redundant renewal, no credentials rendered, no overflow')

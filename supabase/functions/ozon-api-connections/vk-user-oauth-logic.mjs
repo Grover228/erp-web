@@ -10,11 +10,11 @@ const random=()=>base64url(crypto.getRandomValues(new Uint8Array(32)));
 const digest=async v=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
 export const hash=async v=>[...await digest(v)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const err=(code,stage,providerCode)=>Object.assign(new Error(code),{code,stage,providerCode});
-const stages=new Set(['exchange_http','exchange_json','exchange_state','exchange_access','exchange_refresh','exchange_user','exchange_expiry','exchange_type','exchange_scope','api_permissions','api_identity','api_admin','api_settings','save','wall_read','photo_upload_server']);
+const stages=new Set(['exchange_http','exchange_json','exchange_state','exchange_access','exchange_refresh','exchange_user','exchange_expiry','exchange_type','exchange_scope','api_permissions','api_identity','api_admin','api_settings','save','refresh_exchange','refresh_state','refresh_rotation','refresh_identity','refresh_save','wall_read','photo_upload_server']);
 const oauthCodes=new Set(['invalid_request','invalid_grant','invalid_client','unauthorized_client','access_denied','unsupported_grant_type','invalid_scope','server_error','temporarily_unavailable']);
 const safeProviderCode=v=>Number.isSafeInteger(v)&&v>=1&&v<=99999?v:typeof v==='string'&&oauthCodes.has(v)?v:null;
 const detail=(stage,providerCode)=>({...(stages.has(stage)?{stage}:{}),...(safeProviderCode(providerCode)!==null?{providerCode:safeProviderCode(providerCode)}:{})});
-const codeAllow=new Set(['invalid_request','state_invalid','not_enabled','group_changed','provider_unavailable','provider_rejected','scope_missing','not_group_admin','storage_unavailable','authorization_expired','connection_changed','user_cancelled']);
+const codeAllow=new Set(['invalid_request','state_invalid','not_enabled','group_changed','provider_unavailable','provider_rejected','scope_missing','not_group_admin','storage_unavailable','authorization_expired','connection_changed','user_cancelled','refresh_pending','reauth_required']);
 const fail=(status,code,stage,providerCode)=>({status,body:{ok:false,code,...detail(stage,providerCode)}});
 const success=data=>({status:200,body:{ok:true,...data}});
 export const validCallback=(b)=>b&&typeof b.state==='string'&&stateRe.test(b.state)&&typeof b.code==='string'&&valueRe.test(b.code)&&typeof b.device_id==='string'&&deviceRe.test(b.device_id);
@@ -27,7 +27,9 @@ function connectionMeta(m,now){
  if(m==null)return null;
  if(!uuid.test(m.id)||m.group_id!==GROUP_ID||m.app_id!==APP_ID||!Number.isSafeInteger(m.vk_user_id)||m.vk_user_id<1||!scopesOk(m.scopes)||typeof m.expires_at!=='string'||!Number.isFinite(Date.parse(m.expires_at))||typeof m.verified_at!=='string'||!Number.isFinite(Date.parse(m.verified_at)))throw err('storage_unavailable');
  if(!['unverified','supported','unsupported'].includes(m.settings_read))throw err('storage_unavailable');
- return {id:m.id,groupId:m.group_id,appId:m.app_id,userId:m.vk_user_id,scopes:REQUIRED,expiresAt:m.expires_at,verifiedAt:m.verified_at,active:Date.parse(m.expires_at)>now,settingsRead:m.settings_read};
+ const refreshState=m.refresh_state??'available';
+ if(!['available','pending','reauth_required'].includes(refreshState))throw err('storage_unavailable');
+ return {id:m.id,groupId:m.group_id,appId:m.app_id,userId:m.vk_user_id,scopes:REQUIRED,expiresAt:m.expires_at,verifiedAt:m.verified_at,active:Date.parse(m.expires_at)>now&&refreshState==='available',needsRefresh:Date.parse(m.expires_at)<=now+120000,refreshState,settingsRead:m.settings_read};
 }
 async function limited(req,max){
  const n=Number(req.headers.get('content-length')??0);if(!Number.isFinite(n)||n<0||n>max)throw err('invalid_request');
@@ -52,6 +54,44 @@ export async function tokenExchange(fetcher,b,verifier,now){
  if(String(j.token_type||'').toLowerCase()!=='bearer')throw err('provider_rejected','exchange_type');
  if(!scopesOk(j.scope))throw err('scope_missing','exchange_scope');
  return {accessToken:j.access_token,refreshToken:j.refresh_token,deviceId:b.device_id,userId:j.user_id,scope:REQUIRED.join(' '),expiresAt:new Date(now+j.expires_in*1000).toISOString()};
+}
+// VK ID SDK Auth.refreshToken: exact query parameters; refresh_token only in POST body.
+ // Rotation is one-way. Even ambiguous provider/storage outcomes require a new owner login.
+export async function refreshExchange(fetcher,credential,now){
+ if(!credential||typeof credential.refreshToken!=='string'||credential.refreshToken.length<20||!valueRe.test(credential.refreshToken)||typeof credential.deviceId!=='string'||!deviceRe.test(credential.deviceId)||!Number.isSafeInteger(credential.userId)||credential.userId<1)throw err('reauth_required');
+ const state=random(),u=new URL(EXCHANGE);
+ u.search=new URLSearchParams({grant_type:'refresh_token',redirect_uri:REDIRECT,client_id:String(APP_ID),device_id:credential.deviceId,state});
+ const j=await fetchJson(fetcher,u.toString(),new URLSearchParams({refresh_token:credential.refreshToken}),'refresh_exchange');
+ if(j.state!==state)throw err('provider_rejected','refresh_state');
+ if(typeof j.access_token!=='string'||j.access_token.length<20||!valueRe.test(j.access_token)||typeof j.refresh_token!=='string'||j.refresh_token.length<20||!valueRe.test(j.refresh_token)||j.refresh_token===credential.refreshToken)throw err('provider_rejected','refresh_rotation');
+ if(j.user_id!==credential.userId)throw err('provider_rejected','refresh_identity');
+ if(!Number.isSafeInteger(j.expires_in)||j.expires_in<120||j.expires_in>31536000||String(j.token_type||'').toLowerCase()!=='bearer')throw err('provider_rejected','refresh_exchange');
+ if(!scopesOk(j.scope))throw err('scope_missing','refresh_exchange');
+ return {accessToken:j.access_token,refreshToken:j.refresh_token,deviceId:credential.deviceId,userId:credential.userId,scope:REQUIRED.join(' '),expiresAt:new Date(now+j.expires_in*1000).toISOString()};
+}
+export async function ensureFresh(deps,actor,current,sessionHash){
+ const m=connectionMeta(await deps.status(actor.owner),deps.now());
+ if(!m)throw err('authorization_expired');
+ if(m.refreshState==='pending')throw err('refresh_pending');
+ if(m.refreshState==='reauth_required')throw err('reauth_required');
+ if(!m.needsRefresh)return {connection:m,refreshed:false};
+ const binding={owner:actor.owner,sessionHash,groupVersion:current.id,keyId:m.id};
+ const claim=await deps.refreshClaim(binding);
+ if(claim?.state==='pending')throw err('refresh_pending');
+ if(claim?.state==='not_due')throw err('connection_changed');
+ if(claim?.state!=='claimed'||!uuid.test(claim.attemptId)||claim.userId!==m.userId)throw err('reauth_required');
+ const attempt={...binding,attemptId:claim.attemptId};
+ try{
+  const refreshed=await refreshExchange(deps.fetcher,claim,deps.now());
+  const {mask,settingsRead}=await verifyUser(deps.fetcher,refreshed);
+  const saved=connectionMeta(await deps.refreshStage({...attempt,token:{...refreshed,settingsRead},mask}),deps.now());
+  if(!saved||saved.id===m.id||!saved.active||saved.needsRefresh||saved.userId!==m.userId||saved.settingsRead!==settingsRead)throw err('storage_unavailable','refresh_save');
+  return {connection:saved,refreshed:true};
+ }catch(e){
+  // Burn the attempt even on timeout or failed revalidation; never repeat a consumed rotating token.
+  try{await deps.refreshFail(attempt)}catch{/* persisted claim still blocks retries */}
+  throw err('reauth_required',e?.stage,e?.providerCode);
+ }
 }
 async function api(fetcher,method,token,params={}){
  // Only read-only preflight methods; no arbitrary method from caller.
@@ -91,7 +131,16 @@ export async function handleUserOAuth(req,deps){
  if(deps.enabled!==true)return fail(503,'not_enabled');
  const current=await deps.group();if(!current||current.group_id!==GROUP_ID||!uuid.test(current.id))throw err('group_changed');
  const sessionHash=await hash(actor.session);
- if(b?.action==='probe_publish'&&exactKeys(b,'action')){const m=connectionMeta(await deps.status(actor.owner),deps.now());if(!m?.active)throw err('authorization_expired');const credential=await deps.resolve({owner:actor.owner,groupVersion:current.id,keyId:m.id});if(credential?.userId!==m.userId)throw err('authorization_expired');return success(await probePublishing(deps.fetcher,credential))}
+ if(b?.action==='refresh'&&exactKeys(b,'action')){
+  const refreshed=await ensureFresh(deps,actor,current,sessionHash);
+  return success({...refreshed,publicationEnabled:false});
+ }
+ if(b?.action==='probe_publish'&&exactKeys(b,'action')){
+  const {connection:m}=await ensureFresh(deps,actor,current,sessionHash);
+  if(!m.active)throw err('authorization_expired');
+  const credential=await deps.resolve({owner:actor.owner,groupVersion:current.id,keyId:m.id});if(credential?.userId!==m.userId)throw err('authorization_expired');
+  return success(await probePublishing(deps.fetcher,credential));
+ }
  if(b?.action==='begin'&&exactKeys(b,'action')){
   const state=random(),verifier=random(),stateHash=await hash(state),challenge=base64url(await digest(verifier));
   await deps.begin({owner:actor.owner,sessionHash,groupVersion:current.id,stateHash,verifier});
@@ -109,5 +158,5 @@ export async function handleUserOAuth(req,deps){
   return success({connected:true,connection:m,publicationEnabled:false});
  }
  return fail(400,'invalid_request');
- }catch(e){const code=codeAllow.has(e?.code)?e.code:'storage_unavailable';return fail(code==='invalid_request'||code==='state_invalid'?400:code==='provider_unavailable'||code==='storage_unavailable'||code==='not_enabled'?503:code==='connection_changed'?409:422,code,e?.stage,e?.providerCode)}
+ }catch(e){const code=codeAllow.has(e?.code)?e.code:'storage_unavailable';return fail(code==='invalid_request'||code==='state_invalid'?400:code==='provider_unavailable'||code==='storage_unavailable'||code==='not_enabled'?503:code==='connection_changed'||code==='refresh_pending'?409:422,code,e?.stage,e?.providerCode)}
 }

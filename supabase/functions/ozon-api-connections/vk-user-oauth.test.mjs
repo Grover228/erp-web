@@ -32,3 +32,68 @@ const f=fixture(),b=await begin(f),old=f.deps.fetcher;f.deps.fetcher=async(url,o
 
 test('fixed one-shot read-only publishing probe, exact community and owner binding; no URL or token leaks, wrong owner blocked',async()=>{const f=fixture(),b=await begin(f);assert.equal((await invoke(f,b)).status,200);const old=f.deps.fetcher,seen=[];f.deps.fetcher=async(url,opt)=>{seen.push(url);assert.equal(opt.method,'POST');assert.equal(opt.body.get('access_token'),token);if(url.endsWith('wall.get')){assert.equal(opt.body.get('owner_id'),String(-GROUP_ID));return Response.json({response:{count:1,items:[{owner_id:-GROUP_ID,text:token}]}})}if(url.endsWith('photos.getWallUploadServer')){assert.equal(opt.body.get('group_id'),String(GROUP_ID));return Response.json({response:{upload_url:'https://pu.vk.ru/upload?secret='+refresh}})}throw Error('unexpected')};const r=await invoke(f,{action:'probe_publish'});assert.deepEqual(r.body,{ok:true,wallRead:{status:'supported'},wallPhotoUploadServer:{status:'supported'},publicationEnabled:false,postingVerified:false});assert.equal(seen.length,2);for(const x of [token,refresh,'upload_url','pu.vk.ru'])assert.ok(!JSON.stringify(r).includes(x));assert.equal(f.writes.length,1);f.actor({status:403});assert.equal((await invoke(f,{action:'probe_publish'})).status,403);assert.equal(seen.length,2);f.actor({status:200,owner,session});assert.equal((await invoke(f,{action:'probe_publish',method:'wall.post'})).status,400);assert.equal(seen.length,2)});
 test('probe reports unsupported methods only, validates provider upload origin without opening it',async()=>{const calls=[];const r=await probePublishing(async(url,opt)=>{calls.push(url);if(url.endsWith('wall.get'))return Response.json({error:{error_code:3,error_msg:token}});if(url.endsWith('photos.getWallUploadServer'))return Response.json({response:{upload_url:'https://vk.ru.evil.invalid/'+token}});throw Error('unexpected')},{accessToken:token});assert.deepEqual(r,{wallRead:{status:'unavailable',providerCode:3},wallPhotoUploadServer:{status:'unconfirmed'},publicationEnabled:false,postingVerified:false});assert.equal(calls.length,2);assert.equal(validWallUploadUrl('https://pu.vk.ru/upload'),true);assert.equal(validWallUploadUrl('https://pu.vk.ru.evil.invalid/upload'),false);assert.equal(validWallUploadUrl('https://user@pu.vk.ru/upload'),false);assert.ok(!JSON.stringify(r).includes(token))});
+
+const renewedAccess='vk1.a.'+'X'.repeat(50),renewedRefresh='refresh_'+'Y'.repeat(50),attemptId='66666666-6666-6666-6666-666666666666',replacementId='77777777-7777-7777-7777-777777777777';
+function refreshFixture({expires=0,refreshState='available',providerError='',role=3}={}){
+ const f=fixture(),calls=[],commits=[],failures=[],claims=[];
+ let meta={id,group_id:GROUP_ID,app_id:APP_ID,vk_user_id:123,scopes:'wall photos groups',expires_at:new Date(now+expires).toISOString(),verified_at:new Date(now-3600000).toISOString(),settings_read:'supported',refresh_state:refreshState};
+ let providerResponse={},pause;
+ const bind=a=>{assert.equal(a.owner,owner);assert.equal(a.groupVersion,groupVersion);assert.equal(a.sessionHash,createHash('sha256').update(session).digest('hex'));assert.equal(a.keyId,id)};
+ Object.assign(f.deps,{
+  status:async()=>meta,
+  refreshClaim:async a=>{bind(a);claims.push(a);if(meta.refresh_state==='pending')return {state:'pending'};if(meta.refresh_state==='reauth_required')return {state:'reauth_required'};meta={...meta,refresh_state:'pending'};return {state:'claimed',attemptId,refreshToken:refresh,deviceId:device,userId:123}},
+  refreshStage:async a=>{bind(a);assert.equal(a.attemptId,attemptId);assert.equal(a.token.accessToken,renewedAccess);assert.equal(a.token.refreshToken,renewedRefresh);assert.equal(a.token.deviceId,device);assert.equal(a.token.userId,123);assert.equal(a.mask,270340);assert.equal(a.token.scope,'wall photos groups');commits.push(a);meta={...meta,id:replacementId,expires_at:a.token.expiresAt,refresh_state:'available',verified_at:new Date(now).toISOString(),settings_read:a.token.settingsRead};return meta},
+  refreshFail:async a=>{bind(a);assert.equal(a.attemptId,attemptId);failures.push(a);meta={...meta,refresh_state:'reauth_required'}},
+  resolve:async({keyId,groupVersion:g,owner:o})=>{assert.equal(g,groupVersion);assert.equal(o,owner);assert.equal(meta.id,keyId);return {accessToken:keyId===id?token:renewedAccess,userId:123}},
+  fetcher:async(url,opt)=>{calls.push(url);const u=new URL(url);assert.equal(opt.method,'POST');assert.equal(opt.redirect,'error');
+   if(u.pathname==='/oauth2/auth'){
+    assert.equal(u.hostname,'id.vk.ru');assert.equal(u.searchParams.get('grant_type'),'refresh_token');assert.equal(u.searchParams.get('client_id'),String(APP_ID));assert.equal(u.searchParams.get('device_id'),device);assert.equal(u.searchParams.get('redirect_uri'),REDIRECT);assert.equal(u.searchParams.has('code_verifier'),false);assert.equal(u.searchParams.has('refresh_token'),false);assert.equal(opt.body.get('refresh_token'),refresh);assert.equal([...opt.body.keys()].length,1);assert.match(u.searchParams.get('state'),/^[A-Za-z0-9_-]{43}$/);
+    if(pause)await pause;
+    if(providerError==='network')throw Error(refresh);if(providerError==='invalid_grant')return Response.json({error:'invalid_grant',error_description:refresh},{status:400});
+    return Response.json({state:u.searchParams.get('state'),access_token:renewedAccess,refresh_token:renewedRefresh,user_id:123,expires_in:3600,token_type:'Bearer',scope:'wall photos groups',...providerResponse});
+   }
+   assert.equal(opt.body.get('access_token'),meta.id===id&&calls.some(x=>x.includes('/oauth2/auth'))?renewedAccess:meta.id===replacementId?renewedAccess:token);
+   assert.equal(opt.body.get('v'),'5.199');
+   if(url.endsWith('account.getAppPermissions'))return Response.json({response:270340});
+   if(url.endsWith('users.get'))return Response.json({response:[{id:123}]});
+   if(url.endsWith('groups.getById'))return Response.json({response:{groups:[{id:GROUP_ID,is_admin:1,admin_level:role}]}});
+   if(url.endsWith('groups.getSettings'))return Response.json({error:{error_code:3,error_msg:refresh}});
+   if(url.endsWith('wall.get'))return Response.json({response:{count:0,items:[]}});
+   if(url.endsWith('photos.getWallUploadServer'))return Response.json({response:{upload_url:'https://pu.vk.ru/secret='+renewedRefresh}});
+   throw Error('unexpected');
+  }
+ });
+ return {...f,calls,commits,failures,claims,setProviderResponse:v=>providerResponse=v,setPause:v=>pause=v};
+}
+test('expired authorization refreshed only during operation; new verified pair committed before read-only probe',async()=>{
+ const f=refreshFixture({expires:-1000});
+ const status=await invoke(f,{action:'status'});assert.equal(status.body.connection.active,false);assert.equal(status.body.connection.needsRefresh,true);assert.equal(status.body.connection.refreshState,'available');assert.equal(f.calls.length,0);
+ const r=await invoke(f,{action:'probe_publish'});assert.deepEqual(r.body,{ok:true,wallRead:{status:'supported'},wallPhotoUploadServer:{status:'supported'},publicationEnabled:false,postingVerified:false});assert.equal(f.commits.length,1);assert.equal(f.failures.length,0);assert.equal(f.claims.length,1);
+ assert.deepEqual(f.calls.map(x=>new URL(x).pathname),['/oauth2/auth','/method/account.getAppPermissions','/method/users.get','/method/groups.getById','/method/groups.getSettings','/method/wall.get','/method/photos.getWallUploadServer']);
+ assert.equal((await invoke(f,{action:'status'})).body.connection.active,true);assert.equal((await invoke(f,{action:'refresh'})).body.refreshed,false);assert.equal(f.claims.length,1);assert.equal(f.calls.length,7);
+ for(const secret of [renewedAccess,renewedRefresh,refresh,token,device,attemptId])assert.ok(!JSON.stringify(r).includes(secret));
+});
+test('healthy connection refresh action does not touch VK or Vault; near expiry does exactly once',async()=>{
+ const f=refreshFixture({expires:300000});const r=await invoke(f,{action:'refresh'});assert.equal(r.body.refreshed,false);assert.equal(f.claims.length,0);assert.equal(f.calls.length,0);
+ const g=refreshFixture({expires:60000});const x=await invoke(g,{action:'refresh'});assert.equal(x.body.refreshed,true);assert.equal(g.calls.length,5);assert.equal(g.commits.length,1);assert.equal(x.body.publicationEnabled,false);
+});
+test('two requests compete: one exchange only; pending never calls VK; subsequent probe uses new token',async()=>{
+ const f=refreshFixture({expires:-1000});let resume;f.setPause(new Promise(r=>resume=r));
+ const first=invoke(f,{action:'refresh'});
+ for(let i=0;i<30&&f.calls.length===0;i++)await new Promise(r=>setTimeout(r,1));
+ assert.equal(f.calls.length,1);
+ const second=await invoke(f,{action:'probe_publish'});assert.equal(second.body.code,'refresh_pending');assert.equal(second.status,409);assert.equal(f.calls.length,1);
+ resume();assert.equal((await first).body.refreshed,true);
+ const next=await invoke(f,{action:'probe_publish'});assert.equal(next.body.wallRead.status,'supported');assert.equal(f.claims.length,1);assert.equal(f.commits.length,1);
+});
+test('invalid grant, timeout, rotated token replay, scope/state/identity mismatch and role loss burn claim; no second exchange',async()=>{
+ const cases=[{providerError:'network'},{providerError:'invalid_grant'},{override:{refresh_token:refresh}},{override:{scope:'groups'}},{override:{state:'bad'}},{override:{user_id:999}},{role:2}];
+ for(const cfg of cases){const f=refreshFixture({expires:-1000,...cfg});if(cfg.override)f.setProviderResponse(cfg.override);const r=await invoke(f,{action:'probe_publish'});assert.equal(r.body.code,'reauth_required');assert.equal(f.failures.length,1);assert.equal(f.commits.length,0);assert.equal(f.calls.filter(x=>x.includes('/oauth2/auth')).length,1);assert.ok(!JSON.stringify(r).includes(refresh));assert.ok(!JSON.stringify(r).includes(renewedRefresh));const c=await invoke(f,{action:'refresh'});assert.equal(c.body.code,'reauth_required');assert.equal(f.calls.filter(x=>x.includes('/oauth2/auth')).length,1);assert.equal(f.claims.length,1)}
+});
+test('stale storage commit or lost failure write never retries rotating credential, no posting',async()=>{
+ const f=refreshFixture({expires:-1000});f.deps.refreshStage=async()=>{throw Error(renewedRefresh)};f.deps.refreshFail=async()=>{throw Error('lost response')};
+ const r=await invoke(f,{action:'probe_publish'});assert.equal(r.body.code,'reauth_required');assert.ok(!JSON.stringify(r).includes(renewedRefresh));assert.equal((await invoke(f,{action:'refresh'})).body.code,'refresh_pending');assert.equal(f.calls.filter(x=>x.includes('/oauth2/auth')).length,1);
+});
+test('refresh only owner admin, exact action, exact expected group; malformed action no provider call',async()=>{
+ const f=refreshFixture({expires:-1000});f.actor({status:403});assert.equal((await invoke(f,{action:'refresh'})).status,403);f.actor({status:200,owner,session});assert.equal((await invoke(f,{action:'refresh',token:refresh})).status,400);f.group({id:groupVersion,group_id:999});assert.equal((await invoke(f,{action:'refresh'})).body.code,'group_changed');assert.equal(f.calls.length,0);assert.equal(f.claims.length,0);
+});
