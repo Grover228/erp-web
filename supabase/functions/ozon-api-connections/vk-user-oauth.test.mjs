@@ -135,7 +135,7 @@ test('text pilot exact owner, exact approved hash only, draft never touches VK',
 });
 test('explicit confirmed text posted only once, durable claim before provider, exact group/from_group and readback verified',async()=>{
  const f=postFixture(),p=await preparePost(f);const r=await confirmPost(f,p);assert.equal(r.body.post.state,'accepted');assert.equal(r.body.post.verified,true);assert.equal(r.body.post.postId,909);assert.equal(r.body.post.url,'https://vk.ru/wall-235899081_909');
- assert.deepEqual(f.calls,['/method/account.getAppPermissions','/method/users.get','/method/groups.getById','/method/groups.getSettings','/method/wall.post','/method/wall.getById']);
+ assert.deepEqual(f.calls,['/method/account.getAppPermissions','/method/users.get','/method/groups.getById','/method/wall.post','/method/wall.getById']);
  assert.equal(f.claims.length,1);assert.equal((await confirmPost(f,p)).body.post.verified,true);assert.equal((await preparePost(f)).state,'accepted');assert.equal(f.calls.filter(x=>x==='/method/wall.post').length,1);assert.ok(!JSON.stringify(r).includes(token));
 });
 test('ordinary owner-draft mode accepts a differently approved draft without new build, exact text never duplicates',async()=>{
@@ -157,4 +157,29 @@ test('admin revalidation, near-expiry and two concurrent confirms; one claim and
  const f=postFixture({role:2}),p=await preparePost(f);assert.equal((await confirmPost(f,p)).body.code,'not_group_admin');assert.equal(f.claims.length,0);
  const g=postFixture({expiry:180000}),q=await preparePost(g);assert.equal((await confirmPost(g,q)).body.code,'post_key_near_expiry');assert.equal(g.calls.length,0);
  const h=postFixture(),z=await preparePost(h);const a=await Promise.all([confirmPost(h,z),confirmPost(h,z)]);assert.ok(a.some(x=>x.body.post?.state==='accepted'));assert.equal(h.calls.filter(x=>x==='/method/wall.post').length,1);assert.equal(h.claims.length,1);
+});
+
+test('dedicated live publication preflight is read-only, no token refresh, no settings method, no draft or claim',async()=>{
+ const f=postFixture(),r=await invoke(f,{action:'post_preflight'});
+ assert.equal(r.body.publicationPreflight.status,'supported');
+ assert.deepEqual(f.calls,['/method/account.getAppPermissions','/method/users.get','/method/groups.getById']);
+ assert.equal(f.rows.size,0);assert.equal(f.claims.length,0);assert.equal(f.finishes.length,0);
+ const old=postFixture({expiry:0}),expired=await invoke(old,{action:'post_preflight'});
+ assert.equal(expired.body.code,'authorization_expired');assert.equal(old.calls.length,0);
+});
+test('dedicated preflight and confirm preserve only known diagnostics, never send on failed required checks',async()=>{
+ for(const [method,stage] of [['account.getAppPermissions','api_permissions'],['users.get','api_identity'],['groups.getById','api_admin']]){
+  const f=postFixture(),previous=f.deps.fetcher;f.deps.fetcher=async(url,opt)=>url.endsWith(method)?Response.json({error:{error_code:5,error_msg:token,request_params:[{key:'access_token',value:refresh}]}}):previous(url,opt);
+  const r=await invoke(f,{action:'post_preflight'});assert.deepEqual(r.body,{ok:false,code:'provider_rejected',stage,providerCode:5});assert.ok(!JSON.stringify(r).includes(token));assert.ok(!JSON.stringify(r).includes(refresh));
+  const p=await preparePost(f),c=await confirmPost(f,p);assert.deepEqual(c.body,r.body);assert.equal(f.claims.length,0);assert.equal(f.calls.filter(x=>x==='/method/wall.post').length,0);
+ }
+});
+test('publication preflight excludes unrelated groups.getSettings entirely even if it would reject code 5',async()=>{
+ const f=postFixture(),previous=f.deps.fetcher;let settingsCalls=0;f.deps.fetcher=(u,o)=>u.endsWith('groups.getSettings')?(settingsCalls++,Response.json({error:{error_code:5}})):previous(u,o);
+ const p=await preparePost(f),r=await confirmPost(f,p);assert.equal(r.body.post.verified,true);assert.equal(settingsCalls,0);assert.equal(f.claims.length,1);
+});
+test('existing read-only wall/photo probe includes redacted exact preflight result for gated owner only',async()=>{
+ const f=postFixture(),previous=f.deps.fetcher;f.deps.fetcher=async(u,o)=>u.endsWith('account.getAppPermissions')?Response.json({error:{error_code:5,error_msg:token}}):previous(u,o);
+ const x=await invoke(f,{action:'probe_publish'});assert.deepEqual(x.body.publicationPreflight,{status:'unavailable',code:'provider_rejected',stage:'api_permissions',providerCode:5});
+ assert.equal(x.body.wallRead.status,'supported');assert.equal(x.body.wallPhotoUploadServer.status,'supported');assert.equal(x.body.postingVerified,false);assert.equal(f.claims.length,0);assert.ok(!JSON.stringify(x).includes(token));
 });

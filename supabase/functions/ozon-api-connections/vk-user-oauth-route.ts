@@ -39,6 +39,9 @@ export default async function vkUser(req:Request){
    claim:(a:any)=>rpc('vk_user_oauth_claim',params(a)),
    save:(a:any)=>rpc('vk_user_oauth_stage',{...params(a),p_token:a.token,p_permissions_mask:a.mask}),
    now:()=>Date.now(),fetcher:fetch
-  });if(result.status>=400){const b=result.body as any;if(typeof b.stage==='string'){console.warn(JSON.stringify({event:'vk_user_oauth_failure',code:b.code,stage:b.stage,...(b.providerCode!==undefined?{providerCode:b.providerCode}:{})}))}}return reply(result.status,result.body)
+  });const b=result.body as any;
+  if(result.status>=400&&typeof b.stage==='string')console.warn(JSON.stringify({event:'vk_user_oauth_failure',code:b.code,stage:b.stage,...(b.providerCode!==undefined?{providerCode:b.providerCode}:{})}));
+  if(b.publicationPreflight)console.info(JSON.stringify({event:'vk_text_post_preflight_result',...b.publicationPreflight}));
+  return reply(result.status,result.body)
  }catch{return reply(503,{ok:false,code:'storage_unavailable'})}
 }

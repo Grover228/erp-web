@@ -1,4 +1,4 @@
-import {handleTextPost,textPostEnabled} from './vk-text-post-pilot-logic.mjs';
+import {handleTextPost,textPostEnabled,safePostPreflightError} from './vk-text-post-pilot-logic.mjs';
 // VK ID OAuth 2.1. Disabled until exact Web app scopes are reviewed. No publication methods.
 export const APP_ID=55009197, GROUP_ID=235899081;
 export const REDIRECT='https://streetstream.ru/api/vk-oauth-callback';
@@ -100,11 +100,17 @@ async function api(fetcher,method,token,params={}){
  const stage={'account.getAppPermissions':'api_permissions','users.get':'api_identity','groups.getById':'api_admin','groups.getSettings':'api_settings','wall.get':'wall_read','photos.getWallUploadServer':'photo_upload_server'}[method];
  const j=await fetchJson(fetcher,'https://api.vk.ru/method/'+method,new URLSearchParams({access_token:token,v:'5.199',...params}),stage);return j.response;
 }
-export async function verifyUser(fetcher,t){
+// Required live checks for writing: fresh granted scope mask, exact identity,
+ // exact community and owner/admin level 3. Community settings are unrelated to wall.post.
+export async function verifyPublisher(fetcher,t){
  const mask=await api(fetcher,'account.getAppPermissions',t.accessToken);if(!maskOk(mask))throw err('scope_missing','api_permissions');
  const users=await api(fetcher,'users.get',t.accessToken);if(!Array.isArray(users)||users.length!==1||users[0]?.id!==t.userId)throw err('provider_rejected','api_identity');
  const g=await api(fetcher,'groups.getById',t.accessToken,{group_id:String(GROUP_ID),fields:'is_admin,admin_level'});const list=Array.isArray(g)?g:g?.groups;
  if(!Array.isArray(list)||list.length!==1||list[0]?.id!==GROUP_ID||!(list[0].is_admin===1||list[0].is_admin===true)||list[0].admin_level!==3)throw err('not_group_admin','api_admin');
+ return {mask};
+}
+export async function verifyUser(fetcher,t){
+ const {mask}=await verifyPublisher(fetcher,t);
  let settingsRead='supported';
  try{const settings=await api(fetcher,'groups.getSettings',t.accessToken,{group_id:String(GROUP_ID)});if(!settings||typeof settings!=='object'||Array.isArray(settings))throw err('not_group_admin','api_settings')}
  catch(e){if(e?.code==='provider_rejected'&&e?.stage==='api_settings'&&e?.providerCode===3)settingsRead='unsupported';else throw e}
@@ -131,9 +137,9 @@ export async function handleUserOAuth(req,deps){
  }
  if(deps.enabled!==true)return fail(503,'not_enabled');
  const sessionHash=await hash(actor.session);
- if(b?.action==='post_status')return handleTextPost(b,deps,actor,null,sessionHash,{hash,ensureFresh,verifyUser});
+ if(b?.action==='post_status')return handleTextPost(b,deps,actor,null,sessionHash,{hash,ensureFresh,verifyPublisher});
  const current=await deps.group();if(!current||current.group_id!==GROUP_ID||!uuid.test(current.id))throw err('group_changed');
- if(b?.action==='post_prepare'||b?.action==='post_confirm')return handleTextPost(b,deps,actor,current,sessionHash,{hash,ensureFresh,verifyUser});
+ if(b?.action==='post_prepare'||b?.action==='post_confirm'||b?.action==='post_preflight')return handleTextPost(b,deps,actor,current,sessionHash,{hash,ensureFresh,verifyPublisher,readCurrent:async()=>connectionMeta(await deps.status(actor.owner),deps.now())});
  if(b?.action==='refresh'&&exactKeys(b,'action')){
   const refreshed=await ensureFresh(deps,actor,current,sessionHash);
   return success({...refreshed,publicationEnabled:false});
@@ -142,7 +148,16 @@ export async function handleUserOAuth(req,deps){
   const {connection:m}=await ensureFresh(deps,actor,current,sessionHash);
   if(!m.active)throw err('authorization_expired');
   const credential=await deps.resolve({owner:actor.owner,groupVersion:current.id,keyId:m.id});if(credential?.userId!==m.userId)throw err('authorization_expired');
-  return success(await probePublishing(deps.fetcher,credential));
+  const probe=await probePublishing(deps.fetcher,credential);
+  if(textPostEnabled(deps.postPilot,actor.owner)){
+   // Existing owner UI button now also checks required publishing preflight;
+   // no claim, no wall.post, no settings access, no diagnostic secret fields.
+   let publicationPreflight;
+   try{await verifyPublisher(deps.fetcher,credential);publicationPreflight={status:'supported'}}
+   catch(e){publicationPreflight={status:'unavailable',...safePostPreflightError(e)}}
+   return success({...probe,publicationPreflight});
+  }
+  return success(probe);
  }
  if(b?.action==='begin'&&exactKeys(b,'action')){
   const state=random(),verifier=random(),stateHash=await hash(state),challenge=base64url(await digest(verifier));

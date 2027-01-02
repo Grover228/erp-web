@@ -4,6 +4,13 @@ const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sor
 const result=(status,body)=>({status,body}),ok=data=>result(200,{ok:true,...data}),fail=(status,code)=>result(status,{ok:false,code});
 const postedStates=new Set(['draft','claimed','accepted','rejected','unknown']);
 const safeCode=v=>Number.isSafeInteger(v)&&v>=1&&v<=99999?v:null;
+const diagnosticStages=new Set(['api_permissions','api_identity','api_admin','refresh_exchange','refresh_state','refresh_rotation','refresh_identity','refresh_save']);
+const diagnosticCodes=new Set(['connection_changed','group_changed','authorization_expired','refresh_pending','reauth_required','provider_rejected','scope_missing','not_group_admin','provider_unavailable','storage_unavailable']);
+export function safePostPreflightError(e){
+ const code=diagnosticCodes.has(e?.code)?e.code:'storage_unavailable';
+ const stage=diagnosticStages.has(e?.stage)?e.stage:undefined,providerCode=safeCode(e?.providerCode);
+ return {code,...(stage?{stage}:{}),...(providerCode!==null?{providerCode}:{})};
+}
 export function textPostEnabled(config,owner){
  return config?.enabled===true&&uuid.test(config.ownerId??'')&&config.ownerId===owner&&(sha.test(config.messageHash??'')||config.allowOwnerDrafts===true&&!config.messageHash);
 }
@@ -46,6 +53,14 @@ export async function handleTextPost(body,deps,actor,current,sessionHash,helpers
  try{
   if(body.action==='post_status'&&exact(body,'action'))return ok({post:safePost(await deps.postStatus(actor.owner,null)),textPostEnabled:true,textPostMode:mode});
   if(!current||current.group_id!==GROUP_ID||!uuid.test(current.id))return fail(409,'group_changed');
+  if(body.action==='post_preflight'&&exact(body,'action')){
+   // Dedicated diagnostic never refreshes tokens and never claims a draft.
+   const m=await helpers.readCurrent();
+   if(!m?.active||Date.parse(m.expiresAt)<=deps.now()+45000)return fail(422,'authorization_expired');
+   const credential=await deps.resolve({owner:actor.owner,groupVersion:current.id,keyId:m.id});if(credential?.userId!==m.userId)return fail(422,'authorization_expired');
+   await helpers.verifyPublisher(deps.fetcher,credential);
+   return ok({publicationPreflight:{status:'supported'},textPostEnabled:true,textPostMode:mode});
+  }
   if(body.action==='post_prepare'&&exact(body,'action,message')){
    if(!messageValid(body.message))return fail(422,'post_text_not_approved');
    const messageHash=await helpers.hash(body.message);if(!permitted(messageHash))return fail(422,'post_text_not_approved');
@@ -63,7 +78,7 @@ export async function handleTextPost(body,deps,actor,current,sessionHash,helpers
    if(!m.active||m.userId<1||Date.parse(m.expiresAt)<=deps.now()+240000)return fail(422,'post_key_near_expiry');
    const credential=await deps.resolve({owner:actor.owner,groupVersion:current.id,keyId:m.id});
    if(credential?.userId!==m.userId)return fail(422,'authorization_expired');
-   await helpers.verifyUser(deps.fetcher,{...credential,userId:m.userId});
+   await helpers.verifyPublisher(deps.fetcher,{...credential,userId:m.userId});
    const binding={...base,keyId:m.id,intentId:preview.intentId};
    const claim=await deps.postClaim({...binding,messageHash});
    const claimed=safePost(claim?.post);
@@ -86,7 +101,7 @@ export async function handleTextPost(body,deps,actor,current,sessionHash,helpers
   return fail(400,'invalid_request');
  }catch(e){
   // Only fixed machine statuses from auth and DB; never provider raw response, token, device or request data.
-  const code=['connection_changed','group_changed','authorization_expired','refresh_pending','reauth_required','provider_rejected','scope_missing','not_group_admin','provider_unavailable','storage_unavailable'].includes(e?.code)?e.code:'storage_unavailable';
-  return fail(code==='connection_changed'||code==='group_changed'||code==='refresh_pending'?409:code==='storage_unavailable'||code==='provider_unavailable'?503:422,code);
+  const detail=safePostPreflightError(e),code=detail.code;
+  return result(code==='connection_changed'||code==='group_changed'||code==='refresh_pending'?409:code==='storage_unavailable'||code==='provider_unavailable'?503:422,{ok:false,...detail});
  }
 }
