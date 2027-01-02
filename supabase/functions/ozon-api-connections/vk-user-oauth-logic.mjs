@@ -1,3 +1,4 @@
+import {managePosts,managementEnabled} from './vk-post-management-logic.mjs';
 import {handleTextPost,textPostEnabled,safePostPreflightError} from './vk-text-post-pilot-logic.mjs';
 // VK ID OAuth 2.1. Disabled until exact Web app scopes are reviewed. No publication methods.
 export const APP_ID=55009197, GROUP_ID=235899081;
@@ -179,14 +180,16 @@ export async function handleUserOAuth(req,deps){
  try {
  const actor=await deps.authorize();if(!actor||actor.status!==200)return fail(actor?.status===401?401:403,actor?.status===401?'auth_required':'admin_required');
  if(!uuid.test(actor.owner)||!uuid.test(actor.session))return fail(403,'admin_required');
- let b;try{b=await limited(req,12000)}catch{return fail(400,'invalid_request')}
+ let b;try{b=await limited(req,managementEnabled(deps.postPilot,actor.owner)?4500000:12000)}catch{return fail(400,'invalid_request')}
  if(b?.action==='status'&&exactKeys(b,'action')){
-  const m=connectionMeta(await deps.status(actor.owner),deps.now());return success({enabled:deps.enabled===true,appId:APP_ID,groupId:GROUP_ID,connection:m,publicationEnabled:false,...(textPostEnabled(deps.postPilot,actor.owner)?{textPostEnabled:true}:{})});
+  const m=connectionMeta(await deps.status(actor.owner),deps.now());return success({enabled:deps.enabled===true,appId:APP_ID,groupId:GROUP_ID,connection:m,publicationEnabled:false,...(textPostEnabled(deps.postPilot,actor.owner)?{textPostEnabled:true}:{}),...(managementEnabled(deps.postPilot,actor.owner)?{managementEnabled:true}:{})});
  }
  if(deps.enabled!==true)return fail(503,'not_enabled');
  const sessionHash=await hash(actor.session);
+ if(b?.action==='manage_status')return managePosts(b,deps,actor,null,sessionHash,{hash,publishingCredential,validWallUploadUrl});
  if(b?.action==='post_status')return handleTextPost(b,deps,actor,null,sessionHash,{hash,ensureFresh,verifyPublisher});
  const current=await deps.group();if(!current||current.group_id!==GROUP_ID||!uuid.test(current.id))throw err('group_changed');
+ if(['manage_list','manage_prepare','manage_confirm'].includes(b?.action))return managePosts(b,deps,actor,current,sessionHash,{hash,publishingCredential,validWallUploadUrl});
  if(b?.action==='post_prepare'||b?.action==='post_confirm'||b?.action==='post_preflight')return handleTextPost(b,deps,actor,current,sessionHash,{hash,ensureFresh,verifyPublisher,publishingCredential,readCurrent:async()=>connectionMeta(await deps.status(actor.owner),deps.now())});
  if(b?.action==='refresh'&&exactKeys(b,'action')){
   const refreshed=await ensureFresh(deps,actor,current,sessionHash);

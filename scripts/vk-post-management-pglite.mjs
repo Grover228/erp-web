@@ -1,0 +1,63 @@
+// Offline PostgreSQL fixture. Synthetic test credentials and posts only.
+import assert from 'node:assert/strict';import fs from 'node:fs';import {createHash} from 'node:crypto';
+const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');const db=new PGlite();await db.waitReady;
+const exec=s=>db.exec(s),q=(s,p=[])=>db.query(s,p),row=async(s,p=[])=> (await q(s,p)).rows[0]?.result,hash=s=>createHash('sha256').update(s).digest('hex');
+const oid='11111111-1111-1111-1111-111111111111',other='22222222-2222-2222-2222-222222222222',session='a'.repeat(64),wrong='b'.repeat(64),G=235899081;
+const sql=f=>fs.readFileSync(new URL('../supabase/migrations/'+f,import.meta.url),'utf8');
+const token={accessToken:'A'.repeat(50),refreshToken:'B'.repeat(50),deviceId:'fixture-device',userId:123,scope:'wall photos groups',expiresAt:new Date(Date.now()+3600000).toISOString(),settingsRead:'supported'};
+const oldText='Первый синтетический пост',newText='Новый синтетический пост',photoSha='f'.repeat(64);
+const manifest=(over={})=>JSON.stringify({kind:'create',targetPostId:null,baselineHash:null,text:newText,retained:[],photos:[],...over});
+const status=(o,id=null)=>row('select public.vk_post_mgmt_status($1,$2) result',[o,id]);
+const prepare=(o,s,g,m,h=hash(m))=>row('select public.vk_post_mgmt_prepare($1,$2,$3,$4,$5) result',[o,s,g,m,h]);
+const claim=(o,s,g,k,p)=>row('select public.vk_post_mgmt_claim($1,$2,$3,$4,$5,$6) result',[o,s,g,k,p.intentId,p.manifestHash]);
+const record=(o,s,g,k,p,index,sha,ref)=>row('select public.vk_post_mgmt_record_photo($1,$2,$3,$4,$5,$6,$7,$8) result',[o,s,g,k,p.intentId,index,sha,ref]);
+const finish=(o,s,g,k,p,state,id=null,code=null)=>row('select public.vk_post_mgmt_finish($1,$2,$3,$4,$5,$6,$7,$8) result',[o,s,g,k,p.intentId,state,id,code]);
+const verified=(o,s,g,k,p,id)=>row('select public.vk_post_mgmt_verified($1,$2,$3,$4,$5,$6) result',[o,s,g,k,p.intentId,id]);
+const legacyStatus=o=>row('select public.vk_text_post_status($1,null) result',[o]);
+const rollback=fs.readFileSync(new URL('../docs/vk-post-management/rollback-before-first-managed-draft.sql',import.meta.url),'utf8');
+try{
+ await exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema vault;create table vault.secrets(id uuid primary key default gen_random_uuid(),secret text not null,name text,description text);create view vault.decrypted_secrets as select id,secret decrypted_secret from vault.secrets;create function vault.create_secret(secret text,name text,description text) returns uuid language sql as $$insert into vault.secrets(secret,name,description) values($1,$2,$3) returning id$$;create table public.employees(auth_user_id uuid,app_role text,is_active boolean);insert into public.employees values('${oid}','admin',true),('${other}','admin',true);`);
+ for(const f of ['20261230152000_vk_community_vault.sql','20261230174500_vk_user_oauth_candidate.sql','20261230182000_vk_user_oauth_settings_capability.sql','20261230183000_vk_user_oauth_publishing_probe.sql','20270102100000_vk_user_oauth_refresh.sql','20270102110000_vk_text_post_pilot.sql','20270102120000_vk_user_oauth_early_refresh.sql'])await exec(sql(f));
+ await exec('set role service_role');
+ const g=(await row("select public.vk_community_stage($1,235899081,'streetstream13','СТРИТСТРИМ',134623237,null) result",['G'.repeat(40)])).id;
+ for(const [owner,s] of [[oid,'c'.repeat(64)],[other,'d'.repeat(64)]]){await q('select public.vk_user_oauth_begin($1,$2,$3,$4,$5)',[owner,session,g,s,'A'.repeat(43)]);await q('select public.vk_user_oauth_claim($1,$2,$3,$4)',[owner,session,g,s]);await q('select public.vk_user_oauth_stage($1,$2,$3,$4,$5::jsonb,270340)',[owner,session,g,s,JSON.stringify(token)])}
+ const key=(await row('select public.vk_user_oauth_status($1) result',[oid])).id,otherKey=(await row('select public.vk_user_oauth_status($1) result',[other])).id;
+ const old=await row('select public.vk_text_post_prepare($1,$2,$3,$4,$5) result',[oid,session,g,oldText,hash(oldText)]);
+ assert.equal((await row('select public.vk_text_post_claim($1,$2,$3,$4,$5,$6) result',[oid,session,g,key,old.intentId,old.messageHash])).claimed,true);
+ await row('select public.vk_text_post_finish($1,$2,$3,$4,$5,$6,$7,$8) result',[oid,session,g,key,old.intentId,'accepted',2,null]);
+ await row('select public.vk_text_post_verified($1,$2,$3,$4,$5,$6) result',[oid,session,g,key,old.intentId,2]);
+ const before=await legacyStatus(oid);assert.equal(before.verified,true);
+ await exec('reset role');await exec(sql('20270102130000_vk_post_management.sql'));await exec('set role service_role');assert.deepEqual(await legacyStatus(oid),before);
+ await exec('reset role');await exec(rollback);await exec('set role service_role');assert.deepEqual(await legacyStatus(oid),before);
+ await exec('reset role');await exec(sql('20270102130000_vk_post_management.sql'));await exec('set role service_role');
+ assert.deepEqual(await legacyStatus(oid),before);assert.equal(await status(oid),null);
+ await assert.rejects(()=>prepare(oid,session,g,manifest({text:oldText})),/duplicate publication/);
+ await assert.rejects(()=>prepare(oid,session,g,manifest(),'1'.repeat(64)),/invalid draft/);
+ await assert.rejects(()=>prepare(oid,session,g,manifest({photos:[{sha256:photoSha,bytes:9999999,mime:'image/png'}]})),/invalid draft/);
+ const m=manifest({photos:[{sha256:photoSha,mime:'image/png',bytes:100}]});
+ let p=await prepare(oid,session,g,m);assert.equal(p.state,'draft');assert.equal(p.message,newText);assert.deepEqual(await legacyStatus(oid),before);
+ await assert.rejects(()=>prepare(other,session,g,m),/not authorized/);
+ const initial=p;p=await prepare(oid,session,g,m);assert.notEqual(initial.intentId,p.intentId);await assert.rejects(()=>claim(oid,session,g,key,initial),/connection changed/);
+ await assert.rejects(()=>claim(oid,wrong,g,key,p),/connection changed/);await assert.rejects(()=>claim(oid,session,g,otherKey,p),/connection changed/);
+ const race=await Promise.all([claim(oid,session,g,key,p),claim(oid,session,g,key,p)]);assert.equal(race.filter(x=>x.claimed).length,1);
+ await assert.rejects(()=>record(oid,session,g,key,p,1,photoSha,'photo-235899081_9'),/invalid photo receipt/);
+ await assert.rejects(()=>record(oid,session,g,key,p,0,'e'.repeat(64),'photo-235899081_9'),/invalid photo receipt/);
+ await assert.rejects(()=>record(oid,session,g,key,p,0,photoSha,'photo-123_9'),/invalid photo receipt/);
+ await assert.rejects(()=>finish(oid,session,g,key,p,'accepted',10),/invalid result/);
+ assert.equal((await record(oid,session,g,key,p,0,photoSha,'photo-235899081_9')).savedPhotoRefs.length,1);
+ await assert.rejects(()=>record(oid,session,g,key,p,0,photoSha,'photo-235899081_9'),/invalid photo receipt/);
+ assert.equal((await finish(oid,session,g,key,p,'accepted',10)).postId,10);
+ assert.equal((await verified(oid,session,g,key,p,10)).verified,true);
+ assert.equal((await prepare(oid,session,g,m)).intentId,p.intentId);assert.equal((await claim(oid,session,g,key,p)).claimed,false);
+ const edit=manifest({kind:'edit',targetPostId:2,baselineHash:'d'.repeat(64),text:oldText,retained:['photo-235899081_1','https://streetstream.ru/'],photos:[{sha256:photoSha,mime:'image/png',bytes:100}]});
+ const e=await prepare(oid,session,g,edit);assert.equal((await claim(oid,session,g,key,e)).claimed,true);
+ await record(oid,session,g,key,e,0,photoSha,'photo-235899081_11');
+ await assert.rejects(()=>finish(oid,session,g,key,e,'accepted',999),/invalid result/);
+ assert.equal((await finish(oid,session,g,key,e,'unknown')).state,'unknown');
+ const otherDraft=await prepare(oid,session,g,manifest({text:'other'}));await assert.rejects(()=>claim(oid,session,g,key,otherDraft),/connection changed/);
+ assert.deepEqual(await legacyStatus(oid),before);
+ await exec('reset role');for(const r of ['anon','authenticated','service_role']){await exec('set role '+r);await assert.rejects(()=>q('select * from public.vk_text_post_pilot'),/permission denied/);if(r!=='service_role'){await assert.rejects(()=>prepare(oid,session,g,m),/permission denied/);await assert.rejects(()=>status(oid),/permission denied/)}await exec('reset role')}
+ await assert.rejects(()=>exec(rollback),/managed rows exist/);await exec('rollback');
+ assert.equal((await q("select count(*)::int n from public.vk_text_post_pilot where operation_kind='legacy_text' and post_id=2 and verified_at is not null")).rows[0].n,1);
+ console.log('PASS: legacy pilot unchanged; rollback before first managed draft; early rollback guarded after managed rows; exact manifest/owner/session/key, unique claim, per-photo receipts, edit target, unknown interlock, role ACL.');
+}finally{await db.close()}
