@@ -1,3 +1,4 @@
+import {handleTextPost,textPostEnabled} from './vk-text-post-pilot-logic.mjs';
 // VK ID OAuth 2.1. Disabled until exact Web app scopes are reviewed. No publication methods.
 export const APP_ID=55009197, GROUP_ID=235899081;
 export const REDIRECT='https://streetstream.ru/api/vk-oauth-callback';
@@ -126,11 +127,13 @@ export async function handleUserOAuth(req,deps){
  if(!uuid.test(actor.owner)||!uuid.test(actor.session))return fail(403,'admin_required');
  let b;try{b=await limited(req,12000)}catch{return fail(400,'invalid_request')}
  if(b?.action==='status'&&exactKeys(b,'action')){
-  const m=connectionMeta(await deps.status(actor.owner),deps.now());return success({enabled:deps.enabled===true,appId:APP_ID,groupId:GROUP_ID,connection:m,publicationEnabled:false});
+  const m=connectionMeta(await deps.status(actor.owner),deps.now());return success({enabled:deps.enabled===true,appId:APP_ID,groupId:GROUP_ID,connection:m,publicationEnabled:false,...(textPostEnabled(deps.postPilot,actor.owner)?{textPostEnabled:true}:{})});
  }
  if(deps.enabled!==true)return fail(503,'not_enabled');
- const current=await deps.group();if(!current||current.group_id!==GROUP_ID||!uuid.test(current.id))throw err('group_changed');
  const sessionHash=await hash(actor.session);
+ if(b?.action==='post_status')return handleTextPost(b,deps,actor,null,sessionHash,{hash,ensureFresh,verifyUser});
+ const current=await deps.group();if(!current||current.group_id!==GROUP_ID||!uuid.test(current.id))throw err('group_changed');
+ if(b?.action==='post_prepare'||b?.action==='post_confirm')return handleTextPost(b,deps,actor,current,sessionHash,{hash,ensureFresh,verifyUser});
  if(b?.action==='refresh'&&exactKeys(b,'action')){
   const refreshed=await ensureFresh(deps,actor,current,sessionHash);
   return success({...refreshed,publicationEnabled:false});

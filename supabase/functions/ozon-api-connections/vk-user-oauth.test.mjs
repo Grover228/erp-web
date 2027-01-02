@@ -97,3 +97,64 @@ test('stale storage commit or lost failure write never retries rotating credenti
 test('refresh only owner admin, exact action, exact expected group; malformed action no provider call',async()=>{
  const f=refreshFixture({expires:-1000});f.actor({status:403});assert.equal((await invoke(f,{action:'refresh'})).status,403);f.actor({status:200,owner,session});assert.equal((await invoke(f,{action:'refresh',token:refresh})).status,400);f.group({id:groupVersion,group_id:999});assert.equal((await invoke(f,{action:'refresh'})).body.code,'group_changed');assert.equal(f.calls.length,0);assert.equal(f.claims.length,0);
 });
+
+const sampleText='Синтетическая запись для теста.\n\nНикакой реальной публикации.',pilotHash=await hash(sampleText);
+function postFixture({pinned=true,enabled=true,http='ok',verify=true,role=3,expiry=3600000,failFinish=false}={}){
+ const f=refreshFixture({expires:expiry,role}),rows=new Map(),calls=[],claims=[],finishes=[],verifies=[];
+ let count=0;
+ const b=a=>{assert.equal(a.owner,owner);assert.equal(a.groupVersion,groupVersion);assert.equal(a.sessionHash,createHash('sha256').update(session).digest('hex'))};
+ const get=key=>Array.from(rows.values()).find(p=>p.intentId===key);
+ const previous=f.deps.fetcher;
+ Object.assign(f.deps,{
+  postPilot:{enabled,ownerId:owner,messageHash:pinned?pilotHash:'',allowOwnerDrafts:!pinned},
+  postStatus:async(o,key)=>{assert.equal(o,owner);return key?get(key):Array.from(rows.values()).at(-1)??null},
+  postPrepare:async a=>{b(a);const existing=rows.get(a.messageHash);if(existing&&existing.state!=='draft')return existing;const r={intentId:'88888888-8888-8888-8888-'+String(++count).padStart(12,'0'),message:a.message,messageHash:a.messageHash,expiresAt:new Date(now+600000).toISOString(),state:'draft',postId:null,providerCode:null,verified:false};rows.set(a.messageHash,r);return r},
+  postClaim:async a=>{b(a);assert.equal(a.keyId,id);const p=get(a.intentId);assert.equal(p.messageHash,a.messageHash);if(p.state!=='draft')return {claimed:false,post:p};if(Array.from(rows.values()).some(q=>q.intentId!==p.intentId&&['claimed','unknown'].includes(q.state)))throw Object.assign(Error('connection_changed'),{code:'connection_changed'});p.state='claimed';claims.push(a);return {claimed:true,post:p}},
+  postFinish:async a=>{b(a);finishes.push(a);if(failFinish)throw Error('lost db write');const p=get(a.intentId);assert.equal(p.state,'claimed');Object.assign(p,{state:a.state,postId:a.postId,providerCode:a.providerCode});return p},
+  postVerified:async a=>{b(a);verifies.push(a);const p=get(a.intentId);assert.equal(p.postId,a.postId);p.verified=true;return p},
+  fetcher:async(url,opt)=>{calls.push(new URL(url).pathname);
+   if(url.endsWith('/wall.post')){
+    assert.equal(opt.method,'POST');assert.equal(opt.redirect,'error');assert.equal(opt.body.get('v'),'5.199');assert.equal(opt.body.get('owner_id'),String(-GROUP_ID));assert.equal(opt.body.get('from_group'),'1');assert.equal(opt.body.get('access_token'),token);assert.deepEqual([...opt.body.keys()].sort(),['access_token','from_group','guid','message','owner_id','v']);
+    const p=get(opt.body.get('guid'));assert.equal(p.state,'claimed');assert.equal(p.message,opt.body.get('message'));
+    if(http==='timeout')throw Error(token);if(http==='denied')return Response.json({error:{error_code:5,error_msg:token}});if(http==='bad')return Response.json({response:{post_id:'909'}});return Response.json({response:{post_id:909}});
+   }
+   if(url.endsWith('/wall.getById')){assert.equal(opt.body.get('posts'),'-235899081_909');return Response.json({response:{items:[{id:909,owner_id:-GROUP_ID,from_id:verify?-GROUP_ID:999,text:Array.from(rows.values()).find(p=>p.postId===909).message}]}})}
+   return previous(url,opt);
+  }
+ });
+ return {...f,calls,claims,finishes,verifies,rows};
+}
+async function preparePost(f,message=sampleText){const r=await invoke(f,{action:'post_prepare',message});assert.equal(r.status,200);return r.body.post}
+const confirmPost=(f,p)=>invoke(f,{action:'post_confirm',confirm:true,intentId:p.intentId,messageHash:p.messageHash});
+test('text pilot exact owner, exact approved hash only, draft never touches VK',async()=>{
+ const f=postFixture({enabled:false});assert.equal((await invoke(f,{action:'post_prepare',message:sampleText})).status,403);assert.equal(f.calls.length,0);
+ const g=postFixture();g.actor({status:200,owner:'99999999-9999-9999-9999-999999999999',session});assert.equal((await invoke(g,{action:'post_prepare',message:sampleText})).status,403);
+ const h=postFixture();assert.equal((await invoke(h,{action:'post_prepare',message:sampleText+'!'})).body.code,'post_text_not_approved');assert.equal((await invoke(h,{action:'post_prepare',message:sampleText,owner_id:5})).status,400);
+ const p=await preparePost(h);assert.equal(p.state,'draft');assert.equal(h.calls.length,0);assert.equal((await invoke(h,{action:'post_confirm',confirm:false,intentId:p.intentId,messageHash:p.messageHash})).status,400);
+ const changed=await preparePost(h);assert.notEqual(changed.intentId,p.intentId);assert.equal((await confirmPost(h,p)).status,409);assert.equal(h.claims.length,0);
+});
+test('explicit confirmed text posted only once, durable claim before provider, exact group/from_group and readback verified',async()=>{
+ const f=postFixture(),p=await preparePost(f);const r=await confirmPost(f,p);assert.equal(r.body.post.state,'accepted');assert.equal(r.body.post.verified,true);assert.equal(r.body.post.postId,909);assert.equal(r.body.post.url,'https://vk.ru/wall-235899081_909');
+ assert.deepEqual(f.calls,['/method/account.getAppPermissions','/method/users.get','/method/groups.getById','/method/groups.getSettings','/method/wall.post','/method/wall.getById']);
+ assert.equal(f.claims.length,1);assert.equal((await confirmPost(f,p)).body.post.verified,true);assert.equal((await preparePost(f)).state,'accepted');assert.equal(f.calls.filter(x=>x==='/method/wall.post').length,1);assert.ok(!JSON.stringify(r).includes(token));
+});
+test('ordinary owner-draft mode accepts a differently approved draft without new build, exact text never duplicates',async()=>{
+ const f=postFixture({pinned:false}),p=await preparePost(f);assert.equal((await confirmPost(f,p)).body.post.state,'accepted');
+ const next=await preparePost(f,'Другой отдельный черновик');assert.notEqual(next.messageHash,p.messageHash);assert.equal(next.state,'draft');
+ assert.equal((await confirmPost(f,next)).body.post.state,'accepted');assert.equal(f.claims.length,2);
+ assert.equal((await preparePost(f)).state,'accepted');assert.equal(f.calls.filter(x=>x==='/method/wall.post').length,2);
+});
+test('ambiguous provider response or persistence failure never repeats; unresolved blocks unrelated writes',async()=>{
+ for(const opts of [{http:'timeout'},{http:'bad'},{failFinish:true}]){const f=postFixture({pinned:false,...opts}),p=await preparePost(f);const r=await confirmPost(f,p);
+  if(opts.failFinish)assert.equal(r.body.code,'post_result_unknown');else assert.equal(r.body.post.state,'unknown');
+  await confirmPost(f,p);const next=await preparePost(f,'Другой текст');assert.notEqual((await confirmPost(f,next)).body.post?.state,'accepted');assert.equal(f.calls.filter(x=>x==='/method/wall.post').length,1);assert.ok(!JSON.stringify(r).includes(token));
+ }
+});
+test('explicit provider denial and readback mismatch are distinct terminal states, no repeat',async()=>{
+ for(const opts of [{http:'denied'},{verify:false}]){const f=postFixture(opts),p=await preparePost(f),r=await confirmPost(f,p);assert.equal(r.body.post.state,opts.http?'rejected':'accepted');assert.equal(r.body.post.verified,false);if(opts.http)assert.equal(r.body.post.providerCode,5);await confirmPost(f,p);assert.equal(f.calls.filter(x=>x==='/method/wall.post').length,1)}
+});
+test('admin revalidation, near-expiry and two concurrent confirms; one claim and one external write',async()=>{
+ const f=postFixture({role:2}),p=await preparePost(f);assert.equal((await confirmPost(f,p)).body.code,'not_group_admin');assert.equal(f.claims.length,0);
+ const g=postFixture({expiry:180000}),q=await preparePost(g);assert.equal((await confirmPost(g,q)).body.code,'post_key_near_expiry');assert.equal(g.calls.length,0);
+ const h=postFixture(),z=await preparePost(h);const a=await Promise.all([confirmPost(h,z),confirmPost(h,z)]);assert.ok(a.some(x=>x.body.post?.state==='accepted'));assert.equal(h.calls.filter(x=>x==='/method/wall.post').length,1);assert.equal(h.claims.length,1);
+});
