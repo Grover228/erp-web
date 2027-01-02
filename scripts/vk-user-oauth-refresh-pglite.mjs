@@ -36,9 +36,11 @@ try{
  const first=await login(oid,g);let key=first.id;
  assert.equal((await status(oid)).refresh_state,'available');
  assert.equal((await claim(oid,session,g,key)).state,'not_due');
+ const early=process.env.VK_EARLY_REFRESH_MIGRATION==='1';
+ if(early){await exec('reset role');await exec(sql('20270102120000_vk_user_oauth_early_refresh.sql'));await exec('set role service_role')}
  assert.deepEqual(await access(oid,g,key),{accessToken:oldAccess,userId:123});
  await assert.rejects(()=>claim(other,session,g,key),/connection changed/);
- await nearExpiry(key);
+ if(!early)await nearExpiry(key);
  const pair=await Promise.all([claim(oid,session,g,key),claim(oid,wrongSession,g,key)]);
  assert.equal(pair.filter(x=>x.state==='claimed').length,1);assert.equal(pair.filter(x=>x.state==='pending').length,1);
  const ss=pair[0].state==='claimed'?session:wrongSession,c=pair.find(x=>x.state==='claimed');

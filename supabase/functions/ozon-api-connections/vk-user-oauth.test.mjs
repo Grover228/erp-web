@@ -183,3 +183,45 @@ test('existing read-only wall/photo probe includes redacted exact preflight resu
  const x=await invoke(f,{action:'probe_publish'});assert.deepEqual(x.body.publicationPreflight,{status:'unavailable',code:'provider_rejected',stage:'api_permissions',providerCode:5});
  assert.equal(x.body.wallRead.status,'supported');assert.equal(x.body.wallPhotoUploadServer.status,'supported');assert.equal(x.body.postingVerified,false);assert.equal(f.claims.length,0);assert.ok(!JSON.stringify(x).includes(token));
 });
+function earlyDenied({providerError='',deniedMethods=['wall.get','photos.getWallUploadServer','account.getAppPermissions']}={}){
+ const f=refreshFixture({expires:900000,providerError}),rejections=[];
+ f.deps.postPilot={enabled:true,ownerId:owner,messageHash:pilotHash};
+ const previous=f.deps.fetcher;
+ f.deps.fetcher=async(url,opt)=>{
+  const name=new URL(url).pathname.split('/').at(-1);
+  if(opt.body?.get('access_token')===token&&deniedMethods.includes(name)){rejections.push(name);return Response.json({error:{error_code:5,error_msg:token,request_params:[{key:'access_token',value:token}]}})}
+  return previous(url,opt)
+ };
+ return {...f,rejections};
+}
+test('early provider invalidation on 3 exact fixed read methods renews once, verifies fresh token and never posts',async()=>{
+ const f=earlyDenied();
+ const r=await invoke(f,{action:'probe_publish'});
+ assert.equal(r.status,200);assert.equal(r.body.publicationPreflight.status,'supported');assert.equal(r.body.publicationPreflight.authorizationRenewed,true);
+ assert.deepEqual(f.rejections,['wall.get','photos.getWallUploadServer','account.getAppPermissions']);
+ assert.equal(f.claims.length,1);assert.equal(f.commits.length,1);assert.equal(f.calls.filter(x=>x.includes('/oauth2/auth')).length,1);
+ assert.equal(r.body.wallRead.status,'supported');assert.equal(r.body.wallPhotoUploadServer.status,'supported');assert.equal(f.calls.filter(x=>x.endsWith('/wall.post')).length,0);
+ assert.equal((await invoke(f,{action:'probe_publish'})).body.publicationPreflight.status,'supported');assert.equal(f.claims.length,1);
+});
+test('one method denial or untrusted caller flag cannot trigger early renewal',async()=>{
+ const f=earlyDenied({deniedMethods:['account.getAppPermissions']});
+ const r=await invoke(f,{action:'probe_publish'});assert.equal(r.body.publicationPreflight.providerCode,5);assert.equal(f.claims.length,0);assert.equal(f.calls.filter(x=>x.includes('/oauth2/auth')).length,0);
+ assert.equal((await invoke(f,{action:'refresh',force:true})).status,400);assert.equal((await invoke(f,{action:'probe_publish',force:true})).status,400);assert.equal(f.claims.length,0);
+ assert.equal((await invoke(f,{action:'refresh'})).body.refreshed,false);assert.equal(f.claims.length,0);
+});
+test('early rotation provider rejection or timeout burns claim exactly once and exposes only machine status',async()=>{
+ for(const e of ['invalid_grant','network']){
+  const f=earlyDenied({providerError:e});const r=await invoke(f,{action:'probe_publish'});
+  assert.equal(r.body.code,'reauth_required');assert.equal(r.body.stage,'refresh_exchange');
+  if(e==='invalid_grant')assert.equal(r.body.providerCode,'invalid_grant');
+  assert.equal(f.claims.length,1);assert.equal(f.failures.length,1);assert.equal(f.commits.length,0);assert.ok(!JSON.stringify(r).includes(refresh));
+  assert.equal((await invoke(f,{action:'probe_publish'})).body.code,'reauth_required');assert.equal(f.calls.filter(x=>x.includes('/oauth2/auth')).length,1);
+ }
+});
+test('simultaneous early denial probes can claim one key only',async()=>{
+ const f=earlyDenied();let resume;f.setPause(new Promise(r=>resume=r));const a=invoke(f,{action:'probe_publish'});
+ for(let i=0;i<50&&!f.calls.some(x=>x.includes('/oauth2/auth'));i++)await new Promise(r=>setTimeout(r,1));
+ assert.equal(f.claims.length,1);
+ const b=await invoke(f,{action:'probe_publish'});assert.equal(b.body.code,'refresh_pending');assert.equal(f.calls.filter(x=>x.includes('/oauth2/auth')).length,1);resume();
+ assert.equal((await a).body.publicationPreflight.authorizationRenewed,true);assert.equal(f.commits.length,1);
+});

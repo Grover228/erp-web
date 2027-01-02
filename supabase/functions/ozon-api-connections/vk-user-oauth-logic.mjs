@@ -70,12 +70,14 @@ export async function refreshExchange(fetcher,credential,now){
  if(!scopesOk(j.scope))throw err('scope_missing','refresh_exchange');
  return {accessToken:j.access_token,refreshToken:j.refresh_token,deviceId:credential.deviceId,userId:credential.userId,scope:REQUIRED.join(' '),expiresAt:new Date(now+j.expires_in*1000).toISOString()};
 }
-export async function ensureFresh(deps,actor,current,sessionHash){
+export async function ensureFresh(deps,actor,current,sessionHash,observedRejectedKey=null){
  const m=connectionMeta(await deps.status(actor.owner),deps.now());
  if(!m)throw err('authorization_expired');
  if(m.refreshState==='pending')throw err('refresh_pending');
  if(m.refreshState==='reauth_required')throw err('reauth_required');
- if(!m.needsRefresh)return {connection:m,refreshed:false};
+ // This argument is only supplied by the internal provider-5 proof path;
+ // it must match the currently stored key, never the request body.
+ if(!m.needsRefresh&&observedRejectedKey!==m.id)return {connection:m,refreshed:false};
  const binding={owner:actor.owner,sessionHash,groupVersion:current.id,keyId:m.id};
  const claim=await deps.refreshClaim(binding);
  if(claim?.state==='pending')throw err('refresh_pending');
@@ -127,6 +129,52 @@ export async function probePublishing(fetcher,credential){
  const photo=await run('photos.getWallUploadServer',{group_id:String(GROUP_ID)},v=>v&&validWallUploadUrl(v.upload_url));
  return {wallRead:wall,wallPhotoUploadServer:photo,publicationEnabled:false,postingVerified:false};
 }
+const confirmedEarlyRejection=(proof,probe)=>proof?.status==='unavailable'&&proof.code==='provider_rejected'&&proof.stage==='api_permissions'&&proof.providerCode===5&&probe?.wallRead?.status==='unavailable'&&probe.wallRead.providerCode===5&&probe?.wallPhotoUploadServer?.status==='unavailable'&&probe.wallPhotoUploadServer.providerCode===5;
+async function resolveCurrent(deps,actor,current,m){
+ if(!m.active)throw err('authorization_expired');
+ const credential=await deps.resolve({owner:actor.owner,groupVersion:current.id,keyId:m.id});
+ if(credential?.userId!==m.userId)throw err('authorization_expired');
+ return credential;
+}
+async function readPublishingProof(deps,credential){
+ const probe=await probePublishing(deps.fetcher,credential);
+ let publicationPreflight;
+ try{await verifyPublisher(deps.fetcher,credential);publicationPreflight={status:'supported'}}
+ catch(e){publicationPreflight={status:'unavailable',...safePostPreflightError(e)}}
+ return {probe,publicationPreflight};
+}
+export async function probeWithRenewal(deps,actor,current,sessionHash){
+ let freshness=await ensureFresh(deps,actor,current,sessionHash),m=freshness.connection;
+ let credential=await resolveCurrent(deps,actor,current,m);
+ if(!textPostEnabled(deps.postPilot,actor.owner))return probePublishing(deps.fetcher,credential);
+ let proof=await readPublishingProof(deps,credential),renewed=freshness.refreshed;
+ // VK 5 from all three fixed read-only methods is the provider's denial of this same access key.
+ // No browser flag and no repeated renewal of a newly issued key in this request.
+ if(!renewed&&confirmedEarlyRejection(proof.publicationPreflight,proof.probe)){
+  freshness=await ensureFresh(deps,actor,current,sessionHash,m.id);m=freshness.connection;
+  credential=await resolveCurrent(deps,actor,current,m);
+  renewed=freshness.refreshed;proof=await readPublishingProof(deps,credential);
+ }
+ return {...proof.probe,publicationPreflight:{...proof.publicationPreflight,...(renewed?{authorizationRenewed:true}:{})}};
+}
+export async function publishingCredential(deps,actor,current,sessionHash){
+ let fresh=await ensureFresh(deps,actor,current,sessionHash),m=fresh.connection;
+ let credential=await resolveCurrent(deps,actor,current,m);
+ const usable=()=>{if(m.userId<1||Date.parse(m.expiresAt)<=deps.now()+240000)throw err('post_key_near_expiry')};
+ usable();
+ try{await verifyPublisher(deps.fetcher,credential)}
+ catch(e){
+  const preflight={status:'unavailable',...safePostPreflightError(e)};
+  if(fresh.refreshed||preflight.stage!=='api_permissions'||preflight.providerCode!==5||preflight.code!=='provider_rejected')throw e;
+  const probe=await probePublishing(deps.fetcher,credential);
+  if(!confirmedEarlyRejection(preflight,probe))throw e;
+  fresh=await ensureFresh(deps,actor,current,sessionHash,m.id);m=fresh.connection;
+  credential=await resolveCurrent(deps,actor,current,m);usable();
+  // Still no durable posting claim; only the replacement credential is used.
+  await verifyPublisher(deps.fetcher,credential);
+ }
+ return {connection:m,credential};
+}
 export async function handleUserOAuth(req,deps){
  try {
  const actor=await deps.authorize();if(!actor||actor.status!==200)return fail(actor?.status===401?401:403,actor?.status===401?'auth_required':'admin_required');
@@ -139,26 +187,12 @@ export async function handleUserOAuth(req,deps){
  const sessionHash=await hash(actor.session);
  if(b?.action==='post_status')return handleTextPost(b,deps,actor,null,sessionHash,{hash,ensureFresh,verifyPublisher});
  const current=await deps.group();if(!current||current.group_id!==GROUP_ID||!uuid.test(current.id))throw err('group_changed');
- if(b?.action==='post_prepare'||b?.action==='post_confirm'||b?.action==='post_preflight')return handleTextPost(b,deps,actor,current,sessionHash,{hash,ensureFresh,verifyPublisher,readCurrent:async()=>connectionMeta(await deps.status(actor.owner),deps.now())});
+ if(b?.action==='post_prepare'||b?.action==='post_confirm'||b?.action==='post_preflight')return handleTextPost(b,deps,actor,current,sessionHash,{hash,ensureFresh,verifyPublisher,publishingCredential,readCurrent:async()=>connectionMeta(await deps.status(actor.owner),deps.now())});
  if(b?.action==='refresh'&&exactKeys(b,'action')){
   const refreshed=await ensureFresh(deps,actor,current,sessionHash);
   return success({...refreshed,publicationEnabled:false});
  }
- if(b?.action==='probe_publish'&&exactKeys(b,'action')){
-  const {connection:m}=await ensureFresh(deps,actor,current,sessionHash);
-  if(!m.active)throw err('authorization_expired');
-  const credential=await deps.resolve({owner:actor.owner,groupVersion:current.id,keyId:m.id});if(credential?.userId!==m.userId)throw err('authorization_expired');
-  const probe=await probePublishing(deps.fetcher,credential);
-  if(textPostEnabled(deps.postPilot,actor.owner)){
-   // Existing owner UI button now also checks required publishing preflight;
-   // no claim, no wall.post, no settings access, no diagnostic secret fields.
-   let publicationPreflight;
-   try{await verifyPublisher(deps.fetcher,credential);publicationPreflight={status:'supported'}}
-   catch(e){publicationPreflight={status:'unavailable',...safePostPreflightError(e)}}
-   return success({...probe,publicationPreflight});
-  }
-  return success(probe);
- }
+ if(b?.action==='probe_publish'&&exactKeys(b,'action'))return success(await probeWithRenewal(deps,actor,current,sessionHash));
  if(b?.action==='begin'&&exactKeys(b,'action')){
   const state=random(),verifier=random(),stateHash=await hash(state),challenge=base64url(await digest(verifier));
   await deps.begin({owner:actor.owner,sessionHash,groupVersion:current.id,stateHash,verifier});

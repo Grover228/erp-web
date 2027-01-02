@@ -5,10 +5,10 @@ const result=(status,body)=>({status,body}),ok=data=>result(200,{ok:true,...data
 const postedStates=new Set(['draft','claimed','accepted','rejected','unknown']);
 const safeCode=v=>Number.isSafeInteger(v)&&v>=1&&v<=99999?v:null;
 const diagnosticStages=new Set(['api_permissions','api_identity','api_admin','refresh_exchange','refresh_state','refresh_rotation','refresh_identity','refresh_save']);
-const diagnosticCodes=new Set(['connection_changed','group_changed','authorization_expired','refresh_pending','reauth_required','provider_rejected','scope_missing','not_group_admin','provider_unavailable','storage_unavailable']);
+const diagnosticCodes=new Set(['post_key_near_expiry','connection_changed','group_changed','authorization_expired','refresh_pending','reauth_required','provider_rejected','scope_missing','not_group_admin','provider_unavailable','storage_unavailable']);
 export function safePostPreflightError(e){
  const code=diagnosticCodes.has(e?.code)?e.code:'storage_unavailable';
- const stage=diagnosticStages.has(e?.stage)?e.stage:undefined,providerCode=safeCode(e?.providerCode);
+ const stage=diagnosticStages.has(e?.stage)?e.stage:undefined,providerCode=safeCode(e?.providerCode)??(['invalid_grant','invalid_request','invalid_client','unauthorized_client','access_denied','unsupported_grant_type','invalid_scope','server_error','temporarily_unavailable'].includes(e?.providerCode)?e.providerCode:null);
  return {code,...(stage?{stage}:{}),...(providerCode!==null?{providerCode}:{})};
 }
 export function textPostEnabled(config,owner){
@@ -74,11 +74,7 @@ export async function handleTextPost(body,deps,actor,current,sessionHash,helpers
    if(preview.state!=='draft')return ok({post:preview,textPostEnabled:true,textPostMode:mode});
    if(Date.parse(preview.expiresAt)<=deps.now())return fail(409,'post_draft_expired');
    // Revalidate live OAuth identity, required scope mask and community admin before durable claim.
-   const {connection:m}=await helpers.ensureFresh(deps,actor,current,sessionHash);
-   if(!m.active||m.userId<1||Date.parse(m.expiresAt)<=deps.now()+240000)return fail(422,'post_key_near_expiry');
-   const credential=await deps.resolve({owner:actor.owner,groupVersion:current.id,keyId:m.id});
-   if(credential?.userId!==m.userId)return fail(422,'authorization_expired');
-   await helpers.verifyPublisher(deps.fetcher,{...credential,userId:m.userId});
+   const {connection:m,credential}=await helpers.publishingCredential(deps,actor,current,sessionHash);
    const binding={...base,keyId:m.id,intentId:preview.intentId};
    const claim=await deps.postClaim({...binding,messageHash});
    const claimed=safePost(claim?.post);
