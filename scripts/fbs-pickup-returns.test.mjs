@@ -24,8 +24,10 @@ test("FBO and FBS pickup ready rows appear together with exact scheme and no fab
  assert.equal(both.count,2);assert.equal(both.units,3);
  assert.deepEqual(both.rows.map(r=>r.scheme),["FBS","FBO"]);
  assert.equal(summarizeFbsPickupReturns(feed([fbo],1,null),now).count,null);
+ assert.equal(summarizeFbsPickupReturns(feed([fbo]),now).knownCount,1);
+ assert.equal(summarizeFbsPickupReturns(feed([{...fbo,observed_at:"2026-01-10T06:00:00Z"}]),now).knownCount,0);
  const ui=fs.readFileSync("src/pages/DashboardFbsPickupReturns.tsx","utf8");
- assert.match(ui,/Возвраты Ozon/);assert.match(ui,/row.scheme==="FBS"/);
+ assert.match(ui,/Возвраты Ozon/);assert.match(ui,/ready=\{summary.knownCount>0\}/);assert.doesNotMatch(ui,/row.scheme==="FBS"/);
  assert.match(ui,/срок бесплатного хранения и получение в Ozon/);
 });
 test("duplicate and truncated rows never claim full count",()=>{

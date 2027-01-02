@@ -25,6 +25,6 @@ export default function DashboardFbsPickupReturns({feed,onOpen}:{feed:FbsPickupF
  const {open,toggle}=useTaskDisclosure(summary.knownCount>0);
  return <section className="production-fbs-tasks fbs-pickup-dashboard" aria-label="Возвраты Ozon" style={{padding:open?undefined:0}}>
   <button type="button" className="fbs-pickup-header" data-ready={summary.knownCount>0} aria-expanded={open} onClick={toggle}><b>Возвраты Ozon: {pickupCountText(summary)} к получению</b><span>{open?"−":"+"}</span></button>
-  {open&&<><FbsPickupList feed={feed}/><ReturnPickupBarcode ready={summary.rows.some(row=>row.scheme==="FBS")}/><button type="button" className="fbs-pickup-open" onClick={onOpen}>Открыть возвраты Ozon →</button></>}
+  {open&&<><FbsPickupList feed={feed}/><ReturnPickupBarcode ready={summary.knownCount>0}/><button type="button" className="fbs-pickup-open" onClick={onOpen}>Открыть возвраты Ozon →</button></>}
  </section>
 }
