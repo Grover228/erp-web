@@ -49,6 +49,21 @@ try{
  assert.equal((await finish(oid,session,g,key,p,'accepted',10)).postId,10);
  assert.equal((await verified(oid,session,g,key,p,10)).verified,true);
  assert.equal((await prepare(oid,session,g,m)).intentId,p.intentId);assert.equal((await claim(oid,session,g,key,p)).claimed,false);
+ const recSql=sql('20270102141500_vk_post_management_recovery.sql'),recRollback=fs.readFileSync(new URL('../docs/vk-post-management/rollback-before-first-recovery.sql',import.meta.url),'utf8');
+ await exec('reset role');await exec(recSql);await exec(recRollback);await exec(recSql);await exec('set role service_role');
+ const recover=(o,s,g,k,p)=>row('select public.vk_post_mgmt_recover($1,$2,$3,$4,$5,$6) result',[o,s,g,k,p.intentId,p.manifestHash]);
+ const failed=manifest({kind:'edit',targetPostId:2,baselineHash:'d'.repeat(64),text:oldText,retained:['photo-235899081_1'],photos:[{sha256:photoSha,mime:'image/png',bytes:100},{sha256:'e'.repeat(64),mime:'image/png',bytes:100}]});
+ const f=await prepare(oid,session,g,failed);await claim(oid,session,g,key,f);
+ await assert.rejects(()=>recover(oid,session,g,key,f),/wall call not excluded/);
+ await record(oid,session,g,key,f,0,photoSha,'photo-235899081_12');await finish(oid,session,g,key,f,'unknown');
+ const original=await status(oid,f.intentId);assert.equal(original.finished,true);assert.equal(original.savedPhotoRefs.length,1);
+ await assert.rejects(()=>recover(other,session,g,otherKey,f),/connection changed/);
+ const attempts=await Promise.allSettled([recover(oid,wrong,g,key,f),recover(oid,wrong,g,key,f)]);assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1);
+ const replacement=attempts.find(x=>x.status==='fulfilled').value;assert.equal(replacement.retryOf,f.intentId);assert.equal(replacement.manifestHash,f.manifestHash);assert.equal(replacement.state,'draft');assert.deepEqual(replacement.savedPhotoRefs,original.savedPhotoRefs);assert.deepEqual(await status(oid,f.intentId),{...original,superseded:true});assert.equal((await status(oid)).intentId,replacement.intentId);
+ assert.equal((await claim(oid,session,g,key,f)).claimed,false);await assert.rejects(()=>claim(oid,session,g,key,replacement),/connection changed/);await claim(oid,wrong,g,key,replacement);
+ await assert.rejects(()=>record(oid,wrong,g,key,replacement,0,photoSha,'photo-235899081_12'),/invalid photo receipt/);await record(oid,wrong,g,key,replacement,1,'e'.repeat(64),'photo-235899081_13');await finish(oid,wrong,g,key,replacement,'accepted',2);await verified(oid,wrong,g,key,replacement,2);
+ await assert.rejects(()=>recover(oid,wrong,g,key,replacement),/wall call not excluded/);assert.deepEqual(await status(oid,f.intentId),{...original,superseded:true});
+ await exec('reset role');await assert.rejects(()=>exec(recRollback),/recovery audit exists/);await exec('rollback');await exec('set role service_role');
  const edit=manifest({kind:'edit',targetPostId:2,baselineHash:'d'.repeat(64),text:oldText,retained:['photo-235899081_1','https://streetstream.ru/'],photos:[{sha256:photoSha,mime:'image/png',bytes:100}]});
  const e=await prepare(oid,session,g,edit);assert.equal((await claim(oid,session,g,key,e)).claimed,true);
  await record(oid,session,g,key,e,0,photoSha,'photo-235899081_11');
@@ -56,8 +71,8 @@ try{
  assert.equal((await finish(oid,session,g,key,e,'unknown')).state,'unknown');
  const otherDraft=await prepare(oid,session,g,manifest({text:'other'}));await assert.rejects(()=>claim(oid,session,g,key,otherDraft),/connection changed/);
  assert.deepEqual(await legacyStatus(oid),before);
- await exec('reset role');for(const r of ['anon','authenticated','service_role']){await exec('set role '+r);await assert.rejects(()=>q('select * from public.vk_text_post_pilot'),/permission denied/);if(r!=='service_role'){await assert.rejects(()=>prepare(oid,session,g,m),/permission denied/);await assert.rejects(()=>status(oid),/permission denied/)}await exec('reset role')}
+ await exec('reset role');for(const r of ['anon','authenticated','service_role']){await exec('set role '+r);await assert.rejects(()=>q('select * from public.vk_text_post_pilot'),/permission denied/);if(r!=='service_role'){await assert.rejects(()=>prepare(oid,session,g,m),/permission denied/);await assert.rejects(()=>status(oid),/permission denied/);await assert.rejects(()=>recover(oid,session,g,key,e),/permission denied/)}await exec('reset role')}
  await assert.rejects(()=>exec(rollback),/managed rows exist/);await exec('rollback');
  assert.equal((await q("select count(*)::int n from public.vk_text_post_pilot where operation_kind='legacy_text' and post_id=2 and verified_at is not null")).rows[0].n,1);
- console.log('PASS: legacy pilot unchanged; rollback before first managed draft; early rollback guarded after managed rows; exact manifest/owner/session/key, unique claim, per-photo receipts, edit target, unknown interlock, role ACL.');
+ console.log('PASS: legacy pilot unchanged; rollback before first managed draft; early rollback guarded after managed rows; exact manifest/owner/session/key, unique claim, per-photo receipts, edit target, unknown interlock, role ACL; immutable recovery, partial receipts, concurrent recovery one claim, guarded rollback.');
 }finally{await db.close()}

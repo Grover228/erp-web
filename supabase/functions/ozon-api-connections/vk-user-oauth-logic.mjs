@@ -189,7 +189,7 @@ export async function handleUserOAuth(req,deps){
  if(b?.action==='manage_status')return managePosts(b,deps,actor,null,sessionHash,{hash,publishingCredential,validWallUploadUrl});
  if(b?.action==='post_status')return handleTextPost(b,deps,actor,null,sessionHash,{hash,ensureFresh,verifyPublisher});
  const current=await deps.group();if(!current||current.group_id!==GROUP_ID||!uuid.test(current.id))throw err('group_changed');
- if(['manage_list','manage_prepare','manage_confirm'].includes(b?.action))return managePosts(b,deps,actor,current,sessionHash,{hash,publishingCredential,validWallUploadUrl});
+ if(['manage_list','manage_prepare','manage_confirm','manage_diagnose','manage_recover'].includes(b?.action))return managePosts(b,deps,actor,current,sessionHash,{hash,publishingCredential,validWallUploadUrl});
  if(b?.action==='post_prepare'||b?.action==='post_confirm'||b?.action==='post_preflight')return handleTextPost(b,deps,actor,current,sessionHash,{hash,ensureFresh,verifyPublisher,publishingCredential,readCurrent:async()=>connectionMeta(await deps.status(actor.owner),deps.now())});
  if(b?.action==='refresh'&&exactKeys(b,'action')){
   const refreshed=await ensureFresh(deps,actor,current,sessionHash);

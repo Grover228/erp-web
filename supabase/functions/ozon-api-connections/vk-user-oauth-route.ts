@@ -27,6 +27,7 @@ export default async function vkUser(req:Request){
    postPilot:{enabled:env('VK_TEXT_POST_PILOT_ENABLED')==='true',ownerId:env('VK_TEXT_POST_OWNER_ID'),messageHash:env('VK_TEXT_POST_PILOT_MESSAGE_SHA256'),allowOwnerDrafts:env('VK_TEXT_POST_ALLOW_OWNER_DRAFTS')==='true',managementEnabled:env('VK_POST_MANAGEMENT_ENABLED')==='true'},
    manageStatus:(owner:string,intentId:string|null)=>rpc('vk_post_mgmt_status',{p_owner:owner,p_intent_id:intentId}),
    managePrepare:(a:any)=>rpc('vk_post_mgmt_prepare',{p_owner:a.owner,p_session_hash:a.sessionHash,p_group_version:a.groupVersion,p_manifest_text:a.manifestText,p_manifest_hash:a.manifestHash}),
+   manageRecover:(a:any)=>rpc('vk_post_mgmt_recover',{p_owner:a.owner,p_session_hash:a.sessionHash,p_group_version:a.groupVersion,p_key_id:a.keyId,p_intent_id:a.intentId,p_manifest_hash:a.manifestHash}),
    manageClaim:(a:any)=>rpc('vk_post_mgmt_claim',{p_owner:a.owner,p_session_hash:a.sessionHash,p_group_version:a.groupVersion,p_key_id:a.keyId,p_intent_id:a.intentId,p_manifest_hash:a.manifestHash}),
    manageRecordPhoto:(a:any)=>rpc('vk_post_mgmt_record_photo',{p_owner:a.owner,p_session_hash:a.sessionHash,p_group_version:a.groupVersion,p_key_id:a.keyId,p_intent_id:a.intentId,p_index:a.index,p_sha256:a.sha256,p_ref:a.ref}),
    manageFinish:(a:any)=>rpc('vk_post_mgmt_finish',{p_owner:a.owner,p_session_hash:a.sessionHash,p_group_version:a.groupVersion,p_key_id:a.keyId,p_intent_id:a.intentId,p_state:a.state,p_post_id:a.postId,p_provider_code:a.providerCode}),

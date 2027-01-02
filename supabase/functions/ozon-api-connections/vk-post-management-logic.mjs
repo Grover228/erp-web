@@ -3,7 +3,7 @@ const GROUP=235899081,MAX_PHOTOS=3,MAX_BYTES=1048576,sha=/^[a-f0-9]{64}$/,uuid=/
 const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===k;
 const positive=n=>Number.isSafeInteger(n)&&n>0, code=n=>positive(n)&&n<=99999?n:null;
 const textOk=t=>typeof t==='string'&&Array.from(t).length<=2000&&new TextEncoder().encode(t).length<=8000&&!/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/u.test(t);
-const err=(code,stage,providerCode)=>Object.assign(Error(code),{code,stage,providerCode});
+const err=(code,stage,providerCode,reason)=>Object.assign(Error(code),{code,stage,providerCode,reason});
 const success=body=>({status:200,body:{ok:true,...body}}),failure=(status,code,stage,providerCode)=>({status,body:{ok:false,code,...(stage?{stage}:{}),...(providerCode!==null&&providerCode!==undefined?{providerCode}:{})}});
 export const managementEnabled=(cfg,owner)=>cfg?.enabled===true&&cfg.managementEnabled===true&&sha.test(cfg.messageHash??'')&&uuid.test(cfg.ownerId??'')&&cfg.ownerId===owner;
 const knownTypes=new Set(['photo','video','audio','doc']);
@@ -34,12 +34,13 @@ export async function snapshot(post,hash){
 }
 const publicPost=s=>({id:s.id,text:s.text,baseHash:s.baseHash,editable:s.editable,attachments:s.attachments,date:s.date,likes:s.likes,url:'https://vk.ru/wall-'+GROUP+'_'+s.id});
 async function readJson(fetcher,url,body,stage,headers){
- let r;try{r=await fetcher(url,{method:'POST',body,headers,redirect:'error',signal:AbortSignal.timeout(10000)})}catch{throw err('provider_unavailable',stage)}
- const reader=r.body?.getReader();if(!reader)throw err('provider_rejected',stage);
- let total=0,parts=[];try{for(;;){const z=await reader.read();if(z.done)break;total+=z.value.length;if(total>1048576){await reader.cancel();throw err('provider_rejected',stage)}parts.push(z.value)}}finally{reader.releaseLock()}
+ let r;try{r=await fetcher(url,{method:'POST',body,headers,redirect:stage==='photo_upload'?'manual':'error',signal:AbortSignal.timeout(10000)})}catch(e){throw err('provider_unavailable',stage,null,e?.name==='TimeoutError'?'timeout':'transport')}
+ if(r.status>=300&&r.status<400)throw err('provider_rejected',stage,null,'redirect_refused');
+ const reader=r.body?.getReader();if(!reader)throw err('provider_rejected',stage,null,'missing_body');
+ let total=0,parts=[];try{for(;;){const z=await reader.read();if(z.done)break;total+=z.value.length;if(total>1048576){await reader.cancel();throw err('provider_rejected',stage,null,'response_too_large')}parts.push(z.value)}}catch(e){if(e?.code)throw e;throw err('provider_unavailable',stage,null,'response_read')}finally{reader.releaseLock()}
  const all=new Uint8Array(total);let at=0;for(const p of parts){all.set(p,at);at+=p.length}
- let j;try{j=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(all))}catch{throw err('provider_rejected',stage)}
- if(!r.ok||!j||j.error)throw err('provider_rejected',stage,code(j?.error?.error_code));
+ let j;try{j=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(all))}catch{throw err('provider_rejected',stage,null,'invalid_json')}
+ if(!r.ok||!j||j.error)throw err('provider_rejected',stage,code(j?.error?.error_code),j?.error?'provider_error':'http_error');
  return j;
 }
 async function vk(fetcher,method,token,params,stage){
@@ -69,7 +70,7 @@ async function queue(p,hash){
  if(!manifestValid(m)||canonical(m)!==p.manifestText||m.kind!==p.operationKind||m.text!==p.message||p.savedPhotoRefs.length>m.photos.length||!p.savedPhotoRefs.every((x,i)=>validReceipt(x,i,m))||(p.state==='accepted')!==positive(p.postId))throw err('storage_unavailable');
  return {p,m};
 }
-function projectQueue(q){if(!q)return null;const {p,m}=q;return {intentId:p.intentId,manifestHash:p.manifestHash,kind:m.kind,targetPostId:m.targetPostId,text:m.text,retainedCount:m.retained.length,photos:m.photos,state:p.state,expiresAt:p.expiresAt,postId:p.postId,providerCode:p.providerCode,verified:p.verified,savedCount:p.savedPhotoRefs.length,...(p.postId?{url:'https://vk.ru/wall-'+GROUP+'_'+p.postId}:{})}}
+function projectQueue(q){if(!q)return null;const {p,m}=q;return {intentId:p.intentId,manifestHash:p.manifestHash,kind:m.kind,targetPostId:m.targetPostId,text:m.text,retainedCount:m.retained.length,photos:m.photos,state:p.state,expiresAt:p.expiresAt,postId:p.postId,providerCode:p.providerCode,verified:p.verified,savedCount:p.savedPhotoRefs.length,finished:p.finished===true,superseded:p.superseded===true,retryOf:p.retryOf??null,...(p.postId?{url:'https://vk.ru/wall-'+GROUP+'_'+p.postId}:{})}}
 async function decodePhotos(encoded,specs){
  if(!Array.isArray(encoded)||encoded.length!==specs.length)throw err('photo_mismatch');
  const out=[];for(let i=0;i<specs.length;i++){
@@ -83,13 +84,16 @@ async function decodePhotos(encoded,specs){
 }
 async function savePhoto(deps,credential,bytes,photo,validUpload){
  const info=await vk(deps.fetcher,'photos.getWallUploadServer',credential.accessToken,{group_id:String(GROUP)},'photo_upload_server');
- if(!validUpload(info?.upload_url))throw err('provider_rejected','photo_upload_server');
+ if(!validUpload(info?.upload_url))throw err('provider_rejected','photo_upload_server',null,'invalid_upload_url');
  const body=new FormData();body.append('photo',new Blob([bytes],{type:photo.mime}),photo.mime==='image/png'?'streetstream.png':'streetstream.jpg');
  const uploaded=await readJson(deps.fetcher,info.upload_url,body,'photo_upload');
- if(!positive(uploaded.server)||typeof uploaded.photo!=='string'||uploaded.photo.length<2||uploaded.photo.length>262144||typeof uploaded.hash!=='string'||! /^[A-Za-z0-9_-]{1,256}$/.test(uploaded.hash))throw err('provider_rejected','photo_upload');
- const saved=await vk(deps.fetcher,'photos.saveWallPhoto',credential.accessToken,{group_id:String(GROUP),server:String(uploaded.server),photo:uploaded.photo,hash:uploaded.hash},'photo_save');
- if(!Array.isArray(saved)||saved.length!==1||saved[0]?.owner_id!==-GROUP||!positive(saved[0]?.id))throw err('provider_rejected','photo_save');
- const a=attach({type:'photo',photo:saved[0]});if(!newPhotoRef.test(a.ref??''))throw err('provider_rejected','photo_save');
+ const server=typeof uploaded.server==='string'&&/^[1-9][0-9]{0,14}$/.test(uploaded.server)?Number(uploaded.server):uploaded.server;
+ if(!positive(server))throw err('provider_rejected','photo_upload',null,'invalid_server');
+ if(typeof uploaded.photo!=='string'||uploaded.photo.length<2||uploaded.photo.length>262144)throw err('provider_rejected','photo_upload',null,'invalid_photo_parameter');
+ if(typeof uploaded.hash!=='string'||! /^[\x21-\x7e]{1,256}$/.test(uploaded.hash))throw err('provider_rejected','photo_upload',null,'invalid_hash');
+ const saved=await vk(deps.fetcher,'photos.saveWallPhoto',credential.accessToken,{group_id:String(GROUP),server:String(server),photo:uploaded.photo,hash:uploaded.hash},'photo_save');
+ if(!Array.isArray(saved)||saved.length!==1||saved[0]?.owner_id!==-GROUP||!positive(saved[0]?.id))throw err('provider_rejected','photo_save',null,'saved_photo_identity');
+ const a=attach({type:'photo',photo:saved[0]});if(!newPhotoRef.test(a.ref??''))throw err('provider_rejected','photo_save',null,'saved_photo_identity');
  return a.ref;
 }
 async function sameBaseline(deps,c,m,hash){
@@ -98,7 +102,8 @@ async function sameBaseline(deps,c,m,hash){
 }
 const knownErrors=new Set(['connection_changed','group_changed','authorization_expired','post_key_near_expiry','refresh_pending','reauth_required','provider_rejected','scope_missing','not_group_admin','provider_unavailable','storage_unavailable','photo_mismatch','post_changed','duplicate_post','vk_post_mismatch','invalid_request','post_draft_expired','post_result_unknown']);
 const stages=new Set(['api_permissions','api_identity','api_admin','refresh_exchange','refresh_state','refresh_rotation','refresh_identity','refresh_save','wall_read','photo_upload_server','photo_upload','photo_save','wall_post','wall_edit','readback']);
-function detail(e){return {code:knownErrors.has(e?.code)?e.code:'storage_unavailable',stage:stages.has(e?.stage)?e.stage:undefined,providerCode:code(e?.providerCode)}}
+const reasons=new Set(['timeout','transport','redirect_refused','missing_body','response_too_large','response_read','invalid_json','provider_error','http_error','invalid_upload_url','invalid_server','invalid_photo_parameter','invalid_hash','saved_photo_identity','photo_receipt','wall_response']);
+function detail(e){return {code:knownErrors.has(e?.code)?e.code:'storage_unavailable',stage:stages.has(e?.stage)?e.stage:undefined,providerCode:code(e?.providerCode),...(reasons.has(e?.reason)?{reason:e.reason}:{})}}
 function errorResult(e){const d=detail(e);return failure(['connection_changed','post_changed','duplicate_post','post_draft_expired','refresh_pending'].includes(d.code)?409:['provider_unavailable','storage_unavailable','post_result_unknown'].includes(d.code)?503:422,d.code,d.stage,d.providerCode)}
 export async function managePosts(body,deps,actor,current,sessionHash,helpers){
  if(!managementEnabled(deps.postPilot,actor.owner))return failure(403,'post_not_enabled');
@@ -107,6 +112,24 @@ export async function managePosts(body,deps,actor,current,sessionHash,helpers){
  try{
   if(body.action==='manage_status'&&exact(body,'action'))return success({managementEnabled:true,post:projectQueue(await queue(await deps.manageStatus(actor.owner,null),helpers.hash))});
   if(!current||current.group_id!==GROUP||!uuid.test(current.id))return failure(409,'group_changed');
+  if(body.action==='manage_diagnose'&&exact(body,'action')){
+   const q=await queue(await deps.manageStatus(actor.owner,null),helpers.hash);
+   if(!q||q.p.state!=='unknown'||q.p.superseded===true)return failure(409,'connection_changed');
+   const {credential}=await getCredential();let baselineUnchanged=false;
+   try{await sameBaseline(deps,credential,q.m,helpers.hash);baselineUnchanged=true}catch(e){if(!['post_changed','duplicate_post'].includes(e?.code))throw e;}
+   const upload=await vk(deps.fetcher,'photos.getWallUploadServer',credential.accessToken,{group_id:String(GROUP)},'photo_upload_server');
+   const uploadReady=helpers.validWallUploadUrl(upload?.upload_url),hostClass=uploadReady?['vk.ru','vk.com','userapi.com','vkuserphoto.ru'].find(d=>new URL(upload.upload_url).hostname===d||new URL(upload.upload_url).hostname.endsWith('.'+d)):null;
+   return success({managementEnabled:true,post:projectQueue(q),diagnose:{baselineUnchanged,uploadReady,hostClass,wallCallExcluded:q.p.finished===true&&q.m.photos.length>q.p.savedPhotoRefs.length}});
+  }
+  if(body.action==='manage_recover'&&exact(body,'action,confirm,intentId,manifestHash')&&body.confirm===true&&uuid.test(body.intentId??'')&&sha.test(body.manifestHash??'')){
+   const q=await queue(await deps.manageStatus(actor.owner,body.intentId),helpers.hash);
+   if(!q||q.p.intentId!==body.intentId||q.p.manifestHash!==body.manifestHash||q.p.state!=='unknown'||q.p.finished!==true||q.p.superseded===true||q.m.photos.length<=q.p.savedPhotoRefs.length)return failure(409,'connection_changed');
+   const {connection:m,credential}=await getCredential();if(Date.parse(m.expiresAt)<=deps.now()+300000)return failure(422,'post_key_near_expiry');
+   await sameBaseline(deps,credential,q.m,helpers.hash);
+   const next=await queue(await deps.manageRecover({...base,keyId:m.id,intentId:q.p.intentId,manifestHash:q.p.manifestHash}),helpers.hash);
+   if(!next||next.p.intentId===q.p.intentId||next.p.manifestText!==q.p.manifestText||next.p.manifestHash!==q.p.manifestHash||next.p.state!=='draft'||next.p.retryOf!==q.p.intentId||JSON.stringify(next.p.savedPhotoRefs)!==JSON.stringify(q.p.savedPhotoRefs))return failure(409,'connection_changed');
+   return success({managementEnabled:true,post:projectQueue(next)});
+  }
   if(body.action==='manage_list'&&exact(body,'action,offset')&&Number.isSafeInteger(body.offset)&&body.offset>=0&&body.offset<=1000){
    const {credential}=await getCredential(),r=await wall(deps.fetcher,credential,body.offset,helpers.hash);
    return success({managementEnabled:true,count:r.count,items:r.items.map(publicPost)});
@@ -130,7 +153,7 @@ export async function managePosts(body,deps,actor,current,sessionHash,helpers){
   if(body.action==='manage_confirm'&&exact(body,'action,confirm,intentId,manifestHash,photos')&&body.confirm===true&&uuid.test(body.intentId??'')&&sha.test(body.manifestHash??'')){
    const preview=await queue(await deps.manageStatus(actor.owner,body.intentId),helpers.hash);
    if(!preview||preview.p.intentId!==body.intentId||preview.p.manifestHash!==body.manifestHash)return failure(409,'connection_changed');
-   if(preview.p.state!=='draft')return success({managementEnabled:true,post:projectQueue(preview)});
+   if(preview.p.state!=='draft'||preview.p.superseded===true)return success({managementEnabled:true,post:projectQueue(preview)});
    if(Date.parse(preview.p.expiresAt)<=deps.now())return failure(409,'post_draft_expired');
    const bytes=await decodePhotos(body.photos,preview.m.photos);
    const {connection:m,credential}=await getCredential();
@@ -141,13 +164,13 @@ export async function managePosts(body,deps,actor,current,sessionHash,helpers){
    let claimed=await queue(claim?.post,helpers.hash);
    if(!claimed||claimed.p.intentId!==preview.p.intentId||claimed.p.manifestHash!==preview.p.manifestHash)return failure(409,'connection_changed');
    if(claim.claimed!==true)return success({managementEnabled:true,post:projectQueue(claimed)});
-   if(claimed.p.state!=='claimed'||claimed.p.savedPhotoRefs.length!==0)return failure(409,'connection_changed');
+   if(claimed.p.state!=='claimed'||JSON.stringify(claimed.p.savedPhotoRefs)!==JSON.stringify(preview.p.savedPhotoRefs))return failure(409,'connection_changed');
    let outcome={state:'unknown',postId:null,providerCode:null},reason=null,wallCalled=false;
    try{
-    for(let i=0;i<bytes.length;i++){
+    for(let i=claimed.p.savedPhotoRefs.length;i<bytes.length;i++){
      const ref=await savePhoto(deps,credential,bytes[i],claimed.m.photos[i],helpers.validWallUploadUrl);
-     claimed=await queue(await deps.manageRecordPhoto({...binding,index:i,sha256:claimed.m.photos[i].sha256,ref}),helpers.hash);
-     if(!claimed||claimed.p.savedPhotoRefs.length!==i+1||claimed.p.savedPhotoRefs[i].ref!==ref)throw err('storage_unavailable','photo_save');
+     try{claimed=await queue(await deps.manageRecordPhoto({...binding,index:i,sha256:claimed.m.photos[i].sha256,ref}),helpers.hash)}catch{throw err('storage_unavailable','photo_save',null,'photo_receipt')}
+     if(!claimed||claimed.p.savedPhotoRefs.length!==i+1||claimed.p.savedPhotoRefs[i].ref!==ref)throw err('storage_unavailable','photo_save',null,'photo_receipt');
     }
     // Detect manual edits during upload; if changed, do not overwrite them.
     if(claimed.m.kind==='edit')await sameBaseline(deps,credential,claimed.m,helpers.hash);
@@ -157,7 +180,7 @@ export async function managePosts(body,deps,actor,current,sessionHash,helpers){
     wallCalled=true;
     const r=await vk(deps.fetcher,claimed.m.kind==='create'?'wall.post':'wall.edit',credential.accessToken,params,claimed.m.kind==='create'?'wall_post':'wall_edit');
     if(positive(r?.post_id)&&(claimed.m.kind==='create'||r.post_id===claimed.m.targetPostId))outcome={state:'accepted',postId:r.post_id,providerCode:null};
-    else reason={code:'post_result_unknown',stage:claimed.m.kind==='create'?'wall_post':'wall_edit',providerCode:null};
+    else reason={code:'post_result_unknown',stage:claimed.m.kind==='create'?'wall_post':'wall_edit',providerCode:null,reason:'wall_response'};
    }catch(e){
     reason=detail(e);
     // Known explicit no-write refusal or stale baseline: never retry. Partial photo assets remain recorded.
@@ -177,6 +200,7 @@ export async function managePosts(body,deps,actor,current,sessionHash,helpers){
      }
     }catch{/* Accepted post ID remains recorded; failed readback is not a retry. */}
    }
+   if(reason)console.warn(JSON.stringify({event:'vk_post_management_result',intentId:preview.p.intentId,wallCalled,savedCount:saved.p.savedPhotoRefs.length,state:saved.p.state,...reason}));
    return success({managementEnabled:true,post:projectQueue(saved),wallCalled,...(reason?{diagnostic:reason}:{})});
   }
   return failure(400,'invalid_request');

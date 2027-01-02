@@ -4,7 +4,7 @@ const owner='11111111-1111-1111-1111-111111111111',session='22222222-2222-2222-2
 const png=Uint8Array.from([137,80,78,71,13,10,26,10,1,2,3]),photo={mime:'image/png',bytes:png.length,sha256:createHash('sha256').update(png).digest('hex')},b64=Buffer.from(png).toString('base64');
 const photoObject=id=>({type:'photo',photo:{owner_id:-G,id,sizes:[{width:200,url:'https://sun9.userapi.com/p.jpg'}]}});
 const old={owner_id:-G,from_id:-G,id:2,text:'Старая запись',attachments:[photoObject(5),{type:'link',link:{url:'https://streetstream.ru/'}}],date:1798884000,can_edit:1,likes:{count:0}};
-function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=false,staleAfterUpload=false}={}){
+function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=false,staleAfterUpload=false,uploadServerString=false,uploadRedirect=false}={}){
  let actor={status:200,owner,session},wall=[structuredClone(old)],rows=[],calls=[],writes=[],claimCount=0,photoReceiptCount=0,seq=0,uploadSaved=false;
  if(unknownType)wall[0].attachments.push({type:'poll',poll:{id:20}});
  const current=()=>({id:keyId,group_id:G,app_id:A,vk_user_id:123,scopes:'wall photos groups',expires_at:new Date(now+3600000).toISOString(),verified_at:new Date(now-1000).toISOString(),refresh_state:'available',settings_read:'unsupported'});
@@ -12,15 +12,16 @@ function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=f
  const find=id=>rows.find(x=>x.intentId===id),params=a=>Object.fromEntries(a.entries());
  const deps={enabled:true,postPilot:{enabled:true,ownerId:owner,messageHash:'a'.repeat(64),managementEnabled:enabled,allowOwnerDrafts:false},authorize:async()=>actor,status:async()=>current(),group:async()=>({id:groupVersion,group_id:G}),now:()=>now,resolve:async a=>{assert.equal(a.keyId,keyId);return {accessToken:token,userId:123}},
   manageStatus:async(o,id)=>{assert.equal(o,owner);return id?find(id):rows.at(-1)??null},
-  managePrepare:async a=>{assertBind(a);assert.equal(await hash(a.manifestText),a.manifestHash);const m=JSON.parse(a.manifestText),existing=rows.find(x=>x.manifestHash===a.manifestHash);if(existing&&existing.state!=='draft')return existing;const p={intentId:'88888888-8888-8888-8888-'+String(++seq).padStart(12,'0'),operationKind:m.kind,manifestText:a.manifestText,manifestHash:a.manifestHash,message:m.text,state:'draft',expiresAt:new Date(now+600000).toISOString(),postId:null,providerCode:null,verified:false,savedPhotoRefs:[]};if(existing)rows=rows.filter(x=>x!==existing);rows.push(p);return p},
-  manageClaim:async a=>{assertBind(a);assert.equal(a.keyId,keyId);const p=find(a.intentId);assert.equal(p.manifestHash,a.manifestHash);if(p.state!=='draft')return {claimed:false,post:p};if(rows.some(x=>x!==p&&['claimed','unknown'].includes(x.state)))throw Object.assign(Error('connection_changed'),{code:'connection_changed'});claimCount++;p.state='claimed';return {claimed:true,post:p}},
+  managePrepare:async a=>{assertBind(a);assert.equal(await hash(a.manifestText),a.manifestHash);const m=JSON.parse(a.manifestText),existing=rows.find(x=>x.manifestHash===a.manifestHash&&!x.superseded);if(existing&&existing.state!=='draft')return existing;const p={intentId:'88888888-8888-8888-8888-'+String(++seq).padStart(12,'0'),operationKind:m.kind,manifestText:a.manifestText,manifestHash:a.manifestHash,message:m.text,state:'draft',expiresAt:new Date(now+600000).toISOString(),postId:null,providerCode:null,verified:false,savedPhotoRefs:[],finished:false,superseded:false,retryOf:null};if(existing)rows=rows.filter(x=>x!==existing);rows.push(p);return p},
+  manageRecover:async a=>{assertBind(a);assert.equal(a.keyId,keyId);const p=find(a.intentId);assert.equal(p.state,'unknown');assert.equal(p.finished,true);assert.equal(p.superseded,false);assert.equal(p.manifestHash,a.manifestHash);p.superseded=true;const next={...structuredClone(p),intentId:'88888888-8888-8888-8888-'+String(++seq).padStart(12,'0'),state:'draft',finished:false,superseded:false,retryOf:p.intentId};rows.push(next);return next},
+  manageClaim:async a=>{assertBind(a);assert.equal(a.keyId,keyId);const p=find(a.intentId);assert.equal(p.manifestHash,a.manifestHash);if(p.state!=='draft')return {claimed:false,post:p};if(rows.some(x=>x!==p&&!x.superseded&&['claimed','unknown'].includes(x.state)))throw Object.assign(Error('connection_changed'),{code:'connection_changed'});claimCount++;p.state='claimed';return {claimed:true,post:p}},
   manageRecordPhoto:async a=>{assertBind(a);const p=find(a.intentId);assert.equal(p.state,'claimed');assert.equal(a.index,p.savedPhotoRefs.length);assert.equal(a.sha256,photo.sha256);p.savedPhotoRefs.push({index:a.index,sha256:a.sha256,ref:a.ref});photoReceiptCount++;return p},
-  manageFinish:async a=>{assertBind(a);const p=find(a.intentId);assert.equal(p.state,'claimed');Object.assign(p,{state:a.state,postId:a.postId,providerCode:a.providerCode});return p},
+  manageFinish:async a=>{assertBind(a);const p=find(a.intentId);assert.equal(p.state,'claimed');Object.assign(p,{state:a.state,postId:a.postId,providerCode:a.providerCode,finished:true});return p},
   manageVerified:async a=>{assertBind(a);const p=find(a.intentId);assert.equal(p.postId,a.postId);p.verified=true;return p},
   fetcher:async(url,opt)=>{
-   calls.push(url);const u=new URL(url);assert.equal(opt.redirect,'error');assert.equal(opt.method,'POST');
+   calls.push(url);const u=new URL(url);assert.equal(opt.redirect,u.hostname==='pu.vk.ru'?'manual':'error');assert.equal(opt.method,'POST');
    if(u.hostname==='pu.vk.ru'){
-    assert.ok(rows.some(p=>p.state==='claimed'));assert.equal(opt.body instanceof FormData,true);const file=opt.body.get('photo');assert.deepEqual(new Uint8Array(await file.arrayBuffer()),png);assert.equal(file.type,'image/png');writes.push({method:'upload'});return Response.json({server:17,photo:'[{"photo":"abc"}]',hash:'fixturehash'});
+    assert.ok(rows.some(p=>p.state==='claimed'));assert.equal(opt.body instanceof FormData,true);const file=opt.body.get('photo');assert.deepEqual(new Uint8Array(await file.arrayBuffer()),png);assert.equal(file.type,'image/png');writes.push({method:'upload'});if(uploadRedirect)return new Response('',{status:302,headers:{location:'https://private.invalid'}});return Response.json({server:uploadServerString?'17':17,photo:'[{"photo":"abc"}]',hash:'fixturehash'});
    }
    const p=params(opt.body);assert.equal(p.access_token,token);assert.equal(p.v,'5.199');const method=u.pathname.split('/').at(-1);
    switch(method){
@@ -76,4 +77,16 @@ test('existing manual text duplicate, ambiguous write and unverified readback di
  const f=fixture();const d=await prep(f,{text:old.text});assert.equal((await confirm(f,d.body.post)).body.code,'duplicate_post');assert.equal(f.claims,0);
  const g=fixture({ambiguous:true}),q=await prep(g);const r=await confirm(g,q.body.post);assert.equal(r.body.post.state,'unknown');assert.equal((await confirm(g,q.body.post)).body.post.state,'unknown');assert.equal(g.writes.filter(x=>x.method==='wall.post').length,1);
  const h=fixture({readbackWrong:true}),z=await prep(h,{photos:[photo]});assert.equal((await confirm(h,z.body.post,[b64])).body.post.verified,false);assert.equal(h.writes.filter(x=>x.method==='wall.post').length,1);
+});
+
+test('VK SDK string server is accepted; redirect is refused, precise diagnostic and read-only reconciliation',async()=>{
+ const f=fixture({uploadServerString:true});let d=await prep(f,{photos:[photo]});let r=await confirm(f,d.body.post,[b64]);assert.equal(r.body.post.verified,true);
+ const g=fixture({uploadRedirect:true});let p=(await list(g))[0];d=await prep(g,{kind:'edit',targetPostId:2,baselineHash:p.baseHash,text:null,photos:[photo]});r=await confirm(g,d.body.post,[b64]);assert.equal(r.body.wallCalled,false);assert.equal(r.body.diagnostic.reason,'redirect_refused');assert.equal(r.body.diagnostic.stage,'photo_upload');assert.equal(r.body.post.state,'unknown');assert.equal(r.body.post.savedCount,0);let k=await invoke(g,{action:'manage_diagnose'});assert.equal(k.body.diagnose.wallCallExcluded,true);assert.equal(k.body.diagnose.baselineUnchanged,true);assert.equal(k.body.diagnose.uploadReady,true);assert.equal(k.body.diagnose.hostClass,'vk.ru');assert.equal(g.writes.length,1);assert.ok(!JSON.stringify(k).includes('PRIVATE_UPLOAD'));
+});
+
+test('recover preserves original unknown attempt, returns same manifest only, no write until fresh confirmation',async()=>{
+ const f=fixture({uploadRedirect:true});const p=(await list(f))[0],d=await prep(f,{kind:'edit',targetPostId:2,baselineHash:p.baseHash,text:null,photos:[photo]});let r=await confirm(f,d.body.post,[b64]);const old=structuredClone(f.rows[0]);assert.equal(r.body.post.finished,true);
+ let k=await invoke(f,{action:'manage_recover',confirm:false,intentId:old.intentId,manifestHash:old.manifestHash});assert.notEqual(k.status,200);
+ f.wall()[0].text='Changed';k=await invoke(f,{action:'manage_recover',confirm:true,intentId:old.intentId,manifestHash:old.manifestHash});assert.equal(k.body.code,'post_changed');f.wall()[0].text=p.text;
+ const b={action:'manage_recover',confirm:true,intentId:old.intentId,manifestHash:old.manifestHash};k=await invoke(f,b);assert.equal(k.body.post.state,'draft');assert.equal(k.body.post.retryOf,old.intentId);assert.equal(k.body.post.manifestHash,old.manifestHash);assert.deepEqual(f.rows[0],{...old,superseded:true});assert.equal(f.writes.length,1);assert.equal((await invoke(f,b)).status,409);
 });
