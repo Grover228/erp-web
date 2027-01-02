@@ -52,6 +52,12 @@ try{
  const recSql=sql('20270102141500_vk_post_management_recovery.sql'),recRollback=fs.readFileSync(new URL('../docs/vk-post-management/rollback-before-first-recovery.sql',import.meta.url),'utf8');
  await exec('reset role');await exec(recSql);await exec(recRollback);await exec(recSql);await exec('set role service_role');
  const recover=(o,s,g,k,p)=>row('select public.vk_post_mgmt_recover($1,$2,$3,$4,$5,$6) result',[o,s,g,k,p.intentId,p.manifestHash]);
+ const photoOwnerSql=sql('20270102142500_vk_photo_receipt_owner.sql'),photoOwnerRollback=fs.readFileSync(new URL('../docs/vk-post-management/rollback-before-personal-photo-receipts.sql',import.meta.url),'utf8');
+ await exec('reset role');await exec(photoOwnerSql);await exec(photoOwnerRollback);await exec(photoOwnerSql);await exec('set role service_role');
+ const pm=manifest({text:'Одиночное фото',photos:[{sha256:photoSha,mime:'image/png',bytes:100}]});const ownPhoto=await prepare(oid,session,g,pm);await claim(oid,session,g,key,ownPhoto);
+ await assert.rejects(()=>record(oid,session,g,key,ownPhoto,0,photoSha,'photo321_12'),/invalid photo receipt/);await assert.rejects(()=>record(oid,session,g,key,ownPhoto,0,photoSha,'photo-123_12'),/invalid photo receipt/);
+ assert.equal((await record(oid,session,g,key,ownPhoto,0,photoSha,'photo123_12')).savedPhotoRefs[0].ref,'photo123_12');await finish(oid,session,g,key,ownPhoto,'accepted',11);await verified(oid,session,g,key,ownPhoto,11);
+ await exec('reset role');await assert.rejects(()=>exec(photoOwnerRollback),/personal photo audit exists/);await exec('rollback');await exec('set role service_role');
  const failed=manifest({kind:'edit',targetPostId:2,baselineHash:'d'.repeat(64),text:oldText,retained:['photo-235899081_1'],photos:[{sha256:photoSha,mime:'image/png',bytes:100},{sha256:'e'.repeat(64),mime:'image/png',bytes:100}]});
  const f=await prepare(oid,session,g,failed);await claim(oid,session,g,key,f);
  await assert.rejects(()=>recover(oid,session,g,key,f),/wall call not excluded/);

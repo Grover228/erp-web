@@ -4,7 +4,7 @@ const owner='11111111-1111-1111-1111-111111111111',session='22222222-2222-2222-2
 const png=Uint8Array.from([137,80,78,71,13,10,26,10,1,2,3]),photo={mime:'image/png',bytes:png.length,sha256:createHash('sha256').update(png).digest('hex')},b64=Buffer.from(png).toString('base64');
 const photoObject=id=>({type:'photo',photo:{owner_id:-G,id,sizes:[{width:200,url:'https://sun9.userapi.com/p.jpg'}]}});
 const old={owner_id:-G,from_id:-G,id:2,text:'Старая запись',attachments:[photoObject(5),{type:'link',link:{url:'https://streetstream.ru/'}}],date:1798884000,can_edit:1,likes:{count:0}};
-function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=false,staleAfterUpload=false,uploadServerString=false,uploadRedirect=false}={}){
+function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=false,staleAfterUpload=false,uploadServerString=false,uploadRedirect=false,savedOwner=-G,savedId=9,savedShape='array'}={}){
  let actor={status:200,owner,session},wall=[structuredClone(old)],rows=[],calls=[],writes=[],claimCount=0,photoReceiptCount=0,seq=0,uploadSaved=false;
  if(unknownType)wall[0].attachments.push({type:'poll',poll:{id:20}});
  const current=()=>({id:keyId,group_id:G,app_id:A,vk_user_id:123,scopes:'wall photos groups',expires_at:new Date(now+3600000).toISOString(),verified_at:new Date(now-1000).toISOString(),refresh_state:'available',settings_read:'unsupported'});
@@ -30,14 +30,15 @@ function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=f
     case 'groups.getById':return Response.json({response:{groups:[{id:G,is_admin:1,admin_level:3}]}});
     case 'wall.get':assert.equal(p.owner_id,String(-G));return Response.json({response:{count:wall.length,items:wall}});
     case 'wall.getById':{assert.match(p.posts,/^-235899081_[1-9][0-9]*$/);const n=Number(p.posts.split('_')[1]);const found=wall.find(x=>x.id===n);if(staleAfterUpload&&uploadSaved&&n===2)found.text='Изменено вручную';return Response.json({response:{items:found?[found]:[]}})}
+    case 'photos.get':{assert.ok([String(-G),'123'].includes(p.owner_id));assert.equal(p.album_id,'wall');assert.equal(p.count,'20');const owner=Number(p.owner_id);return Response.json({response:{count:3,items:[{id:51,owner_id:owner,date:now/1000,width:1200,height:800,access_key:'PRIVATE'},{id:52,owner_id:owner,date:now/1000-10000},{id:53,owner_id:321,date:now/1000}]}})}
     case 'photos.getWallUploadServer':assert.equal(p.group_id,String(G));return Response.json({response:{upload_url:'https://pu.vk.ru/upload?s=PRIVATE_UPLOAD'}});
-    case 'photos.saveWallPhoto':assert.equal(p.group_id,String(G));assert.equal(p.server,'17');assert.equal(p.hash,'fixturehash');uploadSaved=true;writes.push({method});return Response.json({response:[{owner_id:-G,id:9}]});
+    case 'photos.saveWallPhoto':assert.equal(p.group_id,String(G));assert.equal(p.server,'17');assert.equal(p.hash,'fixturehash');uploadSaved=true;writes.push({method});return Response.json({response:savedShape==='array'?[{owner_id:savedOwner,id:savedId}]:{items:[{owner_id:savedOwner,id:savedId}]}});
     case 'wall.post':
     case 'wall.edit':{
      assert.ok(rows.some(p=>p.state==='claimed'));assert.equal(p.owner_id,String(-G));writes.push({method,params:{...p,access_token:'REDACTED'}});
      if(ambiguous)throw Error(token);
      const id=method==='wall.post'?10:Number(p.post_id);if(method==='wall.post')assert.equal(p.from_group,'1');else assert.equal(p.from_group,undefined);
-     const attachments=p.attachments?p.attachments.split(',').map(ref=>ref.startsWith('https://')?{type:'link',link:{url:ref}}:photoObject(Number(ref.split('_')[1]))):[];
+     const attachments=p.attachments?p.attachments.split(',').map(ref=>ref.startsWith('https://')?{type:'link',link:{url:ref}}:{...photoObject(Number(ref.split('_')[1])),photo:{...photoObject(Number(ref.split('_')[1])).photo,owner_id:Number(ref.slice(5).split('_')[0])}}):[];
      if(readbackWrong)attachments.pop();const next={...old,id,text:p.message,attachments};wall=wall.filter(x=>x.id!==id);wall.unshift(next);return Response.json({response:{post_id:id}});
     }
     default:assert.fail(method);
@@ -81,7 +82,7 @@ test('existing manual text duplicate, ambiguous write and unverified readback di
 
 test('VK SDK string server is accepted; redirect is refused, precise diagnostic and read-only reconciliation',async()=>{
  const f=fixture({uploadServerString:true});let d=await prep(f,{photos:[photo]});let r=await confirm(f,d.body.post,[b64]);assert.equal(r.body.post.verified,true);
- const g=fixture({uploadRedirect:true});let p=(await list(g))[0];d=await prep(g,{kind:'edit',targetPostId:2,baselineHash:p.baseHash,text:null,photos:[photo]});r=await confirm(g,d.body.post,[b64]);assert.equal(r.body.wallCalled,false);assert.equal(r.body.diagnostic.reason,'redirect_refused');assert.equal(r.body.diagnostic.stage,'photo_upload');assert.equal(r.body.post.state,'unknown');assert.equal(r.body.post.savedCount,0);let k=await invoke(g,{action:'manage_diagnose'});assert.equal(k.body.diagnose.wallCallExcluded,true);assert.equal(k.body.diagnose.baselineUnchanged,true);assert.equal(k.body.diagnose.uploadReady,true);assert.equal(k.body.diagnose.hostClass,'vk.ru');assert.equal(g.writes.length,1);assert.ok(!JSON.stringify(k).includes('PRIVATE_UPLOAD'));
+ const g=fixture({uploadRedirect:true});let p=(await list(g))[0];d=await prep(g,{kind:'edit',targetPostId:2,baselineHash:p.baseHash,text:null,photos:[photo]});r=await confirm(g,d.body.post,[b64]);assert.equal(r.body.wallCalled,false);assert.equal(r.body.diagnostic.reason,'redirect_refused');assert.equal(r.body.diagnostic.stage,'photo_upload');assert.equal(r.body.post.state,'unknown');assert.equal(r.body.post.savedCount,0);let k=await invoke(g,{action:'manage_diagnose'});assert.equal(k.body.diagnose.wallCallExcluded,true);assert.equal(k.body.diagnose.baselineUnchanged,true);assert.equal(k.body.diagnose.uploadReady,true);assert.equal(k.body.diagnose.hostClass,'vk.ru');assert.deepEqual(k.body.diagnose.savedPhotoCandidates.map(x=>[x.kind,x.candidates.map(y=>y.id)]),[['group',[51]],['oauth_owner',[51]]]);assert.ok(!JSON.stringify(k).includes('PRIVATE'));assert.equal(g.writes.length,1);assert.ok(!JSON.stringify(k).includes('PRIVATE_UPLOAD'));
 });
 
 test('recover preserves original unknown attempt, returns same manifest only, no write until fresh confirmation',async()=>{
@@ -89,4 +90,9 @@ test('recover preserves original unknown attempt, returns same manifest only, no
  let k=await invoke(f,{action:'manage_recover',confirm:false,intentId:old.intentId,manifestHash:old.manifestHash});assert.notEqual(k.status,200);
  f.wall()[0].text='Changed';k=await invoke(f,{action:'manage_recover',confirm:true,intentId:old.intentId,manifestHash:old.manifestHash});assert.equal(k.body.code,'post_changed');f.wall()[0].text=p.text;
  const b={action:'manage_recover',confirm:true,intentId:old.intentId,manifestHash:old.manifestHash};k=await invoke(f,b);assert.equal(k.body.post.state,'draft');assert.equal(k.body.post.retryOf,old.intentId);assert.equal(k.body.post.manifestHash,old.manifestHash);assert.deepEqual(f.rows[0],{...old,superseded:true});assert.equal(f.writes.length,1);assert.equal((await invoke(f,b)).status,409);
+});
+
+test('photo ownership uses actual VK photo owner, accepts exact verified user or group, never foreign',async()=>{
+ for(const [owner,id] of [[123,9],['123','9'],[String(-G),'9']]){const f=fixture({savedOwner:owner,savedId:id});const d=await prep(f,{photos:[photo]});const r=await confirm(f,d.body.post,[b64]);assert.equal(r.body.post.verified,true);assert.equal(f.writes.at(-1).params.attachments,`photo${owner}_${id}`);}
+ for(const [owner,id,shape,reason] of [[321,9,'array','saved_photo_owner_foreign'],[-123,9,'array','saved_photo_owner_foreign'],['00123',9,'array','saved_photo_owner_missing'],[123,null,'array','saved_photo_id_missing'],[123,9,'object','saved_photo_shape']]){const f=fixture({savedOwner:owner,savedId:id,savedShape:shape});const d=await prep(f,{photos:[photo]});const r=await confirm(f,d.body.post,[b64]);assert.equal(r.body.wallCalled,false);assert.equal(r.body.diagnostic.reason,reason);assert.equal(r.body.post.savedCount,0);assert.deepEqual(f.writes.map(x=>x.method),['upload','photos.saveWallPhoto']);}
 });

@@ -9,7 +9,10 @@ export const managementEnabled=(cfg,owner)=>cfg?.enabled===true&&cfg.managementE
 const knownTypes=new Set(['photo','video','audio','doc']);
 const access=/^[A-Za-z0-9_-]{1,128}$/;
 const keptRef=/^(photo|video|audio|doc)-?[1-9][0-9]{0,15}_[1-9][0-9]{0,15}(_[A-Za-z0-9_-]{1,128})?$/;
-const newPhotoRef=/^photo-235899081_[1-9][0-9]{0,15}(_[A-Za-z0-9_-]{1,128})?$/;
+const newPhotoRef=/^photo(-235899081|[1-9][0-9]{0,15})_[1-9][0-9]{0,15}(_[A-Za-z0-9_-]{1,128})?$/;
+const actualInt=v=>Number.isSafeInteger(v)?v:typeof v==='string'&&/^-?[1-9][0-9]{0,15}$/.test(v)&&Number.isSafeInteger(Number(v))?Number(v):null;
+const validPhotoOwner=(id,userId)=>id===-GROUP||(positive(userId)&&id===userId);
+const refsMatchOwner=(refs,userId)=>refs.every(r=>{const m=newPhotoRef.exec(r.ref);return !!m&&validPhotoOwner(Number(m[1]),userId)});
 function webLink(v){try{const u=new URL(v);return typeof v==='string'&&v.length<=2048&&!/[\u0000-\u0020,\u007F]/u.test(v)&&['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?v:null}catch{return null}}
 function mediaUrl(v){try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&['vk.ru','vk.com','userapi.com','vkuserphoto.ru'].some(d=>u.hostname===d||u.hostname.endsWith('.'+d))&&u.href.length<8192?u.href:null}catch{return null}}
 function attach(a){
@@ -44,7 +47,7 @@ async function readJson(fetcher,url,body,stage,headers){
  return j;
 }
 async function vk(fetcher,method,token,params,stage){
- if(!['wall.get','wall.getById','photos.getWallUploadServer','photos.saveWallPhoto','wall.post','wall.edit'].includes(method))throw err('invalid_request');
+ if(!['wall.get','wall.getById','photos.getWallUploadServer','photos.get','photos.saveWallPhoto','wall.post','wall.edit'].includes(method))throw err('invalid_request');
  if(typeof token!=='string'||token.length<20||! /^[A-Za-z0-9._~-]{20,4096}$/.test(token))throw err('authorization_expired');
  const j=await readJson(fetcher,'https://api.vk.ru/method/'+method,new URLSearchParams({access_token:token,v:'5.199',...params}),stage,{'Content-Type':'application/x-www-form-urlencoded'});return j.response;
 }
@@ -92,17 +95,36 @@ async function savePhoto(deps,credential,bytes,photo,validUpload){
  if(typeof uploaded.photo!=='string'||uploaded.photo.length<2||uploaded.photo.length>262144)throw err('provider_rejected','photo_upload',null,'invalid_photo_parameter');
  if(typeof uploaded.hash!=='string'||! /^[\x21-\x7e]{1,256}$/.test(uploaded.hash))throw err('provider_rejected','photo_upload',null,'invalid_hash');
  const saved=await vk(deps.fetcher,'photos.saveWallPhoto',credential.accessToken,{group_id:String(GROUP),server:String(server),photo:uploaded.photo,hash:uploaded.hash},'photo_save');
- if(!Array.isArray(saved)||saved.length!==1||saved[0]?.owner_id!==-GROUP||!positive(saved[0]?.id))throw err('provider_rejected','photo_save',null,'saved_photo_identity');
- const a=attach({type:'photo',photo:saved[0]});if(!newPhotoRef.test(a.ref??''))throw err('provider_rejected','photo_save',null,'saved_photo_identity');
+ if(!Array.isArray(saved)||saved.length!==1||!saved[0]||typeof saved[0]!=='object')throw err('provider_rejected','photo_save',null,'saved_photo_shape');
+ const photoOwner=actualInt(saved[0].owner_id),photoId=actualInt(saved[0].id);
+ if(!validPhotoOwner(photoOwner,credential.userId))throw err('provider_rejected','photo_save',null,photoOwner===null?'saved_photo_owner_missing':'saved_photo_owner_foreign');
+ if(!positive(photoId))throw err('provider_rejected','photo_save',null,'saved_photo_id_missing');
+ const a=attach({type:'photo',photo:{...saved[0],owner_id:photoOwner,id:photoId}});if(!newPhotoRef.test(a.ref??''))throw err('provider_rejected','photo_save',null,'saved_photo_ref');
  return a.ref;
+}
+// Restricted to the authenticated owner and this fixed group; only metadata from the draft window.
+async function diagnoseSavedPhotos(deps,credential,q){
+ const userId=credential.userId;if(!positive(userId))throw err('authorization_expired');
+ const start=Math.floor((Date.parse(q.p.expiresAt)-600000)/1000),end=Math.min(Math.floor((Date.parse(q.p.expiresAt)+180000)/1000),Math.floor(deps.now()/1000));
+ if(!positive(start)||end<start)return [];
+ const results=[];
+ for(const [kind,owner] of [['group',-GROUP],['oauth_owner',userId]]){
+  try{
+   const r=await vk(deps.fetcher,'photos.get',credential.accessToken,{owner_id:String(owner),album_id:'wall',rev:'1',count:'20',offset:'0',extended:'0'},'photo_read');
+   if(!Number.isSafeInteger(r?.count)||!Array.isArray(r.items)||r.items.length>20)throw err('provider_rejected','photo_read',null,'invalid_json');
+   const candidates=r.items.filter(p=>p?.owner_id===owner&&positive(p.id)&&positive(p.date)&&p.date>=start&&p.date<=end).map(p=>({id:p.id,date:p.date,width:positive(p.width)?p.width:null,height:positive(p.height)?p.height:null,postId:positive(p.post_id)?p.post_id:null}));
+   results.push({kind,status:'read',candidates});
+  }catch(e){results.push({kind,status:'unavailable',providerCode:code(e?.providerCode)})}
+ }
+ return results;
 }
 async function sameBaseline(deps,c,m,hash){
  if(m.kind==='edit'){const fresh=await getPost(deps.fetcher,c,m.targetPostId,hash);if(!fresh.editable||fresh.baseHash!==m.baselineHash||JSON.stringify(fresh.refs)!==JSON.stringify(m.retained))throw err('post_changed','wall_read');}
  else if(m.text.trim()){const recent=await wall(deps.fetcher,c,0,hash);if(recent.items.some(p=>p.text===m.text))throw err('duplicate_post','wall_read')}
 }
 const knownErrors=new Set(['connection_changed','group_changed','authorization_expired','post_key_near_expiry','refresh_pending','reauth_required','provider_rejected','scope_missing','not_group_admin','provider_unavailable','storage_unavailable','photo_mismatch','post_changed','duplicate_post','vk_post_mismatch','invalid_request','post_draft_expired','post_result_unknown']);
-const stages=new Set(['api_permissions','api_identity','api_admin','refresh_exchange','refresh_state','refresh_rotation','refresh_identity','refresh_save','wall_read','photo_upload_server','photo_upload','photo_save','wall_post','wall_edit','readback']);
-const reasons=new Set(['timeout','transport','redirect_refused','missing_body','response_too_large','response_read','invalid_json','provider_error','http_error','invalid_upload_url','invalid_server','invalid_photo_parameter','invalid_hash','saved_photo_identity','photo_receipt','wall_response']);
+const stages=new Set(['api_permissions','api_identity','api_admin','refresh_exchange','refresh_state','refresh_rotation','refresh_identity','refresh_save','wall_read','photo_read','photo_upload_server','photo_upload','photo_save','wall_post','wall_edit','readback']);
+const reasons=new Set(['timeout','transport','redirect_refused','missing_body','response_too_large','response_read','invalid_json','provider_error','http_error','invalid_upload_url','invalid_server','invalid_photo_parameter','invalid_hash','saved_photo_identity','saved_photo_shape','saved_photo_owner_missing','saved_photo_owner_foreign','saved_photo_id_missing','saved_photo_ref','photo_receipt','wall_response']);
 function detail(e){return {code:knownErrors.has(e?.code)?e.code:'storage_unavailable',stage:stages.has(e?.stage)?e.stage:undefined,providerCode:code(e?.providerCode),...(reasons.has(e?.reason)?{reason:e.reason}:{})}}
 function errorResult(e){const d=detail(e);return failure(['connection_changed','post_changed','duplicate_post','post_draft_expired','refresh_pending'].includes(d.code)?409:['provider_unavailable','storage_unavailable','post_result_unknown'].includes(d.code)?503:422,d.code,d.stage,d.providerCode)}
 export async function managePosts(body,deps,actor,current,sessionHash,helpers){
@@ -119,12 +141,15 @@ export async function managePosts(body,deps,actor,current,sessionHash,helpers){
    try{await sameBaseline(deps,credential,q.m,helpers.hash);baselineUnchanged=true}catch(e){if(!['post_changed','duplicate_post'].includes(e?.code))throw e;}
    const upload=await vk(deps.fetcher,'photos.getWallUploadServer',credential.accessToken,{group_id:String(GROUP)},'photo_upload_server');
    const uploadReady=helpers.validWallUploadUrl(upload?.upload_url),hostClass=uploadReady?['vk.ru','vk.com','userapi.com','vkuserphoto.ru'].find(d=>new URL(upload.upload_url).hostname===d||new URL(upload.upload_url).hostname.endsWith('.'+d)):null;
-   return success({managementEnabled:true,post:projectQueue(q),diagnose:{baselineUnchanged,uploadReady,hostClass,wallCallExcluded:q.p.finished===true&&q.m.photos.length>q.p.savedPhotoRefs.length}});
+   const savedPhotoCandidates=q.p.finished===true&&q.m.photos.length>q.p.savedPhotoRefs.length?await diagnoseSavedPhotos(deps,credential,q):[];
+   console.info(JSON.stringify({event:'vk_post_photo_reconciliation',intentId:q.p.intentId,baselineUnchanged,savedPhotoCandidates}));
+   return success({managementEnabled:true,post:projectQueue(q),diagnose:{baselineUnchanged,uploadReady,hostClass,wallCallExcluded:q.p.finished===true&&q.m.photos.length>q.p.savedPhotoRefs.length,savedPhotoCandidates}});
   }
   if(body.action==='manage_recover'&&exact(body,'action,confirm,intentId,manifestHash')&&body.confirm===true&&uuid.test(body.intentId??'')&&sha.test(body.manifestHash??'')){
    const q=await queue(await deps.manageStatus(actor.owner,body.intentId),helpers.hash);
    if(!q||q.p.intentId!==body.intentId||q.p.manifestHash!==body.manifestHash||q.p.state!=='unknown'||q.p.finished!==true||q.p.superseded===true||q.m.photos.length<=q.p.savedPhotoRefs.length)return failure(409,'connection_changed');
    const {connection:m,credential}=await getCredential();if(Date.parse(m.expiresAt)<=deps.now()+300000)return failure(422,'post_key_near_expiry');
+   if(!refsMatchOwner(q.p.savedPhotoRefs,credential.userId))return failure(409,'connection_changed');
    await sameBaseline(deps,credential,q.m,helpers.hash);
    const next=await queue(await deps.manageRecover({...base,keyId:m.id,intentId:q.p.intentId,manifestHash:q.p.manifestHash}),helpers.hash);
    if(!next||next.p.intentId===q.p.intentId||next.p.manifestText!==q.p.manifestText||next.p.manifestHash!==q.p.manifestHash||next.p.state!=='draft'||next.p.retryOf!==q.p.intentId||JSON.stringify(next.p.savedPhotoRefs)!==JSON.stringify(q.p.savedPhotoRefs))return failure(409,'connection_changed');
@@ -158,6 +183,7 @@ export async function managePosts(body,deps,actor,current,sessionHash,helpers){
    const bytes=await decodePhotos(body.photos,preview.m.photos);
    const {connection:m,credential}=await getCredential();
    if(Date.parse(m.expiresAt)<=deps.now()+300000)return failure(422,'post_key_near_expiry');
+   if(!refsMatchOwner(preview.p.savedPhotoRefs,credential.userId))return failure(409,'connection_changed');
    await sameBaseline(deps,credential,preview.m,helpers.hash);
    const binding={...base,keyId:m.id,intentId:preview.p.intentId};
    const claim=await deps.manageClaim({...binding,manifestHash:preview.p.manifestHash});
