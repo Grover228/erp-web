@@ -4,7 +4,7 @@ const owner='11111111-1111-1111-1111-111111111111',session='22222222-2222-2222-2
 const png=Uint8Array.from([137,80,78,71,13,10,26,10,1,2,3]),photo={mime:'image/png',bytes:png.length,sha256:createHash('sha256').update(png).digest('hex')},b64=Buffer.from(png).toString('base64');
 const photoObject=id=>({type:'photo',photo:{owner_id:-G,id,sizes:[{width:200,url:'https://sun9.userapi.com/p.jpg'}]}});
 const old={owner_id:-G,from_id:-G,id:2,text:'Старая запись',attachments:[photoObject(5),{type:'link',link:{url:'https://streetstream.ru/'}}],date:1798884000,can_edit:1,likes:{count:0}};
-function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=false,staleAfterUpload=false,uploadServerString=false,uploadRedirect=false,savedOwner=-G,savedId=9,savedShape='array'}={}){
+function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=false,staleAfterUpload=false,uploadServerString=false,uploadRedirect=false,savedOwner=-G,savedId=9,savedShape='array',readbackAccessKey=null,readbackStringOwner=false}={}){
  let actor={status:200,owner,session},wall=[structuredClone(old)],rows=[],calls=[],writes=[],claimCount=0,photoReceiptCount=0,seq=0,uploadSaved=false;
  if(unknownType)wall[0].attachments.push({type:'poll',poll:{id:20}});
  const current=()=>({id:keyId,group_id:G,app_id:A,vk_user_id:123,scopes:'wall photos groups',expires_at:new Date(now+3600000).toISOString(),verified_at:new Date(now-1000).toISOString(),refresh_state:'available',settings_read:'unsupported'});
@@ -29,7 +29,7 @@ function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=f
     case 'users.get':return Response.json({response:[{id:123}]});
     case 'groups.getById':return Response.json({response:{groups:[{id:G,is_admin:1,admin_level:3}]}});
     case 'wall.get':assert.equal(p.owner_id,String(-G));return Response.json({response:{count:wall.length,items:wall}});
-    case 'wall.getById':{assert.match(p.posts,/^-235899081_[1-9][0-9]*$/);const n=Number(p.posts.split('_')[1]);const found=wall.find(x=>x.id===n);if(staleAfterUpload&&uploadSaved&&n===2)found.text='Изменено вручную';return Response.json({response:{items:found?[found]:[]}})}
+    case 'wall.getById':{assert.match(p.posts,/^-235899081_[1-9][0-9]*$/);const n=Number(p.posts.split('_')[1]);let found=wall.find(x=>x.id===n);if(found&&uploadSaved&&(readbackAccessKey||readbackStringOwner)){found=structuredClone(found);for(const at of found.attachments??[]){if(at.type==='photo'){if(readbackAccessKey)at.photo.access_key=readbackAccessKey;if(readbackStringOwner){at.photo.owner_id=String(at.photo.owner_id);at.photo.id=String(at.photo.id)}}}}if(staleAfterUpload&&uploadSaved&&n===2)found.text='Изменено вручную';return Response.json({response:{items:found?[found]:[]}})}
     case 'photos.get':{assert.ok([String(-G),'123'].includes(p.owner_id));assert.equal(p.album_id,'wall');assert.equal(p.count,'20');const owner=Number(p.owner_id);return Response.json({response:{count:3,items:[{id:51,owner_id:owner,date:now/1000,width:1200,height:800,access_key:'PRIVATE'},{id:52,owner_id:owner,date:now/1000-10000},{id:53,owner_id:321,date:now/1000}]}})}
     case 'photos.getWallUploadServer':assert.equal(p.group_id,String(G));return Response.json({response:{upload_url:'https://pu.vk.ru/upload?s=PRIVATE_UPLOAD'}});
     case 'photos.saveWallPhoto':assert.equal(p.group_id,String(G));assert.equal(p.server,'17');assert.equal(p.hash,'fixturehash');uploadSaved=true;writes.push({method});return Response.json({response:savedShape==='array'?[{owner_id:savedOwner,id:savedId}]:{items:[{owner_id:savedOwner,id:savedId}]}});
@@ -95,4 +95,10 @@ test('recover preserves original unknown attempt, returns same manifest only, no
 test('photo ownership uses actual VK photo owner, accepts exact verified user or group, never foreign',async()=>{
  for(const [owner,id] of [[123,9],['123','9'],[String(-G),'9']]){const f=fixture({savedOwner:owner,savedId:id});const d=await prep(f,{photos:[photo]});const r=await confirm(f,d.body.post,[b64]);assert.equal(r.body.post.verified,true);assert.equal(f.writes.at(-1).params.attachments,`photo${owner}_${id}`);}
  for(const [owner,id,shape,reason] of [[321,9,'array','saved_photo_owner_foreign'],[-123,9,'array','saved_photo_owner_foreign'],['00123',9,'array','saved_photo_owner_missing'],[123,null,'array','saved_photo_id_missing'],[123,9,'object','saved_photo_shape']]){const f=fixture({savedOwner:owner,savedId:id,savedShape:shape});const d=await prep(f,{photos:[photo]});const r=await confirm(f,d.body.post,[b64]);assert.equal(r.body.wallCalled,false);assert.equal(r.body.diagnostic.reason,reason);assert.equal(r.body.post.savedCount,0);assert.deepEqual(f.writes.map(x=>x.method),['upload','photos.saveWallPhoto']);}
+});
+
+test('accepted readback validates exact media identities independent of provider access key encoding; status reconciles read-only',async()=>{
+ const f=fixture({savedOwner:123,readbackStringOwner:true,readbackAccessKey:'unrecognized/key=but-not-identity'});let d=await prep(f,{photos:[photo]});let r=await confirm(f,d.body.post,[b64]);assert.equal(r.body.post.verified,true);
+ const g=fixture({readbackWrong:true});d=await prep(g,{photos:[photo]});r=await confirm(g,d.body.post,[b64]);assert.equal(r.body.post.verified,false);const before=g.writes.length;g.wall()[0].attachments=[photoObject(9)];r=await invoke(g,{action:'manage_status'});assert.equal(r.body.post.verified,true);assert.equal(g.writes.length,before);
+ const h=fixture({readbackWrong:true,savedOwner:123});d=await prep(h,{photos:[photo]});r=await confirm(h,d.body.post,[b64]);h.wall()[0].attachments=[photoObject(9)];r=await invoke(h,{action:'manage_status'});assert.equal(r.body.post.verified,false);
 });

@@ -26,6 +26,8 @@ function attach(a){
  return {type,ref:keptRef.test(ref)?ref:null,thumb};
 }
 const identity=ref=>keptRef.test(ref)?ref.replace(/^((?:photo|video|audio|doc)-?[0-9]+_[0-9]+)_.+$/,'$1'):ref;
+function mediaIdentity(a){const type=a?.type,item=a?.[type];if(type==='link')return webLink(item?.url);if(!knownTypes.has(type))return null;const owner=actualInt(item?.owner_id),id=actualInt(item?.id);return owner!==null&&owner!==0&&positive(id)?type+owner+'_'+id:null;}
+const safeIdentities=refs=>refs.map(x=>typeof x==='string'&&/^(photo|video|audio|doc)-?[0-9]+_[0-9]+$/.test(x)?x:x===null?'missing':'link');
 export async function snapshot(post,hash){
  if(post?.owner_id!==-GROUP||post.from_id!==-GROUP||!positive(post.id)||typeof post.text!=='string')throw err('vk_post_mismatch','wall_read');
  const raw=post.attachments??[];if(!Array.isArray(raw)||raw.length>10)throw err('vk_post_mismatch','wall_read');
@@ -33,7 +35,7 @@ export async function snapshot(post,hash){
  const baseHash=await hash(JSON.stringify({id:post.id,text:post.text,refs,types:attachments.map(a=>a.type),edited:post.edited??null}));
  // Unknown or complex post features are shown but are not eligible for editing.
  const editable=canPreserve&&textOk(post.text)&&(post.can_edit===1||post.can_edit===true)&&!post.copy_history?.length&&!post.donut?.is_donut&&!post.marked_as_ads&&!post.is_archived&&!post.geo&&!post.signer_id;
- return {id:post.id,text:post.text,refs,baseHash,editable,attachments:attachments.map(a=>({type:a.type,thumb:a.thumb})),date:positive(post.date)?post.date:null,likes:Number.isSafeInteger(post.likes?.count)&&post.likes.count>=0?post.likes.count:null};
+ return {id:post.id,text:post.text,refs,identityRefs:raw.map(mediaIdentity),baseHash,editable,attachments:attachments.map(a=>({type:a.type,thumb:a.thumb})),date:positive(post.date)?post.date:null,likes:Number.isSafeInteger(post.likes?.count)&&post.likes.count>=0?post.likes.count:null};
 }
 const publicPost=s=>({id:s.id,text:s.text,baseHash:s.baseHash,editable:s.editable,attachments:s.attachments,date:s.date,likes:s.likes,url:'https://vk.ru/wall-'+GROUP+'_'+s.id});
 async function readJson(fetcher,url,body,stage,headers){
@@ -127,12 +129,29 @@ const stages=new Set(['api_permissions','api_identity','api_admin','refresh_exch
 const reasons=new Set(['timeout','transport','redirect_refused','missing_body','response_too_large','response_read','invalid_json','provider_error','http_error','invalid_upload_url','invalid_server','invalid_photo_parameter','invalid_hash','saved_photo_identity','saved_photo_shape','saved_photo_owner_missing','saved_photo_owner_foreign','saved_photo_id_missing','saved_photo_ref','photo_receipt','wall_response']);
 function detail(e){return {code:knownErrors.has(e?.code)?e.code:'storage_unavailable',stage:stages.has(e?.stage)?e.stage:undefined,providerCode:code(e?.providerCode),...(reasons.has(e?.reason)?{reason:e.reason}:{})}}
 function errorResult(e){const d=detail(e);return failure(['connection_changed','post_changed','duplicate_post','post_draft_expired','refresh_pending'].includes(d.code)?409:['provider_unavailable','storage_unavailable','post_result_unknown'].includes(d.code)?503:422,d.code,d.stage,d.providerCode)}
+async function verifyAccepted(deps,q,credential,binding,hash){
+ if(!q||q.p.state!=='accepted'||q.p.verified||!positive(q.p.postId))return q;
+ const expected=[...q.m.retained,...q.p.savedPhotoRefs.map(r=>r.ref)].map(identity);
+ let actual;try{actual=await getPost(deps.fetcher,credential,q.p.postId,hash)}catch(e){console.warn(JSON.stringify({event:'vk_post_readback',intentId:q.p.intentId,phase:'read',...detail(e)}));return q;}
+ const actualRefs=actual.identityRefs,textMatch=actual.text===q.m.text,refsMatch=Array.isArray(actualRefs)&&actualRefs.every(Boolean)&&JSON.stringify(actualRefs)===JSON.stringify(expected);
+ console.info(JSON.stringify({event:'vk_post_readback',intentId:q.p.intentId,phase:'compare',textMatch,refsMatch,expected:safeIdentities(expected),actual:safeIdentities(actualRefs??[])}));
+ if(!textMatch||!refsMatch)return q;
+ try{const verified=await queue(await deps.manageVerified({...binding,postId:q.p.postId}),hash);if(verified?.p.intentId===q.p.intentId&&verified.p.verified)return verified;}
+ catch(e){console.warn(JSON.stringify({event:'vk_post_readback',intentId:q.p.intentId,phase:'receipt',...detail(e)}));}
+ return q;
+}
 export async function managePosts(body,deps,actor,current,sessionHash,helpers){
  if(!managementEnabled(deps.postPilot,actor.owner))return failure(403,'post_not_enabled');
  const base={owner:actor.owner,groupVersion:current?.id,sessionHash};
  const getCredential=()=>helpers.publishingCredential(deps,actor,current,sessionHash);
  try{
-  if(body.action==='manage_status'&&exact(body,'action'))return success({managementEnabled:true,post:projectQueue(await queue(await deps.manageStatus(actor.owner,null),helpers.hash))});
+  if(body.action==='manage_status'&&exact(body,'action')){
+   let q=await queue(await deps.manageStatus(actor.owner,null),helpers.hash);
+   if(q?.p.state==='accepted'&&!q.p.verified){
+    try{const g=await deps.group();if(!g||g.group_id!==GROUP||!uuid.test(g.id))throw err('group_changed');const {connection:m,credential}=await helpers.publishingCredential(deps,actor,g,sessionHash);if(!refsMatchOwner(q.p.savedPhotoRefs,credential.userId))throw err('connection_changed');q=await verifyAccepted(deps,q,credential,{owner:actor.owner,sessionHash,groupVersion:g.id,keyId:m.id,intentId:q.p.intentId},helpers.hash);}catch(e){console.warn(JSON.stringify({event:'vk_post_readback',intentId:q.p.intentId,phase:'credential',...detail(e)}));}
+   }
+   return success({managementEnabled:true,post:projectQueue(q)});
+  }
   if(!current||current.group_id!==GROUP||!uuid.test(current.id))return failure(409,'group_changed');
   if(body.action==='manage_diagnose'&&exact(body,'action')){
    const q=await queue(await deps.manageStatus(actor.owner,null),helpers.hash);
@@ -215,17 +234,7 @@ export async function managePosts(body,deps,actor,current,sessionHash,helpers){
    }
    let saved;try{saved=await queue(await deps.manageFinish({...binding,...outcome}),helpers.hash)}catch{return failure(503,'post_result_unknown')}
    if(!saved||saved.p.state!==outcome.state||saved.p.intentId!==preview.p.intentId||saved.p.postId!==outcome.postId)return failure(503,'post_result_unknown');
-   if(saved.p.state==='accepted'){
-    try{
-     const actual=await getPost(deps.fetcher,credential,saved.p.postId,helpers.hash);
-     const expected=[...saved.m.retained,...saved.p.savedPhotoRefs.map(r=>r.ref)].map(identity);
-     const actualRefs=actual.refs.map(identity);
-     if(actual.text===saved.m.text&&JSON.stringify(actualRefs)===JSON.stringify(expected)){
-      const verified=await queue(await deps.manageVerified({...binding,postId:saved.p.postId}),helpers.hash);
-      if(verified?.p.intentId===saved.p.intentId&&verified.p.verified)saved=verified;
-     }
-    }catch{/* Accepted post ID remains recorded; failed readback is not a retry. */}
-   }
+   if(saved.p.state==='accepted')saved=await verifyAccepted(deps,saved,credential,binding,helpers.hash);
    if(reason)console.warn(JSON.stringify({event:'vk_post_management_result',intentId:preview.p.intentId,wallCalled,savedCount:saved.p.savedPhotoRefs.length,state:saved.p.state,...reason}));
    return success({managementEnabled:true,post:projectQueue(saved),wallCalled,...(reason?{diagnostic:reason}:{})});
   }
