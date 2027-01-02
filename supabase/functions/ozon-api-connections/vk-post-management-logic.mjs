@@ -49,7 +49,7 @@ async function readJson(fetcher,url,body,stage,headers){
  return j;
 }
 async function vk(fetcher,method,token,params,stage){
- if(!['wall.get','wall.getById','photos.getWallUploadServer','photos.get','photos.saveWallPhoto','wall.post','wall.edit'].includes(method))throw err('invalid_request');
+ if(!['wall.get','wall.getById','photos.getWallUploadServer','photos.get','photos.getById','photos.saveWallPhoto','wall.post','wall.edit'].includes(method))throw err('invalid_request');
  if(typeof token!=='string'||token.length<20||! /^[A-Za-z0-9._~-]{20,4096}$/.test(token))throw err('authorization_expired');
  const j=await readJson(fetcher,'https://api.vk.ru/method/'+method,new URLSearchParams({access_token:token,v:'5.199',...params}),stage,{'Content-Type':'application/x-www-form-urlencoded'});return j.response;
 }
@@ -129,11 +129,47 @@ const stages=new Set(['api_permissions','api_identity','api_admin','refresh_exch
 const reasons=new Set(['timeout','transport','redirect_refused','missing_body','response_too_large','response_read','invalid_json','provider_error','http_error','invalid_upload_url','invalid_server','invalid_photo_parameter','invalid_hash','saved_photo_identity','saved_photo_shape','saved_photo_owner_missing','saved_photo_owner_foreign','saved_photo_id_missing','saved_photo_ref','photo_receipt','wall_response']);
 function detail(e){return {code:knownErrors.has(e?.code)?e.code:'storage_unavailable',stage:stages.has(e?.stage)?e.stage:undefined,providerCode:code(e?.providerCode),...(reasons.has(e?.reason)?{reason:e.reason}:{})}}
 function errorResult(e){const d=detail(e);return failure(['connection_changed','post_changed','duplicate_post','post_draft_expired','refresh_pending'].includes(d.code)?409:['provider_unavailable','storage_unavailable','post_result_unknown'].includes(d.code)?503:422,d.code,d.stage,d.providerCode)}
+const photoIdentity=/^photo(-?[1-9][0-9]{0,15})_([1-9][0-9]{0,15})$/;
+async function getExactPhoto(deps,credential,ref){
+ if(!newPhotoRef.test(ref))throw err('invalid_request','photo_read');
+ const r=await vk(deps.fetcher,'photos.getById',credential.accessToken,{photos:ref.slice(5),extended:'0',photo_sizes:'1'},'photo_read'),items=Array.isArray(r)?r:r?.items;
+ if(!Array.isArray(items)||items.length!==1||mediaIdentity({type:'photo',photo:items[0]})!==identity(ref))throw err('vk_post_mismatch','photo_read');
+ return items[0];
+}
+function renditions(p){const rows=[...(Array.isArray(p.sizes)?p.sizes:[]),...(Array.isArray(p.images)?p.images:[])];const map=new Map();for(const r of rows){if(!positive(r?.width)||!positive(r?.height)||r.width>2048||r.height>2048||Math.min(r.width,r.height)<320)continue;const u=mediaUrl(r.url);if(u)map.set(r.width+'x'+r.height,{url:u,area:r.width*r.height});}return map;}
+async function imageSha(deps,url){
+ if(!mediaUrl(url))return null;let r;try{r=await deps.fetcher(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(10000)})}catch{return null;}
+ if(!r.ok||!/^image\/(jpeg|png|webp)(;|$)/i.test(r.headers.get('content-type')??''))return null;
+ const reader=r.body?.getReader();if(!reader)return null;let total=0,parts=[];
+ try{for(;;){const z=await reader.read();if(z.done)break;total+=z.value.length;if(total>4194304){await reader.cancel();return null}parts.push(z.value)}}catch{return null}finally{reader.releaseLock()}
+ if(total<128)return null;const all=new Uint8Array(total);let at=0;for(const p of parts){all.set(p,at);at+=p.length}return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',all)),x=>x.toString(16).padStart(2,'0')).join('');
+}
+async function copiedMediaMatch(deps,q,credential,actual,expected){
+ const refs=actual.identityRefs;if(!Array.isArray(refs)||refs.length!==expected.length||!refs.every(Boolean))return false;
+ for(let i=0;i<expected.length;i++){
+  if(refs[i]===expected[i])continue;
+  // Only an uploaded photo from this OAuth user -> verified target community copy.
+  // Existing attachment IDs must remain exactly the same; foreign media is never fetched.
+  if(i<q.m.retained.length)return false;
+  const src=photoIdentity.exec(expected[i]),dst=photoIdentity.exec(refs[i]);
+  if(!src||!dst||Number(src[1])!==credential.userId||Number(dst[1])!==-GROUP)return false;
+  const receipt=q.p.savedPhotoRefs[i-q.m.retained.length]?.ref;
+  if(!receipt||identity(receipt)!==expected[i])return false;
+  let a,b;try{a=await getExactPhoto(deps,credential,receipt);b=await getExactPhoto(deps,credential,refs[i]);}catch(e){console.info(JSON.stringify({event:'vk_post_copy_readback',intentId:q.p.intentId,phase:'metadata',...detail(e)}));return false;}
+  const aa=renditions(a),bb=renditions(b);const common=[...aa.keys()].filter(k=>bb.has(k)).sort((x,y)=>aa.get(y).area-aa.get(x).area);
+  const thumbsEqual=typeof a.thumb_hash==='string'&&a.thumb_hash.length>0&&a.thumb_hash===b.thumb_hash;
+  let matched=false;for(const k of common.slice(0,2)){const [x,y]=await Promise.all([imageSha(deps,aa.get(k).url),imageSha(deps,bb.get(k).url)]);if(x&&x===y){matched=true;break;}}
+  console.info(JSON.stringify({event:'vk_post_copy_readback',intentId:q.p.intentId,phase:'content',source:expected[i],target:refs[i],commonDimensions:common.slice(0,2),thumbsEqual,exactBytes:matched}));
+  if(!matched)return false;
+ }
+ return true;
+}
 async function verifyAccepted(deps,q,credential,binding,hash){
  if(!q||q.p.state!=='accepted'||q.p.verified||!positive(q.p.postId))return q;
  const expected=[...q.m.retained,...q.p.savedPhotoRefs.map(r=>r.ref)].map(identity);
  let actual;try{actual=await getPost(deps.fetcher,credential,q.p.postId,hash)}catch(e){console.warn(JSON.stringify({event:'vk_post_readback',intentId:q.p.intentId,phase:'read',...detail(e)}));return q;}
- const actualRefs=actual.identityRefs,textMatch=actual.text===q.m.text,refsMatch=Array.isArray(actualRefs)&&actualRefs.every(Boolean)&&JSON.stringify(actualRefs)===JSON.stringify(expected);
+ const actualRefs=actual.identityRefs,textMatch=actual.text===q.m.text,directMatch=Array.isArray(actualRefs)&&actualRefs.every(Boolean)&&JSON.stringify(actualRefs)===JSON.stringify(expected);
+ const refsMatch=directMatch||(textMatch&&await copiedMediaMatch(deps,q,credential,actual,expected));
  console.info(JSON.stringify({event:'vk_post_readback',intentId:q.p.intentId,phase:'compare',textMatch,refsMatch,expected:safeIdentities(expected),actual:safeIdentities(actualRefs??[])}));
  if(!textMatch||!refsMatch)return q;
  try{const verified=await queue(await deps.manageVerified({...binding,postId:q.p.postId}),hash);if(verified?.p.intentId===q.p.intentId&&verified.p.verified)return verified;}

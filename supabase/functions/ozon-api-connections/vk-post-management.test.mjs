@@ -4,7 +4,7 @@ const owner='11111111-1111-1111-1111-111111111111',session='22222222-2222-2222-2
 const png=Uint8Array.from([137,80,78,71,13,10,26,10,1,2,3]),photo={mime:'image/png',bytes:png.length,sha256:createHash('sha256').update(png).digest('hex')},b64=Buffer.from(png).toString('base64');
 const photoObject=id=>({type:'photo',photo:{owner_id:-G,id,sizes:[{width:200,url:'https://sun9.userapi.com/p.jpg'}]}});
 const old={owner_id:-G,from_id:-G,id:2,text:'Старая запись',attachments:[photoObject(5),{type:'link',link:{url:'https://streetstream.ru/'}}],date:1798884000,can_edit:1,likes:{count:0}};
-function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=false,staleAfterUpload=false,uploadServerString=false,uploadRedirect=false,savedOwner=-G,savedId=9,savedShape='array',readbackAccessKey=null,readbackStringOwner=false}={}){
+function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=false,staleAfterUpload=false,uploadServerString=false,uploadRedirect=false,savedOwner=-G,savedId=9,savedShape='array',readbackAccessKey=null,readbackStringOwner=false,groupCopy=false,copyBytesMatch=true,metadataForeign=false}={}){
  let actor={status:200,owner,session},wall=[structuredClone(old)],rows=[],calls=[],writes=[],claimCount=0,photoReceiptCount=0,seq=0,uploadSaved=false;
  if(unknownType)wall[0].attachments.push({type:'poll',poll:{id:20}});
  const current=()=>({id:keyId,group_id:G,app_id:A,vk_user_id:123,scopes:'wall photos groups',expires_at:new Date(now+3600000).toISOString(),verified_at:new Date(now-1000).toISOString(),refresh_state:'available',settings_read:'unsupported'});
@@ -19,7 +19,7 @@ function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=f
   manageFinish:async a=>{assertBind(a);const p=find(a.intentId);assert.equal(p.state,'claimed');Object.assign(p,{state:a.state,postId:a.postId,providerCode:a.providerCode,finished:true});return p},
   manageVerified:async a=>{assertBind(a);const p=find(a.intentId);assert.equal(p.postId,a.postId);p.verified=true;return p},
   fetcher:async(url,opt)=>{
-   calls.push(url);const u=new URL(url);assert.equal(opt.redirect,u.hostname==='pu.vk.ru'?'manual':'error');assert.equal(opt.method,'POST');
+   calls.push(url);const u=new URL(url);if(opt.method==='GET'){assert.equal(u.hostname,'sun9.userapi.com');assert.equal(opt.redirect,'error');const a=new Uint8Array(256).fill(u.pathname==='/group.jpg'&&!copyBytesMatch?2:1);return new Response(a,{headers:{'content-type':'image/jpeg'}})}assert.equal(opt.redirect,u.hostname==='pu.vk.ru'?'manual':'error');assert.equal(opt.method,'POST');
    if(u.hostname==='pu.vk.ru'){
     assert.ok(rows.some(p=>p.state==='claimed'));assert.equal(opt.body instanceof FormData,true);const file=opt.body.get('photo');assert.deepEqual(new Uint8Array(await file.arrayBuffer()),png);assert.equal(file.type,'image/png');writes.push({method:'upload'});if(uploadRedirect)return new Response('',{status:302,headers:{location:'https://private.invalid'}});return Response.json({server:uploadServerString?'17':17,photo:'[{"photo":"abc"}]',hash:'fixturehash'});
    }
@@ -30,6 +30,7 @@ function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=f
     case 'groups.getById':return Response.json({response:{groups:[{id:G,is_admin:1,admin_level:3}]}});
     case 'wall.get':assert.equal(p.owner_id,String(-G));return Response.json({response:{count:wall.length,items:wall}});
     case 'wall.getById':{assert.match(p.posts,/^-235899081_[1-9][0-9]*$/);const n=Number(p.posts.split('_')[1]);let found=wall.find(x=>x.id===n);if(found&&uploadSaved&&(readbackAccessKey||readbackStringOwner)){found=structuredClone(found);for(const at of found.attachments??[]){if(at.type==='photo'){if(readbackAccessKey)at.photo.access_key=readbackAccessKey;if(readbackStringOwner){at.photo.owner_id=String(at.photo.owner_id);at.photo.id=String(at.photo.id)}}}}if(staleAfterUpload&&uploadSaved&&n===2)found.text='Изменено вручную';return Response.json({response:{items:found?[found]:[]}})}
+    case 'photos.getById':{const [o,id]=p.photos.split('_').map(Number);assert.ok([123,-G].includes(o));assert.ok([9,19].includes(id));return Response.json({response:[{owner_id:metadataForeign?321:o,id,sizes:[{width:640,height:853,url:'https://sun9.userapi.com/'+(o===-G?'group':'owner')+'.jpg'}],thumb_hash:'same-non-cryptographic'}]})}
     case 'photos.get':{assert.ok([String(-G),'123'].includes(p.owner_id));assert.equal(p.album_id,'wall');assert.equal(p.count,'20');const owner=Number(p.owner_id);return Response.json({response:{count:3,items:[{id:51,owner_id:owner,date:now/1000,width:1200,height:800,access_key:'PRIVATE'},{id:52,owner_id:owner,date:now/1000-10000},{id:53,owner_id:321,date:now/1000}]}})}
     case 'photos.getWallUploadServer':assert.equal(p.group_id,String(G));return Response.json({response:{upload_url:'https://pu.vk.ru/upload?s=PRIVATE_UPLOAD'}});
     case 'photos.saveWallPhoto':assert.equal(p.group_id,String(G));assert.equal(p.server,'17');assert.equal(p.hash,'fixturehash');uploadSaved=true;writes.push({method});return Response.json({response:savedShape==='array'?[{owner_id:savedOwner,id:savedId}]:{items:[{owner_id:savedOwner,id:savedId}]}});
@@ -39,7 +40,7 @@ function fixture({enabled=true,unknownType=false,ambiguous=false,readbackWrong=f
      if(ambiguous)throw Error(token);
      const id=method==='wall.post'?10:Number(p.post_id);if(method==='wall.post')assert.equal(p.from_group,'1');else assert.equal(p.from_group,undefined);
      const attachments=p.attachments?p.attachments.split(',').map(ref=>ref.startsWith('https://')?{type:'link',link:{url:ref}}:{...photoObject(Number(ref.split('_')[1])),photo:{...photoObject(Number(ref.split('_')[1])).photo,owner_id:Number(ref.slice(5).split('_')[0])}}):[];
-     if(readbackWrong)attachments.pop();const next={...old,id,text:p.message,attachments};wall=wall.filter(x=>x.id!==id);wall.unshift(next);return Response.json({response:{post_id:id}});
+     if(readbackWrong)attachments.pop();if(groupCopy)for(const a of attachments){if(a.type==='photo'){a.photo.owner_id=-G;a.photo.id=19;}}const next={...old,id,text:p.message,attachments};wall=wall.filter(x=>x.id!==id);wall.unshift(next);return Response.json({response:{post_id:id}});
     }
     default:assert.fail(method);
    }
@@ -100,5 +101,9 @@ test('photo ownership uses actual VK photo owner, accepts exact verified user or
 test('accepted readback validates exact media identities independent of provider access key encoding; status reconciles read-only',async()=>{
  const f=fixture({savedOwner:123,readbackStringOwner:true,readbackAccessKey:'unrecognized/key=but-not-identity'});let d=await prep(f,{photos:[photo]});let r=await confirm(f,d.body.post,[b64]);assert.equal(r.body.post.verified,true);
  const g=fixture({readbackWrong:true});d=await prep(g,{photos:[photo]});r=await confirm(g,d.body.post,[b64]);assert.equal(r.body.post.verified,false);const before=g.writes.length;g.wall()[0].attachments=[photoObject(9)];r=await invoke(g,{action:'manage_status'});assert.equal(r.body.post.verified,true);assert.equal(g.writes.length,before);
- const h=fixture({readbackWrong:true,savedOwner:123});d=await prep(h,{photos:[photo]});r=await confirm(h,d.body.post,[b64]);h.wall()[0].attachments=[photoObject(9)];r=await invoke(h,{action:'manage_status'});assert.equal(r.body.post.verified,false);
+ const h=fixture({readbackWrong:true,savedOwner:123});d=await prep(h,{photos:[photo]});r=await confirm(h,d.body.post,[b64]);h.wall()[0].attachments=[{type:'photo',photo:{owner_id:-321,id:9}}];r=await invoke(h,{action:'manage_status'});assert.equal(r.body.post.verified,false);
+});
+
+test('VK personal photo copied to group: verify exact provider image bytes only, not changed owner/id or matching thumb hash alone',async()=>{
+ for(const opts of [{groupCopy:true,savedOwner:123},{groupCopy:true,savedOwner:123,copyBytesMatch:false},{groupCopy:true,savedOwner:123,metadataForeign:true}]){const f=fixture(opts),d=await prep(f,{photos:[photo]});const r=await confirm(f,d.body.post,[b64]);assert.equal(r.body.post.verified,!opts.metadataForeign&&opts.copyBytesMatch!==false);assert.equal(f.writes.filter(x=>x.method==='wall.post').length,1);}
 });
